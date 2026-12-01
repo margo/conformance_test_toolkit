@@ -1,0 +1,16 @@
+id: {{deploymentId}}
+metadata:
+  name: ctt-probe-exit
+  namespace: margo-ctt
+  deviceId: {{deviceId}}
+spec:
+  applicationId: ctt-probe-exit
+  deploymentProfile:
+    type: compose
+    components:
+      - name: ctt-probe-exit
+        properties:
+          repository: {{probeRegistry}}/ctt-probe-exit
+          revision: 1.0.0
+          wait: true
+  parameters: {}

@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -104,6 +105,12 @@ type ValidationRule struct {
 	// exactly what the mock WFM served for the reported deployment:
 	// "metadataName" or "componentNames" (see servedDeploymentFacts).
 	MatchesServed string `json:"matchesServed,omitempty"`
+	// AtLeastServed (device_expectations only): the number at Field must be at
+	// least the served fact of this name (see probeServedFacts), e.g.
+	// "capacity.memoryBytes". No verdict when the fact is not known.
+	AtLeastServed string `json:"atLeastServed,omitempty"`
+	// AtMostServed: the same, but the number at Field must be at most the fact.
+	AtMostServed string `json:"atMostServed,omitempty"`
 	Description   string `json:"description"`
 }
 
@@ -237,6 +244,31 @@ func evaluateExpectations(endpointKey string, body map[string]interface{}, serve
 		if rule.KeyPrefix != "" && len(prefixedKeys(body, rule)) == 0 {
 			continue
 		}
+		if name, atMost := firstNonEmptyString(rule.AtLeastServed, rule.AtMostServed), rule.AtMostServed != ""; name != "" {
+			want, known := served[name]
+			if !known || len(want) == 0 {
+				continue
+			}
+			bound, _ := strconv.ParseFloat(want[0], 64)
+			got, _ := getFieldValue(body, rule.Field)
+			f, isNum := got.(float64)
+			switch {
+			case got == nil:
+				out[rule.RuleID] = fmt.Sprintf("%s (%s is not known yet, but %s already is)", rule.Description, rule.Field, name)
+			case !isNum:
+				out[rule.RuleID] = fmt.Sprintf("%s (%s must be a number, got %v)", rule.Description, rule.Field, got)
+			case !atMost && f < bound, atMost && f > bound:
+				relation := "less than"
+				if atMost {
+					relation = "more than"
+				}
+				out[rule.RuleID] = fmt.Sprintf("%s (%s is %s, %s %s = %s)", rule.Description, rule.Field,
+					strconv.FormatFloat(f, 'f', -1, 64), relation, name, strconv.FormatFloat(bound, 'f', -1, 64))
+			default:
+				out[rule.RuleID] = "pass"
+			}
+			continue
+		}
 		if rule.MatchesServed != "" {
 			want, known := served[rule.MatchesServed]
 			if !known {
@@ -303,6 +335,46 @@ func servedDeploymentFacts(deploymentID string) map[string][]string {
 	if i := strings.Index(yaml, "components:"); i >= 0 {
 		for _, c := range servedComponentName.FindAllStringSubmatch(yaml[i:], -1) {
 			facts["componentNames"] = append(facts["componentNames"], c[1])
+		}
+	}
+	return facts
+}
+
+// servedCapacity matches the capacityRequirements values of a served deployment.
+var servedCapacity = regexp.MustCompile(`(?m)^\s+(memory|storage|cores):\s*"?([0-9.]+)(Ki|Mi|Gi|Ti|Pi|Ei)?"?\s*$`)
+
+var binaryUnits = map[string]float64{"": 1, "Ki": 1 << 10, "Mi": 1 << 20, "Gi": 1 << 30, "Ti": 1 << 40, "Pi": 1 << 50, "Ei": 1 << 60}
+
+// probeServedFacts are the facts a probe report is judged against: the
+// capacityRequirements of the deployment it runs under (capacity.memoryBytes,
+// capacity.storageBytes, capacity.cores) and the largest properties.cpus[].cores
+// its device reported (reported.cores).
+func probeServedFacts(deploymentID, owner string) map[string][]string {
+	facts := servedDeploymentFacts(deploymentID)
+	if facts == nil {
+		facts = map[string][]string{}
+	}
+	yaml := string(buildDeploymentYAML("", deploymentID, ""))
+	if i := strings.Index(yaml, "capacityRequirements:"); i >= 0 {
+		names := map[string]string{"memory": "capacity.memoryBytes", "storage": "capacity.storageBytes", "cores": "capacity.cores"}
+		for _, m := range servedCapacity.FindAllStringSubmatch(yaml[i:], -1) {
+			v, _ := strconv.ParseFloat(m[2], 64)
+			facts[names[m[1]]] = []string{strconv.FormatFloat(v*binaryUnits[m[3]], 'f', -1, 64)}
+		}
+	}
+	probeTimeFacts(deploymentID, facts)
+	miafClientsMu.RLock()
+	capabilities := miafClients[owner].Capabilities
+	miafClientsMu.RUnlock()
+	if cores, ok := getFieldValues(capabilities, "properties.cpus.*.cores"); ok {
+		best := -1.0
+		for _, c := range cores {
+			if f, isNum := c.(float64); isNum && f > best {
+				best = f
+			}
+		}
+		if best >= 0 {
+			facts["reported.cores"] = []string{strconv.FormatFloat(best, 'f', -1, 64)}
 		}
 	}
 	return facts
@@ -992,6 +1064,9 @@ func requestBaseURL(r *http.Request) string {
 const (
 	defaultSampleRepository = "oci://registry.example.com/margo-ctt/compose-sample"
 	defaultSampleRevision   = "1.0.0"
+	// defaultProbeRegistry: where push-probes.sh put the probe workloads. The
+	// placeholder cannot be pulled; set CTT_PROBE_REGISTRY to run the probe scenarios.
+	defaultProbeRegistry = "oci://registry.example.com/margo-ctt"
 )
 
 func envOr(name, fallback string) string {
@@ -1024,6 +1099,7 @@ func buildDeploymentYAML(deviceID, deploymentID, baseURL string) []byte {
 		"{{deviceId}}", deviceID,
 		"{{repository}}", envOr("CTT_SAMPLE_REPOSITORY", defaultSampleRepository),
 		"{{revision}}", envOr("CTT_SAMPLE_REVISION", defaultSampleRevision),
+		"{{probeRegistry}}", strings.TrimSuffix(envOr("CTT_PROBE_REGISTRY", defaultProbeRegistry), "/"),
 	).Replace(string(templateBytes)))
 }
 
@@ -2098,6 +2174,7 @@ func main() {
 	// fetches packageLocation directly, wherever it points, same as the
 	// existing default template's external GitHub URL).
 	router.HandleFunc("/v1alpha2/margo/sample-apps/{app}/compose.yaml", handleSampleAppFile).Methods("GET")
+	router.HandleFunc("/v1alpha2/margo/ctt/probe/{deploymentId}/{service}", handleProbeReport).Methods("POST")
 
 	// Ensure TLS certificates are available
 	certFile, keyFile, err := ensureTLSCertificates()

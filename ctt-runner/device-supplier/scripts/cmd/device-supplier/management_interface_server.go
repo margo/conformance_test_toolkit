@@ -593,8 +593,14 @@ func handleMIAFTestSetDeployments(w http.ResponseWriter, r *http.Request) {
 		client.DeploymentsData = newIDs
 		for _, id := range newIDs {
 			ensureDeployment(spiffeID, id)
+			resetProbeFacts(id)
 		}
 	} else if !stringSetsEqual(client.DeploymentsData, newIDs) {
+		for _, id := range newIDs {
+			if !containsString(client.DeploymentsData, id) {
+				resetProbeFacts(id) // newly assigned: its wait timeline starts now
+			}
+		}
 		client.ManifestVersion++
 		client.DeploymentsData = newIDs
 		for _, id := range newIDs {

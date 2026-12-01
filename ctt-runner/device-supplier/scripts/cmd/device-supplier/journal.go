@@ -22,10 +22,13 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/gorilla/mux"
 )
 
 // The request journal records every Management Interface request the mock WFM
@@ -171,7 +174,8 @@ func jsonOrNil(b []byte) interface{} {
 func journaled(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := strings.TrimPrefix(r.URL.Path, miPathPrefix)
-		if !strings.HasPrefix(path, "/api/v1/") || strings.HasPrefix(path, "/api/v1/test/") {
+		probe := strings.HasPrefix(path, probePathPrefix)
+		if (!strings.HasPrefix(path, "/api/v1/") && !probe) || strings.HasPrefix(path, "/api/v1/test/") {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -184,6 +188,11 @@ func journaled(next http.Handler) http.Handler {
 		next.ServeHTTP(rec, r)
 
 		client, _ := spiffeIDFromRequest(r)
+		if probe {
+			// A probe workload has no SVID: its report belongs to the client
+			// whose desired state holds the deployment it runs under.
+			client = probeOwner(mux.Vars(r)["deploymentId"])
+		}
 		remote, _, _ := net.SplitHostPort(r.RemoteAddr)
 		serverIdentity := "svid"
 		if v, ok := connIdentity.Load(r.RemoteAddr); ok {
@@ -205,13 +214,19 @@ func journaled(next http.Handler) http.Handler {
 				Key: key, KeyType: keyType, KeyBits: bits, SigAlg: leaf.SignatureAlgorithm.String(), ChainLen: len(r.TLS.PeerCertificates)}
 		}
 		var expectations map[string]string
+		now := float64(time.Now().UnixNano()) / 1e9
 		if obj, ok := jsonOrNil(reqBody).(map[string]interface{}); ok {
 			switch {
 			case r.Method == "PUT" && strings.HasPrefix(path, "/api/v1/capabilities/"):
 				expectations = evaluateExpectations("PUT_capabilities", obj, nil)
+			case probe:
+				vars := mux.Vars(r)
+				expectations = evaluateExpectations("PROBE_report", obj, probeServedFacts(vars["deploymentId"], client))
+				recordProbeFacts(vars["deploymentId"], vars["service"], obj, now)
 			case r.Method == "POST" && strings.HasSuffix(path, "/status"):
 				deploymentID := strings.TrimSuffix(strings.TrimPrefix(path, "/api/v1/deployments/"), "/status")
 				expectations = evaluateExpectations("POST_status", obj, servedDeploymentFacts(deploymentID))
+				recordProbeFacts(deploymentID, "", obj, now)
 			}
 		}
 		entry := JournalEntry{
@@ -238,6 +253,96 @@ func journaled(next http.Handler) http.Handler {
 		}
 		appendJournal(entry)
 	})
+}
+
+// probePathPrefix: reports of the CTT probe workloads (sample-apps/probe),
+// POST /ctt/probe/{deploymentId}/{service}. Not part of the Margo spec: it is
+// how the CTT sees what a device gave a workload it deployed.
+const probePathPrefix = "/ctt/probe/"
+
+// handleProbeReport acknowledges a probe report; the journal records it.
+func handleProbeReport(w http.ResponseWriter, r *http.Request) {
+	var body map[string]interface{}
+	if err := json.NewDecoder(io.LimitReader(r.Body, journalMaxBodyBytes)).Decode(&body); err != nil {
+		respondMalformedBody(w, r, "Invalid JSON body")
+		return
+	}
+	log.Printf("[Probe] report for deployment %s from service %s", mux.Vars(r)["deploymentId"], mux.Vars(r)["service"])
+	respondJSON(w, 200, map[string]string{"received": "true"})
+}
+
+// The times the wait checks compare, per deployment: when each probe service
+// started and got ready, and when the device first reported the deployment
+// installed. Cleared when a deployment is newly assigned, so a run never
+// compares against an earlier run.
+var (
+	probeTimesMu   sync.Mutex
+	probeTimes     = map[string]float64{} // "<deploymentId>/<service>/startedAt|readyAt"
+	firstInstalled = map[string]float64{} // deploymentId -> unix seconds
+)
+
+func resetProbeFacts(deploymentID string) {
+	probeTimesMu.Lock()
+	defer probeTimesMu.Unlock()
+	delete(firstInstalled, deploymentID)
+	for k := range probeTimes {
+		if strings.HasPrefix(k, deploymentID+"/") {
+			delete(probeTimes, k)
+		}
+	}
+}
+
+// recordProbeFacts keeps the times of a probe report or an installed status.
+func recordProbeFacts(deploymentID, service string, body map[string]interface{}, now float64) {
+	probeTimesMu.Lock()
+	defer probeTimesMu.Unlock()
+	if service == "" {
+		if state, _ := getFieldValue(body, "status.state"); state == "installed" {
+			if _, seen := firstInstalled[deploymentID]; !seen {
+				firstInstalled[deploymentID] = now
+			}
+		}
+		return
+	}
+	for _, key := range []string{"startedAt", "readyAt"} {
+		if f, ok := body[key].(float64); ok {
+			probeTimes[deploymentID+"/"+service+"/"+key] = f
+		}
+	}
+}
+
+// probeTimeFacts: the times above as served facts, named
+// probe.<service>.startedAt|readyAt and status.firstInstalledAt.
+func probeTimeFacts(deploymentID string, facts map[string][]string) {
+	probeTimesMu.Lock()
+	defer probeTimesMu.Unlock()
+	if t, ok := firstInstalled[deploymentID]; ok {
+		facts["status.firstInstalledAt"] = []string{strconv.FormatFloat(t, 'f', -1, 64)}
+	}
+	for k, t := range probeTimes {
+		if rest := strings.TrimPrefix(k, deploymentID+"/"); rest != k {
+			facts["probe."+strings.Replace(rest, "/", ".", 1)] = []string{strconv.FormatFloat(t, 'f', -1, 64)}
+		}
+	}
+}
+
+// probeOwner is the client whose desired state holds deploymentID ("" if none).
+func probeOwner(deploymentID string) string {
+	miafClientsMu.RLock()
+	defer miafClientsMu.RUnlock()
+	ids := make([]string, 0, len(miafClients))
+	for id := range miafClients {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		for _, d := range miafClients[id].DeploymentsData {
+			if d == deploymentID {
+				return id
+			}
+		}
+	}
+	return ""
 }
 
 func appendJournal(entry JournalEntry) {

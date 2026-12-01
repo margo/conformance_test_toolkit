@@ -77,5 +77,152 @@
         "extract_context": {}
       }
     ]
+  },
+  {
+    "id": "rd-20-workload-probe",
+    "name": "Real device \u2014 a deployed workload gets what the device must provide",
+    "description": "The mock WFM assigns a deployment whose component is the CTT probe workload, a Margo Compose component pulled from the registry named by CTT_PROBE_REGISTRY (sample-apps/probe/push-probes.sh puts it there). Once running, the probe reports to the CTT what the device gave its container: the injected OpenTelemetry variables, memory, CPU and storage; it also sends one OTLP/HTTP protobuf export to the injected collector URL. NOT RUN when the probe does not report.",
+    "crIds": [
+      "MARGO-DEV-OBS-017",
+      "MARGO-DEV-OBS-023"
+    ],
+    "steps": [
+      {
+        "id": "rd-20-workload-probe-connected",
+        "name": "The device is connected to the mock WFM",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304,
+            400,
+            403,
+            404,
+            406,
+            422
+          ],
+          "within_seconds": 120
+        },
+        "extract_context": {
+          "deviceClient": "client",
+          "deviceCert": "cert.sha256"
+        }
+      },
+      {
+        "id": "rd-20-workload-probe-arm",
+        "name": "Mock WFM: assign deployment 5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e0c that runs the CTT probe workload",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/deployments?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "deploymentIds": [
+            "a3e2f5dc-912e-494f-8395-52cf3769bc06",
+            "5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e0c"
+          ]
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "manifestVersion",
+            "operation": "is_number"
+          }
+        ],
+        "extract_context": {
+          "newVersion": "manifestVersion"
+        }
+      },
+      {
+        "id": "rd-20-workload-probe-reported",
+        "name": "The probe workload runs on the device and reports to the CTT",
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/ctt/probe/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e0c/probe$",
+          "status": [
+            200
+          ],
+          "within_seconds": 300,
+          "if_absent": "skip_scenario",
+          "skip_reason": "the probe workload did not report. Push it with sample-apps/probe/push-probes.sh and start the mock WFM with CTT_PROBE_REGISTRY set; otherwise the device could not pull or start it"
+        }
+      },
+      {
+        "id": "rd-20-workload-probe-otlp-endpoint",
+        "name": "The device injects HTTP_OTEL_EXPORTER_OTLP_ENDPOINT into the container",
+        "crIds": [
+          "MARGO-DEV-OBS-023"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/ctt/probe/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e0c/probe$",
+          "status": [
+            200
+          ],
+          "within_seconds": 30,
+          "check": [
+            {
+              "field": "expectations.probe-otlp-endpoint-injected",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ]
+        }
+      },
+      {
+        "id": "rd-20-workload-probe-otlp-accepted",
+        "name": "The collector at that endpoint receives data in the OTLP format",
+        "crIds": [
+          "MARGO-DEV-OBS-017"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/ctt/probe/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e0c/probe$",
+          "status": [
+            200
+          ],
+          "within_seconds": 30,
+          "where": [
+            {
+              "field": "expectations.probe-otlp-accepted",
+              "operation": "exists"
+            }
+          ],
+          "check": [
+            {
+              "field": "expectations.probe-otlp-accepted",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "the device injected no HTTP_OTEL_EXPORTER_OTLP_ENDPOINT, so no collector could be tried"
+        }
+      },
+      {
+        "id": "rd-20-workload-probe-restore",
+        "name": "Mock WFM: restore the default desired state",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/deployments?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "deploymentIds": [
+            "a3e2f5dc-912e-494f-8395-52cf3769bc06"
+          ]
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "manifestVersion",
+            "operation": "is_number"
+          }
+        ],
+        "extract_context": {
+          "newVersion": "manifestVersion"
+        }
+      }
+    ]
   }
 ]

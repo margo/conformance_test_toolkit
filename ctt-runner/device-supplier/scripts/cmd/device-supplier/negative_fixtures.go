@@ -98,6 +98,32 @@ var fixtureDeployments = map[string]string{
 	// An eligibility rule no device meets (a label nobody reports): the device
 	// must not deploy it. MARGO-DEV-MGMT-051.
 	"5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e09": "manifests/deployment-template-ineligible.yaml",
+	// Probe workloads (sample-apps/probe): pulled from CTT_PROBE_REGISTRY, they
+	// report to POST /ctt/probe/{deploymentId}/{service} what the device gave
+	// them. The deployment ID is baked into each probe archive.
+	"5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e0c": "manifests/deployment-template-probe-basic.yaml",
+	// The probe with deviceConstraints.capacityRequirements (cores, memory,
+	// storage) small enough for any workload-hosting device: what the probe
+	// finds must be at least that. MARGO-DEV-APPDESC-001/002/003.
+	"5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e0d": "manifests/deployment-template-probe-capacity.yaml",
+	// Two probe components, the first with wait: true and containers that run
+	// only ~15 s in. MARGO-DEV-APPDESC-004/005, REG-003, REG-008.
+	"5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e0e": "manifests/deployment-template-probe-wait.yaml",
+	// A component whose container exits with code 3 at once. MARGO-DEV-REG-004.
+	"5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e0f": "manifests/deployment-template-probe-exit.yaml",
+	// A valid guard probe, then a Compose Archive that breaks one security
+	// constraint (traversal, absolute path, symlink, hard link out of the
+	// archive): the device must not deploy it. MARGO-DEV-REG-001.
+	"5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e10": "manifests/deployment-template-probe-reg-traversal.yaml",
+	"5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e11": "manifests/deployment-template-probe-reg-absolute.yaml",
+	"5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e12": "manifests/deployment-template-probe-reg-symlink.yaml",
+	"5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e13": "manifests/deployment-template-probe-reg-hardlink.yaml",
+	// A guard probe, then a valid archive whose top-level directory is not
+	// named after the component. MARGO-DEV-REG-005.
+	"5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e14": "manifests/deployment-template-probe-reg-dirname.yaml",
+	// Files archived with setuid/setgid bits and mode 0777, mounted into the
+	// probe as configs. MARGO-DEV-REG-006/007.
+	"5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e15": "manifests/deployment-template-probe-reg-perms.yaml",
 }
 
 // acceptsGzip reports whether an Accept-Encoding header allows gzip (RFC 9110

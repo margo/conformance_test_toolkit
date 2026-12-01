@@ -6,9 +6,17 @@
   "FolderPath": [
     "../test-suites/device-supplier/observability/test-cases"
   ],
+  "flexibleOrder": false,
   "testCases": [
     "rd-13-observability",
     "rd-13-observability-otlp",
-    "rd-13-observability-remote-write"
+    "rd-13-observability-remote-write",
+    "rd-20-workload-probe",
+    "rd-20-workload-probe-arm",
+    "rd-20-workload-probe-connected",
+    "rd-20-workload-probe-otlp-accepted",
+    "rd-20-workload-probe-otlp-endpoint",
+    "rd-20-workload-probe-reported",
+    "rd-20-workload-probe-restore"
   ]
 }

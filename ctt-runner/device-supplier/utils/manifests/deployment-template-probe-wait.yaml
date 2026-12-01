@@ -1,0 +1,21 @@
+id: {{deploymentId}}
+metadata:
+  name: ctt-probe-wait
+  namespace: margo-ctt
+  deviceId: {{deviceId}}
+spec:
+  applicationId: ctt-probe-wait
+  deploymentProfile:
+    type: compose
+    components:
+      - name: ctt-probe-wait-first
+        properties:
+          repository: {{probeRegistry}}/ctt-probe-wait-first
+          revision: 1.0.0
+          wait: true
+      - name: ctt-probe-wait-second
+        properties:
+          repository: {{probeRegistry}}/ctt-probe-wait-second
+          revision: 1.0.0
+          wait: true
+  parameters: {}
