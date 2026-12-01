@@ -366,6 +366,9 @@ func handleMIAFDeleteCapabilities(w http.ResponseWriter, r *http.Request) {
 
 // GET /v1alpha2/margo/api/v1/deployments
 func handleMIAFGetDeployments(w http.ResponseWriter, r *http.Request) {
+	if serveFault(w, r, "deployments", "") {
+		return
+	}
 	spiffeID := callerSPIFFEID(r)
 	if !acceptsManifest(r.Header.Get("Accept")) {
 		respondProblem(w, r, 406, "server-cannot-generate-response", "Server Cannot Generate Response",
@@ -497,6 +500,9 @@ func handleMIAFGetDeploymentManifest(w http.ResponseWriter, r *http.Request) {
 func handleMIAFPostStatus(w http.ResponseWriter, r *http.Request) {
 	spiffeID := callerSPIFFEID(r)
 	deploymentID := mux.Vars(r)["deploymentId"]
+	if serveFault(w, r, "status", deploymentID) {
+		return
+	}
 
 	bodyBytes, err := io.ReadAll(r.Body)
 	if err != nil {
@@ -664,6 +670,8 @@ func startMIAFServer(router *mux.Router) {
 	router.HandleFunc("/v1alpha2/margo/api/v1/test/deployments", requireSVID(handleMIAFTestSetDeployments)).Methods("PUT")
 	router.HandleFunc("/v1alpha2/margo/api/v1/test/requests", requireSVID(handleTestRequests)).Methods("GET")
 	router.HandleFunc("/v1alpha2/margo/api/v1/test/server-identity", requireSVID(handleTestServerIdentity)).Methods("PUT")
+	router.HandleFunc("/v1alpha2/margo/api/v1/test/fault", requireSVID(handleTestFault)).Methods("PUT")
+	router.HandleFunc("/v1alpha2/margo/api/v1/test/poll-rate", requireSVID(handleTestPollRate)).Methods("PUT")
 
 	certFile := os.Getenv("MIAF_SERVER_CERT")
 	keyFile := os.Getenv("MIAF_SERVER_KEY")

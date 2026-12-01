@@ -59,10 +59,18 @@ type JournalEntry struct {
 	// Expectations: the verdict of each assertions.json device_expectations rule
 	// for this request — "pass", or what is wrong.
 	Expectations map[string]string `json:"expectations,omitempty"`
-	Method       string            `json:"method"`
-	Path         string            `json:"path"` // without the /v1alpha2/margo prefix
-	Status       int               `json:"status"`
-	Headers      map[string]string `json:"headers"`
+	// Retry: how this request treats the last error answer on its route
+	// (retry.go, judgeRetry): retry-after-respected, backoff-applied, not-retried.
+	Retry map[string]string `json:"retry,omitempty"`
+	// Polling (GET /deployments): the polling-rate verdict (operator.go).
+	Polling string `json:"polling,omitempty"`
+	// CapabilitiesChanged (PUT /capabilities): "yes"/"no" against the previous
+	// report for the device; empty for its first report (operator.go).
+	CapabilitiesChanged string            `json:"capabilities_changed,omitempty"`
+	Method              string            `json:"method"`
+	Path                string            `json:"path"` // without the /v1alpha2/margo prefix
+	Status              int               `json:"status"`
+	Headers             map[string]string `json:"headers"`
 	// ContentEncoding: the Content-Encoding the answer was sent with (e.g. gzip).
 	ContentEncoding string      `json:"content_encoding,omitempty"`
 	Body            interface{} `json:"body,omitempty"`     // request body (JSON when it parses)
@@ -229,18 +237,32 @@ func journaled(next http.Handler) http.Handler {
 				recordProbeFacts(deploymentID, "", obj, now)
 			}
 		}
+		var polling, changed string
+		switch {
+		case r.Method == "GET" && path == "/api/v1/deployments":
+			polling = judgePolling(client, now, rec.status)
+		case r.Method == "PUT" && strings.HasPrefix(path, "/api/v1/capabilities/"):
+			changed = capabilitiesChanged(client, strings.TrimPrefix(path, "/api/v1/capabilities/"), now, reqBody)
+		}
+		var retry map[string]string
+		if !probe {
+			retry = judgeRetry(client, r.Method, path, now, reqBody, rec.status, rec.Header(), jsonOrNil(rec.body.Bytes()))
+		}
 		entry := JournalEntry{
-			Expectations:   expectations,
-			Time:           time.Now().UTC().Format(time.RFC3339),
-			Client:         client,
-			Remote:         remote,
-			Cert:           cert,
-			ServerIdentity: serverIdentity,
-			Proto:          r.Proto,
-			TLS:            tlsInfo,
-			Method:         r.Method,
-			Path:           path,
-			Status:         rec.status,
+			Expectations:        expectations,
+			Retry:               retry,
+			Polling:             polling,
+			CapabilitiesChanged: changed,
+			Time:                time.Now().UTC().Format(time.RFC3339),
+			Client:              client,
+			Remote:              remote,
+			Cert:                cert,
+			ServerIdentity:      serverIdentity,
+			Proto:               r.Proto,
+			TLS:                 tlsInfo,
+			Method:              r.Method,
+			Path:                path,
+			Status:              rec.status,
 			Headers: map[string]string{
 				"Accept":          r.Header.Get("Accept"),
 				"If-None-Match":   r.Header.Get("If-None-Match"),

@@ -1,0 +1,177 @@
+[
+  {
+    "id": "rd-29-capabilities-change",
+    "name": "Real device \u2014 changed capabilities are reported",
+    "description": "The operator changes one capability the device reports (for example its memory value or a label) without restarting the device. The device must send its updated capabilities. Only reports sent after the instruction count; the mock WFM compares each one with the previous report for that device. Reported as NOT RUN when no changed report arrives within 3 minutes: then either the operator changed nothing or the device did not report the change.",
+    "crIds": [
+      "MARGO-DEV-MGMT-017"
+    ],
+    "steps": [
+      {
+        "id": "rd-29-capabilities-change-connected",
+        "name": "The device is connected to the mock WFM",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304,
+            400,
+            403,
+            404,
+            406,
+            422
+          ],
+          "within_seconds": 120
+        },
+        "extract_context": {
+          "deviceClient": "client",
+          "deviceCert": "cert.sha256"
+        }
+      },
+      {
+        "id": "rd-29-capabilities-change-changed",
+        "name": "The device sends updated capabilities after a reported capability changed",
+        "crIds": [
+          "MARGO-DEV-MGMT-017"
+        ],
+        "observe": {
+          "method": "PUT",
+          "path_regex": "^/api/v1/capabilities/",
+          "status": [
+            200,
+            201
+          ],
+          "within_seconds": 180,
+          "where": [
+            {
+              "field": "capabilities_changed",
+              "operation": "equals",
+              "value": "yes"
+            }
+          ],
+          "instruct": "Change one capability the device reports (for example its memory value or a label) WITHOUT restarting the device, within 3 minutes.",
+          "if_absent": "skip",
+          "skip_reason": "no changed capabilities report arrived in 3 minutes: the operator changed no capability, or the device did not report the change",
+          "since": "now"
+        }
+      }
+    ]
+  },
+  {
+    "id": "rd-30-polling-rate",
+    "name": "Real device \u2014 the configured polling rate is honoured",
+    "description": "The operator sets the device's polling interval rate to 30 seconds and restarts the device. After the restart (its new capabilities report), the time between two manifest requests must be 30 seconds (\u00b120%). Reported as NOT RUN when the device is not restarted within 3 minutes. Set the polling rate back afterwards.",
+    "crIds": [
+      "MARGO-DEV-MGMT-012"
+    ],
+    "steps": [
+      {
+        "id": "rd-30-polling-rate-connected",
+        "name": "The device is connected to the mock WFM",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304,
+            400,
+            403,
+            404,
+            406,
+            422
+          ],
+          "within_seconds": 120
+        },
+        "extract_context": {
+          "deviceClient": "client",
+          "deviceCert": "cert.sha256"
+        }
+      },
+      {
+        "id": "rd-30-polling-rate-arm",
+        "name": "Mock WFM: judge manifest requests against a polling rate of 30 s",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/poll-rate?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "seconds": 30
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "seconds",
+            "operation": "is_number"
+          }
+        ]
+      },
+      {
+        "id": "rd-30-polling-rate-restarted",
+        "name": "The operator sets the polling rate to 30 s and restarts the device (it reports its capabilities again)",
+        "observe": {
+          "method": "PUT",
+          "path_regex": "^/api/v1/capabilities/",
+          "status": [
+            200,
+            201
+          ],
+          "within_seconds": 180,
+          "mark_after": true,
+          "instruct": "Set the device's polling interval rate to 30 seconds and restart the device now (within 3 minutes).",
+          "if_absent": "skip_scenario",
+          "skip_reason": "the device was not restarted with a new polling rate"
+        }
+      },
+      {
+        "id": "rd-30-polling-rate-rate",
+        "name": "The device requests its manifest at the configured polling rate",
+        "crIds": [
+          "MARGO-DEV-MGMT-012"
+        ],
+        "observe": {
+          "method": "GET",
+          "path_regex": "^/api/v1/deployments$",
+          "status": [
+            200,
+            304
+          ],
+          "within_seconds": 150,
+          "where": [
+            {
+              "field": "polling",
+              "operation": "exists"
+            }
+          ],
+          "check": [
+            {
+              "field": "polling",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ]
+        }
+      },
+      {
+        "id": "rd-30-polling-rate-stop",
+        "name": "Mock WFM: stop judging the polling rate",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/poll-rate?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "seconds": 0
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "seconds",
+            "operation": "is_number"
+          }
+        ]
+      }
+    ]
+  }
+]

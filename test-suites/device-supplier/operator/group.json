@@ -1,0 +1,30 @@
+{
+  "name": "operator",
+  "version": "1.0.0-rc.3",
+  "persona": "device-supplier",
+  "description": "Real device: checks that need an operator action during the run (change a capability, set the polling rate and restart). Each is NOT RUN when the action is not done.",
+  "FolderPath": [
+    "../test-suites/device-supplier/operator/test-cases"
+  ],
+  "flexibleOrder": false,
+  "testCases": [
+    "rd-29-capabilities-change",
+    "rd-29-capabilities-change-changed",
+    "rd-29-capabilities-change-connected",
+    "rd-29-polling-rate",
+    "rd-29-polling-rate-arm",
+    "rd-29-polling-rate-connected",
+    "rd-29-polling-rate-rate",
+    "rd-29-polling-rate-restarted",
+    "rd-29-polling-rate-stop",
+    "rd-30-capabilities-change",
+    "rd-30-capabilities-change-changed",
+    "rd-30-capabilities-change-connected",
+    "rd-30-polling-rate",
+    "rd-30-polling-rate-arm",
+    "rd-30-polling-rate-connected",
+    "rd-30-polling-rate-rate",
+    "rd-30-polling-rate-restarted",
+    "rd-30-polling-rate-stop"
+  ]
+}
