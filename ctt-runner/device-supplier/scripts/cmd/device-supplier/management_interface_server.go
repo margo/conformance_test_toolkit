@@ -391,6 +391,7 @@ func handleMIAFGetDeployments(w http.ResponseWriter, r *http.Request) {
 	if client.NegativeFixture != FixtureNone {
 		manifest = applyNegativeFixture(manifest, client.NegativeFixture)
 	}
+	recordServedVersion(spiffeID, manifest)
 
 	// The ETag is the digest ("sha256:<hex>") of the exact bytes sent as the body.
 	body, err := json.Marshal(manifest)

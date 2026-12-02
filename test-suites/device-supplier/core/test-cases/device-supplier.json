@@ -986,7 +986,9 @@
       "MARGO-DEV-MGMT-078",
       "MARGO-DEV-MGMT-079",
       "MARGO-DEV-MGMT-080",
-      "MARGO-DEV-MGMT-082"
+      "MARGO-DEV-MGMT-082",
+      "MARGO-DEV-MGMT-083",
+      "MARGO-DEV-MGMT-086"
     ],
     "steps": [
       {
@@ -1485,6 +1487,70 @@
         }
       },
       {
+        "id": "rd-03-desired-state-status-component-error-source",
+        "name": "Each components[].error.source is the name of that component",
+        "crIds": [
+          "MARGO-DEV-MGMT-083"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/api/v1/deployments/[^/]+/status$",
+          "status": [
+            200,
+            201,
+            422
+          ],
+          "within_seconds": 60,
+          "check": [
+            {
+              "field": "expectations.status-component-error-source-name",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ],
+          "where": [
+            {
+              "field": "expectations.status-component-error-source-name",
+              "operation": "exists"
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "the device reported no component error (or only gateway errors 101-103)"
+        }
+      },
+      {
+        "id": "rd-03-desired-state-status-adopted-version-holds",
+        "name": "adoptedManifestVersion is a manifest version the WFM served that holds the deployment",
+        "crIds": [
+          "MARGO-DEV-MGMT-086"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/api/v1/deployments/[^/]+/status$",
+          "status": [
+            200,
+            201,
+            422
+          ],
+          "within_seconds": 60,
+          "check": [
+            {
+              "field": "expectations.status-adopted-version-holds-deployment",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ],
+          "where": [
+            {
+              "field": "expectations.status-adopted-version-holds-deployment",
+              "operation": "exists"
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "the device reported no status for a manifest version the mock WFM served since it started"
+        }
+      },
+      {
         "id": "rd-03-desired-state-etag",
         "name": "The device re-reads the manifest with the ETag of the manifest it adopted (304 Not Modified)",
         "crIds": [
@@ -1515,7 +1581,8 @@
     "crIds": [
       "MARGO-DEV-MGMT-001",
       "MARGO-DEV-MGMT-040",
-      "MARGO-DEV-MGMT-085"
+      "MARGO-DEV-MGMT-085",
+      "MARGO-DEV-MGMT-086"
     ],
     "steps": [
       {
@@ -1658,6 +1725,38 @@
               ]
             }
           ]
+        }
+      },
+      {
+        "id": "rd-04-deployment-lifecycle-removed-version",
+        "name": "The removal is reported with a manifest version that no longer holds the deployment",
+        "crIds": [
+          "MARGO-DEV-MGMT-086"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/api/v1/deployments/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e01/status$",
+          "status": [
+            200,
+            201,
+            422
+          ],
+          "within_seconds": 60,
+          "check": [
+            {
+              "field": "expectations.status-adopted-version-without-deployment",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ],
+          "where": [
+            {
+              "field": "expectations.status-adopted-version-without-deployment",
+              "operation": "exists"
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "the device reported no removing or removed status for a manifest version the mock WFM served since it started"
         }
       }
     ]

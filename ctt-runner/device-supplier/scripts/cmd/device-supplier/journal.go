@@ -247,7 +247,12 @@ func journaled(next http.Handler) http.Handler {
 				recordProbeFacts(vars["deploymentId"], vars["service"], obj, now)
 			case r.Method == "POST" && strings.HasSuffix(path, "/status"):
 				deploymentID := strings.TrimSuffix(strings.TrimPrefix(path, "/api/v1/deployments/"), "/status")
-				expectations = evaluateExpectations("POST_status", obj, servedDeploymentFacts(deploymentID))
+				facts := servedDeploymentFacts(deploymentID)
+				if facts == nil {
+					facts = map[string][]string{}
+				}
+				servedVersionFacts(client, deploymentID, facts)
+				expectations = evaluateExpectations("POST_status", obj, facts)
 				recordProbeFacts(deploymentID, "", obj, now)
 			}
 		}

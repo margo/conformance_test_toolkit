@@ -111,6 +111,19 @@ type ValidationRule struct {
 	AtLeastServed string `json:"atLeastServed,omitempty"`
 	// AtMostServed: the same, but the number at Field must be at most the fact.
 	AtMostServed string `json:"atMostServed,omitempty"`
+	// InServed (device_expectations only): the value at Field must be one of
+	// the served fact's values, e.g. "manifestVersionsHolding".
+	InServed string `json:"inServed,omitempty"`
+	// InServedFloor: a fact holding the lowest value known; a value below it
+	// predates what the mock WFM saw (e.g. before its restart): no verdict.
+	InServedFloor string `json:"inServedFloor,omitempty"`
+	// ItemsEqual (device_expectations only): for each item of the array at
+	// Field that has the ItemsWhere sub-field, the two sub-fields of
+	// ItemsEqual must be equal, unless a sub-field in ItemsUnless has one of
+	// the listed values. No verdict when no item applies.
+	ItemsEqual  []string            `json:"itemsEqual,omitempty"`
+	ItemsWhere  string              `json:"itemsWhere,omitempty"`
+	ItemsUnless map[string][]string `json:"itemsUnless,omitempty"`
 	Description   string `json:"description"`
 }
 
@@ -244,6 +257,31 @@ func evaluateExpectations(endpointKey string, body map[string]interface{}, serve
 		if rule.KeyPrefix != "" && len(prefixedKeys(body, rule)) == 0 {
 			continue
 		}
+		if rule.InServed != "" {
+			want, known := served[rule.InServed]
+			if !known {
+				continue
+			}
+			got, _ := getFieldValue(body, rule.Field)
+			if floor, ok := served[rule.InServedFloor]; ok && len(floor) == 1 {
+				f, _ := strconv.ParseFloat(floor[0], 64)
+				if g, isNum := got.(float64); isNum && g < f {
+					continue
+				}
+			}
+			if containsString(want, fmt.Sprintf("%v", got)) {
+				out[rule.RuleID] = "pass"
+			} else {
+				out[rule.RuleID] = fmt.Sprintf("%s (%s is %v; %s: %v)", rule.Description, rule.Field, got, rule.InServed, want)
+			}
+			continue
+		}
+		if len(rule.ItemsEqual) == 2 {
+			if verdict := itemsEqualVerdict(rule, body); verdict != "" {
+				out[rule.RuleID] = verdict
+			}
+			continue
+		}
 		if name, atMost := firstNonEmptyString(rule.AtLeastServed, rule.AtMostServed), rule.AtMostServed != ""; name != "" {
 			want, known := served[name]
 			if !known || len(want) == 0 {
@@ -338,6 +376,46 @@ func servedDeploymentFacts(deploymentID string) map[string][]string {
 		}
 	}
 	return facts
+}
+
+// itemsEqualVerdict: "pass", what differs, or "" when no item applies.
+func itemsEqualVerdict(rule ValidationRule, body map[string]interface{}) string {
+	list, _ := getFieldValue(body, rule.Field)
+	items, _ := list.([]interface{})
+	applied := 0
+	var wrong []string
+	for _, it := range items {
+		item, ok := it.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		if _, has := getFieldValue(item, rule.ItemsWhere); rule.ItemsWhere != "" && !has {
+			continue
+		}
+		skip := false
+		for path, values := range rule.ItemsUnless {
+			if v, has := getFieldValue(item, path); has && containsString(values, fmt.Sprintf("%v", v)) {
+				skip = true
+			}
+		}
+		if skip {
+			continue
+		}
+		applied++
+		left, _ := getFieldValue(item, rule.ItemsEqual[0])
+		right, _ := getFieldValue(item, rule.ItemsEqual[1])
+		if left == nil || fmt.Sprintf("%v", left) != fmt.Sprintf("%v", right) {
+			wrong = append(wrong, fmt.Sprintf("%s %v, %s %v", rule.ItemsEqual[1], right, rule.ItemsEqual[0], left))
+		}
+	}
+	switch {
+	case applied == 0:
+		return ""
+	case len(wrong) == 0:
+		return "pass"
+	default:
+		return fmt.Sprintf("%s (%s)", rule.Description, strings.Join(wrong, "; "))
+	}
 }
 
 // servedCapacity matches the capacityRequirements values of a served deployment.
