@@ -10,6 +10,7 @@ package main
 // is an RFC 9457 problem+json body with a registered Margo problem type.
 
 import (
+	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
@@ -651,6 +652,45 @@ func loadWFMSPIFFEID(certFile, keyFile string) (string, error) {
 	return id, nil
 }
 
+// miafHTTPServer: the mTLS listener, so a test window can close idle
+// connections (closeIdleMIAFConnections).
+var miafHTTPServer *http.Server
+
+// closeIdleMIAFConnections closes the idle keep-alive connections, so the
+// device's next request makes a new handshake and meets the identity the mock
+// WFM presents now.
+func closeIdleMIAFConnections() {
+	if miafHTTPServer != nil {
+		miafHTTPServer.SetKeepAlivesEnabled(false) // closes idle connections
+		miafHTTPServer.SetKeepAlivesEnabled(true)
+	}
+}
+
+// sessionHooks makes the session tickets of a connection carry the notAfter of
+// the WFM SVID that authenticated its full handshake, and makes a resumed
+// connection take that value over (tls-requirements: limits are measured from
+// the full handshake, not from a resumption).
+func sessionHooks(cfg *tls.Config, addr string) {
+	const tag = "ctt-auth-notafter:"
+	cfg.WrapSession = func(cs tls.ConnectionState, ss *tls.SessionState) ([]byte, error) {
+		if v, ok := authNotAfter.Load(addr); ok {
+			ss.Extra = append(ss.Extra, []byte(tag+v.(time.Time).UTC().Format(time.RFC3339Nano)))
+		}
+		return cfg.EncryptTicket(cs, ss)
+	}
+	cfg.UnwrapSession = func(identity []byte, cs tls.ConnectionState) (*tls.SessionState, error) {
+		ss, err := cfg.DecryptTicket(identity, cs)
+		if err == nil && ss != nil {
+			for _, e := range ss.Extra {
+				if t, perr := time.Parse(time.RFC3339Nano, strings.TrimPrefix(string(e), tag)); perr == nil && strings.HasPrefix(string(e), tag) {
+					authNotAfter.Store(addr, t)
+				}
+			}
+		}
+		return ss, err
+	}
+}
+
 // startMIAFServer registers the Management Interface routes and starts the
 // mTLS listener (port 3003) that serves them. The router is shared with the
 // plain-TLS port, where requireSVID turns every one of these routes into a 403.
@@ -701,8 +741,8 @@ func startMIAFServer(router *mux.Router) {
 	if leaf, err := x509.ParseCertificate(wfmPair.Certificate[0]); err == nil {
 		wfmCertKey, _, _ = describeKey(leaf)
 		wfmCertSigAlg = leaf.SignatureAlgorithm.String()
+		wfmCertNotAfter = leaf.NotAfter
 	}
-
 
 	port := os.Getenv("MIAF_PORT")
 	if port == "" {
@@ -714,7 +754,7 @@ func startMIAFServer(router *mux.Router) {
 		Certificates: []tls.Certificate{wfmPair},
 		ClientAuth:   tls.RequireAndVerifyClientCert,
 		ClientCAs:    caPool,
-		MinVersion: tls.VersionTLS12, // TLS 1.3 default per spec; negotiated automatically, 1.2 allowed as fallback
+		MinVersion:   tls.VersionTLS12, // TLS 1.3 default per spec; negotiated automatically, 1.2 allowed as fallback
 		// Recognition by the WFM: reject the connection itself when the chain-valid
 		// SVID is not one of this WFM's clients.
 		VerifyPeerCertificate: func(_ [][]byte, chains [][]*x509.Certificate) error {
@@ -749,6 +789,8 @@ func startMIAFServer(router *mux.Router) {
 		case sw != nil:
 			cfg.Certificates = []tls.Certificate{*sw.cert}
 			connIdentity.Store(addr, sw.name)
+			authNotAfter.Store(addr, sw.cert.Leaf.NotAfter)
+			sessionHooks(cfg, addr)
 		case legacyTLSActive():
 			cfg.MinVersion, cfg.MaxVersion = tls.VersionTLS10, tls.VersionTLS11
 			connIdentity.Store(addr, "legacy-tls")
@@ -758,12 +800,19 @@ func startMIAFServer(router *mux.Router) {
 			connIdentity.Store(addr, "rc4")
 		default:
 			connIdentity.Delete(addr)
-			return nil, nil
+			authNotAfter.Store(addr, wfmCertNotAfter)
+			sessionHooks(cfg, addr)
 		}
 		return cfg, nil
 	}
+	// Explicit ticket keys: the per-connection configs above share them, so a
+	// session ticket issued on one connection resumes on another.
+	var ticketKey [32]byte
+	rand.Read(ticketKey[:])
+	tlsConfig.SetSessionTicketKeys([][32]byte{ticketKey})
 	server := &http.Server{Addr: port, Handler: router, TLSConfig: tlsConfig,
 		ErrorLog: log.New(handshakeErrorRecorder{}, "", log.LstdFlags)}
+	miafHTTPServer = server
 
 	go func() {
 		log.Printf("🔐 MIAF (mTLS) listener on https://localhost%s as %s", port, wfmSPIFFEID)

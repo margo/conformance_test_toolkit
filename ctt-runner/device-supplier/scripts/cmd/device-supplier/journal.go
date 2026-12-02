@@ -13,6 +13,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log"
 	"math/big"
@@ -66,11 +67,17 @@ type JournalEntry struct {
 	Polling string `json:"polling,omitempty"`
 	// CapabilitiesChanged (PUT /capabilities): "yes"/"no" against the previous
 	// report for the device; empty for its first report (operator.go).
-	CapabilitiesChanged string            `json:"capabilities_changed,omitempty"`
-	Method              string            `json:"method"`
-	Path                string            `json:"path"` // without the /v1alpha2/margo prefix
-	Status              int               `json:"status"`
-	Headers             map[string]string `json:"headers"`
+	CapabilitiesChanged string `json:"capabilities_changed,omitempty"`
+	// ConnOutlivedSVID / ResumptionOutlivedSVID: set when the request came over
+	// a connection, or a resumed session, whose authenticating WFM SVID had
+	// expired by then. ShortLivedExpired: the armed short-lived SVID has expired.
+	ConnOutlivedSVID       string            `json:"conn_outlived_svid,omitempty"`
+	ResumptionOutlivedSVID string            `json:"resumption_outlived_svid,omitempty"`
+	ShortLivedExpired      bool              `json:"short_lived_expired,omitempty"`
+	Method                 string            `json:"method"`
+	Path                   string            `json:"path"` // without the /v1alpha2/margo prefix
+	Status                 int               `json:"status"`
+	Headers                map[string]string `json:"headers"`
 	// ContentEncoding: the Content-Encoding the answer was sent with (e.g. gzip).
 	ContentEncoding string      `json:"content_encoding,omitempty"`
 	Body            interface{} `json:"body,omitempty"`     // request body (JSON when it parses)
@@ -97,6 +104,7 @@ type JournalTLS struct {
 	OfferedVersions []string `json:"offered_versions,omitempty"` // versions in the device's ClientHello
 	ServerKey       string   `json:"server_key,omitempty"`       // key of the SVID the mock WFM presented
 	ServerSigAlg    string   `json:"server_sig_alg,omitempty"`   // signature algorithm of that SVID
+	Resumed         bool     `json:"resumed,omitempty"`          // the TLS session was resumed (no full handshake)
 }
 
 // describeKey names a certificate's public key the way JournalCert reports it.
@@ -140,6 +148,9 @@ func offerOf(addr string) []string {
 
 // wfmCertKey / wfmCertSigAlg describe the mock WFM's own SVID (set at start).
 var wfmCertKey, wfmCertSigAlg string
+
+// wfmCertNotAfter: notAfter of the mock WFM's own SVID.
+var wfmCertNotAfter time.Time
 
 var (
 	journalMu      sync.Mutex
@@ -209,7 +220,7 @@ func journaled(next http.Handler) http.Handler {
 		var cert *JournalCert
 		var tlsInfo *JournalTLS
 		if r.TLS != nil {
-			tlsInfo = &JournalTLS{Version: tls.VersionName(r.TLS.Version), Cipher: tls.CipherSuiteName(r.TLS.CipherSuite), OfferedVersions: offerOf(r.RemoteAddr)}
+			tlsInfo = &JournalTLS{Version: tls.VersionName(r.TLS.Version), Cipher: tls.CipherSuiteName(r.TLS.CipherSuite), OfferedVersions: offerOf(r.RemoteAddr), Resumed: r.TLS.DidResume}
 			if serverIdentity == "svid" {
 				tlsInfo.ServerKey, tlsInfo.ServerSigAlg = wfmCertKey, wfmCertSigAlg
 			}
@@ -237,6 +248,20 @@ func journaled(next http.Handler) http.Handler {
 				recordProbeFacts(deploymentID, "", obj, now)
 			}
 		}
+		var outlived, resumedOutlived string
+		if v, ok := authNotAfter.Load(r.RemoteAddr); ok && r.TLS != nil {
+			if na := v.(time.Time); time.Now().After(na) {
+				detail := fmt.Sprintf("sent %.0f s after the WFM SVID that authenticated this connection expired (%s)", time.Since(na).Seconds(), na.UTC().Format(time.RFC3339))
+				if r.TLS.DidResume {
+					resumedOutlived = "resumed a session whose original handshake was authenticated by an expired WFM SVID: " + detail
+				} else {
+					outlived = detail
+				}
+			}
+		}
+		untrustedMu.Lock()
+		slExpired := !shortLivedExpires.IsZero() && time.Now().After(shortLivedExpires)
+		untrustedMu.Unlock()
 		var polling, changed string
 		switch {
 		case r.Method == "GET" && path == "/api/v1/deployments":
@@ -249,20 +274,23 @@ func journaled(next http.Handler) http.Handler {
 			retry = judgeRetry(client, r.Method, path, now, reqBody, rec.status, rec.Header(), jsonOrNil(rec.body.Bytes()))
 		}
 		entry := JournalEntry{
-			Expectations:        expectations,
-			Retry:               retry,
-			Polling:             polling,
-			CapabilitiesChanged: changed,
-			Time:                time.Now().UTC().Format(time.RFC3339),
-			Client:              client,
-			Remote:              remote,
-			Cert:                cert,
-			ServerIdentity:      serverIdentity,
-			Proto:               r.Proto,
-			TLS:                 tlsInfo,
-			Method:              r.Method,
-			Path:                path,
-			Status:              rec.status,
+			Expectations:           expectations,
+			Retry:                  retry,
+			Polling:                polling,
+			CapabilitiesChanged:    changed,
+			ConnOutlivedSVID:       outlived,
+			ResumptionOutlivedSVID: resumedOutlived,
+			ShortLivedExpired:      slExpired,
+			Time:                   time.Now().UTC().Format(time.RFC3339),
+			Client:                 client,
+			Remote:                 remote,
+			Cert:                   cert,
+			ServerIdentity:         serverIdentity,
+			Proto:                  r.Proto,
+			TLS:                    tlsInfo,
+			Method:                 r.Method,
+			Path:                   path,
+			Status:                 rec.status,
 			Headers: map[string]string{
 				"Accept":          r.Header.Get("Accept"),
 				"If-None-Match":   r.Header.Get("If-None-Match"),
@@ -432,14 +460,31 @@ var svidWindows = []*svidWindow{
 	{name: "other-wfm", key: "otherWfmSeconds", certFile: "other-wfm-server-svid-cert.pem", keyFile: "other-wfm-server-svid-key.pem"},
 	{name: "client-path", key: "clientPathSeconds", certFile: "svid-cert.pem", keyFile: "svid-key.pem"},
 	{name: "expired", key: "expiredSeconds", certFile: "expired-wfm-server-svid-cert.pem", keyFile: "expired-wfm-server-svid-key.pem"},
+	// An SVID with the mock WFM's own SPIFFE ID that the operator minted just
+	// before the run with a short TTL: presented until it expires, so the
+	// device holds connections (and session tickets) authenticated by an SVID
+	// that then expires. MARGO-DEV-IDENT-041/042/072/084.
+	{name: "short-lived", key: "shortLivedSeconds", certFile: "short-lived-wfm-server-svid-cert.pem", keyFile: "short-lived-wfm-server-svid-key.pem"},
 }
+
+// shortLivedMaxTTL: the short-lived SVID must expire within this long of
+// being armed, so the scenario does not wait longer.
+const shortLivedMaxTTL = 20 * time.Minute
+
+// Per connection: the notAfter of the WFM SVID that authenticated it at its
+// full handshake. A resumed session carries the value of its original
+// handshake in its session ticket (see sessionHooks).
+var (
+	authNotAfter      sync.Map  // remote addr -> time.Time
+	shortLivedExpires time.Time // notAfter of the armed short-lived SVID
+)
 
 // activeSVIDWindow returns the SVID window open now, if any.
 func activeSVIDWindow() *svidWindow {
 	untrustedMu.Lock()
 	defer untrustedMu.Unlock()
 	for _, w := range svidWindows {
-		if time.Now().Before(w.until) && w.cert != nil {
+		if time.Now().Before(w.until) && w.cert != nil && (w.name != "short-lived" || time.Now().Before(w.cert.Leaf.NotAfter)) {
 			return w
 		}
 	}
@@ -501,7 +546,7 @@ func untrustedServerCertificate(spiffeID string) (tls.Certificate, error) {
 // TLS 1.0/1.1, only TLS 1.2 with RC4 cipher suites, or one of the svidWindows
 // SVIDs (404 when that SVID is not installed in the certs folder).
 func handleTestServerIdentity(w http.ResponseWriter, r *http.Request) {
-	const usage = `expected one key: untrustedSeconds, legacyTLSSeconds, rc4Seconds, otherWfmSeconds, clientPathSeconds or expiredSeconds (0..600)`
+	const usage = `expected one key: untrustedSeconds, legacyTLSSeconds, rc4Seconds, otherWfmSeconds, clientPathSeconds or expiredSeconds (0..600), or shortLivedSeconds (0..1200)`
 	var body map[string]int
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body) != 1 {
 		respondMalformedBody(w, r, usage)
@@ -513,7 +558,11 @@ func handleTestServerIdentity(w http.ResponseWriter, r *http.Request) {
 	}
 	for key, seconds := range body {
 		target, known := windows[key]
-		if !known || seconds < 0 || seconds > 600 {
+		limit := 600
+		if key == "shortLivedSeconds" {
+			limit = int(shortLivedMaxTTL / time.Second)
+		}
+		if !known || seconds < 0 || seconds > limit {
 			respondMalformedBody(w, r, usage)
 			return
 		}
@@ -526,6 +575,18 @@ func handleTestServerIdentity(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				respondProblem(w, r, 404, "", "Not Found", "This test needs an optional MIS-issued SVID that is not installed: "+filepath.Join(dir, sw.certFile))
 				return
+			}
+			if sw.name == "short-lived" {
+				left := time.Until(pair.Leaf.NotAfter)
+				if left < 30*time.Second || left > shortLivedMaxTTL {
+					respondProblem(w, r, 409, "", "Conflict", fmt.Sprintf("The short-lived SVID %s expires at %s: it must expire 30 s to %s from now. Mint it again just before the run.",
+						filepath.Join(dir, sw.certFile), pair.Leaf.NotAfter.UTC().Format(time.RFC3339), shortLivedMaxTTL))
+					return
+				}
+				untrustedMu.Lock()
+				shortLivedExpires = pair.Leaf.NotAfter
+				untrustedMu.Unlock()
+				defer closeIdleMIAFConnections()
 			}
 			untrustedMu.Lock()
 			sw.cert = &pair

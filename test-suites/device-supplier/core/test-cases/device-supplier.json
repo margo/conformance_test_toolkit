@@ -5278,5 +5278,163 @@
         ]
       }
     ]
+  },
+  {
+    "id": "rd-31-connection-lifetime",
+    "name": "Real device \u2014 a connection does not outlive the WFM SVID that authenticated it",
+    "description": "The mock WFM presents an X.509-SVID with its own SPIFFE ID that the operator minted just before the run with a short TTL (at most 20 minutes; optional file certs/short-lived-wfm-server-svid-cert.pem and -key.pem). The device connects with it; the SVID then expires. The device must not keep using a connection authenticated by that SVID after it expired (it reconnects and validates the current SVID), and must not resume a TLS session from such a handshake. NOT RUN without the file; the resumption check is NOT RUN when the device does not resume TLS sessions.",
+    "crIds": [
+      "MARGO-DEV-IDENT-041",
+      "MARGO-DEV-IDENT-042",
+      "MARGO-DEV-IDENT-072",
+      "MARGO-DEV-IDENT-084"
+    ],
+    "steps": [
+      {
+        "id": "rd-31-connection-lifetime-connected",
+        "name": "The device is connected to the mock WFM",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304,
+            400,
+            403,
+            404,
+            406,
+            422
+          ],
+          "within_seconds": 120
+        },
+        "extract_context": {
+          "deviceClient": "client",
+          "deviceCert": "cert.sha256"
+        }
+      },
+      {
+        "id": "rd-31-connection-lifetime-arm",
+        "name": "Mock WFM: present the short-lived WFM SVID until it expires",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/server-identity",
+        "mtls": true,
+        "request_body": {
+          "shortLivedSeconds": 1200
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {},
+        "accepted_statuses": [
+          200,
+          404,
+          409
+        ]
+      },
+      {
+        "id": "rd-31-connection-lifetime-in-use",
+        "name": "The device connects while the short-lived WFM SVID is presented",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304,
+            400,
+            404,
+            422
+          ],
+          "within_seconds": 120,
+          "where": [
+            {
+              "field": "server_identity",
+              "operation": "equals",
+              "value": "short-lived"
+            }
+          ],
+          "if_absent": "skip_scenario",
+          "skip_reason": "the short-lived WFM SVID is not usable (certs/short-lived-wfm-server-svid-*.pem, minted with the mock WFM's own SPIFFE ID just before the run and expiring within 20 minutes), or the device did not connect while it was presented"
+        }
+      },
+      {
+        "id": "rd-31-connection-lifetime-expired",
+        "name": "The short-lived WFM SVID has expired (the device sends a request after it)",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304,
+            400,
+            404,
+            422
+          ],
+          "within_seconds": 1260,
+          "where": [
+            {
+              "field": "short_lived_expired",
+              "operation": "equals",
+              "value": true
+            }
+          ]
+        }
+      },
+      {
+        "id": "rd-31-connection-lifetime-reconnected",
+        "name": "The device does not keep using a connection after the WFM SVID that authenticated it expired",
+        "crIds": [
+          "MARGO-DEV-IDENT-042",
+          "MARGO-DEV-IDENT-072",
+          "MARGO-DEV-IDENT-084"
+        ],
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "expect": "absent",
+          "where": [
+            {
+              "field": "conn_outlived_svid",
+              "operation": "exists"
+            }
+          ],
+          "after_polls": 1,
+          "within_seconds": 120,
+          "settle_seconds": 60
+        }
+      },
+      {
+        "id": "rd-31-connection-lifetime-not-resumed",
+        "name": "The device does not resume a TLS session whose handshake was authenticated by an expired WFM SVID",
+        "crIds": [
+          "MARGO-DEV-IDENT-041"
+        ],
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "expect": "absent",
+          "where": [
+            {
+              "field": "resumption_outlived_svid",
+              "operation": "exists"
+            }
+          ],
+          "after_polls": 1,
+          "within_seconds": 60,
+          "settle_seconds": 5,
+          "only_if": {
+            "path_regex": "^/api/v1/",
+            "where": [
+              {
+                "field": "tls.resumed",
+                "operation": "equals",
+                "value": true
+              }
+            ]
+          },
+          "only_if_reason": "the device did not resume a TLS session"
+        }
+      }
+    ]
   }
 ]
