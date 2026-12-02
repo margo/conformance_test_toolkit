@@ -17,6 +17,14 @@
     "rd-20-workload-probe-otlp-accepted",
     "rd-20-workload-probe-otlp-endpoint",
     "rd-20-workload-probe-reported",
-    "rd-20-workload-probe-restore"
+    "rd-20-workload-probe-restore",
+    "rd-32-observability-content",
+    "rd-32-observability-content-container",
+    "rd-32-observability-content-host",
+    "rd-32-observability-content-k8s-attributes",
+    "rd-32-observability-content-k8s-cluster",
+    "rd-32-observability-content-k8s-events",
+    "rd-32-observability-content-k8s-kubelet",
+    "rd-32-observability-content-received"
   ]
 }

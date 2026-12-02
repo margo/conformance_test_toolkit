@@ -71,13 +71,16 @@ type JournalEntry struct {
 	// ConnOutlivedSVID / ResumptionOutlivedSVID: set when the request came over
 	// a connection, or a resumed session, whose authenticating WFM SVID had
 	// expired by then. ShortLivedExpired: the armed short-lived SVID has expired.
-	ConnOutlivedSVID       string            `json:"conn_outlived_svid,omitempty"`
-	ResumptionOutlivedSVID string            `json:"resumption_outlived_svid,omitempty"`
-	ShortLivedExpired      bool              `json:"short_lived_expired,omitempty"`
-	Method                 string            `json:"method"`
-	Path                   string            `json:"path"` // without the /v1alpha2/margo prefix
-	Status                 int               `json:"status"`
-	Headers                map[string]string `json:"headers"`
+	ConnOutlivedSVID       string `json:"conn_outlived_svid,omitempty"`
+	ResumptionOutlivedSVID string `json:"resumption_outlived_svid,omitempty"`
+	ShortLivedExpired      bool   `json:"short_lived_expired,omitempty"`
+	// Telemetry (/ctt/otlp/v1/<signal>): the observability-content verdicts per
+	// group after this push (telemetry.go).
+	Telemetry map[string]string `json:"telemetry,omitempty"`
+	Method    string            `json:"method"`
+	Path      string            `json:"path"` // without the /v1alpha2/margo prefix
+	Status    int               `json:"status"`
+	Headers   map[string]string `json:"headers"`
 	// ContentEncoding: the Content-Encoding the answer was sent with (e.g. gzip).
 	ContentEncoding string      `json:"content_encoding,omitempty"`
 	Body            interface{} `json:"body,omitempty"`     // request body (JSON when it parses)

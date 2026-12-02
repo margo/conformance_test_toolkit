@@ -251,6 +251,14 @@
     "rd-31-connection-lifetime-expired",
     "rd-31-connection-lifetime-in-use",
     "rd-31-connection-lifetime-not-resumed",
-    "rd-31-connection-lifetime-reconnected"
+    "rd-31-connection-lifetime-reconnected",
+    "rd-32-observability-content",
+    "rd-32-observability-content-container",
+    "rd-32-observability-content-host",
+    "rd-32-observability-content-k8s-attributes",
+    "rd-32-observability-content-k8s-cluster",
+    "rd-32-observability-content-k8s-events",
+    "rd-32-observability-content-k8s-kubelet",
+    "rd-32-observability-content-received"
   ]
 }

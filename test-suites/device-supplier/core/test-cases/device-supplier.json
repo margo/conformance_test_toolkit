@@ -2812,6 +2812,7 @@
     "description": "The mock WFM assigns a deployment whose component is the CTT probe workload, a Margo Compose component pulled from the registry named by CTT_PROBE_REGISTRY (sample-apps/probe/push-probes.sh puts it there). Once running, the probe reports to the CTT what the device gave its container: the injected OpenTelemetry variables, memory, CPU and storage; it also sends one OTLP/HTTP protobuf export to the injected collector URL. NOT RUN when the probe does not report.",
     "crIds": [
       "MARGO-DEV-OBS-017",
+      "MARGO-DEV-OBS-018",
       "MARGO-DEV-OBS-023"
     ],
     "steps": [
@@ -2900,9 +2901,10 @@
       },
       {
         "id": "rd-20-workload-probe-otlp-accepted",
-        "name": "The collector at that endpoint receives data in the OTLP format",
+        "name": "The collector at that endpoint receives data in the OTLP format (as the OTLP Receiver does)",
         "crIds": [
-          "MARGO-DEV-OBS-017"
+          "MARGO-DEV-OBS-017",
+          "MARGO-DEV-OBS-018"
         ],
         "observe": {
           "method": "POST",
@@ -5433,6 +5435,238 @@
             ]
           },
           "only_if_reason": "the device did not resume a TLS session"
+        }
+      }
+    ]
+  },
+  {
+    "id": "rd-32-observability-content",
+    "name": "Real device \u2014 the collector provides the required observability data",
+    "description": "For the run, the operator points the device's OpenTelemetry collector at the CTT with an OTLP/HTTP exporter (the specification forbids pre-configured exporters, so this is the end user's choice). The CTT collects the metric names, resource attributes and log attributes for 90 seconds and compares them with the default output of the receivers the specification names: Host Metrics for every device; Docker Stats or Podman Stats for a Compose device; Kubernetes Cluster, Kubernetes Events, Kubelet Stats and the Kubernetes Attributes Processor for a Kubernetes (helm) device. The specification lists metric groups; each group is met when one of its metric names arrives. NOT RUN when no telemetry arrives; a platform's checks are NOT RUN when the device does not report that deployment type.",
+    "crIds": [
+      "MARGO-DEV-OBS-004",
+      "MARGO-DEV-OBS-005",
+      "MARGO-DEV-OBS-006",
+      "MARGO-DEV-OBS-007",
+      "MARGO-DEV-OBS-008",
+      "MARGO-DEV-OBS-009",
+      "MARGO-DEV-OBS-010",
+      "MARGO-DEV-OBS-011",
+      "MARGO-DEV-OBS-012",
+      "MARGO-DEV-OBS-013",
+      "MARGO-DEV-OBS-014",
+      "MARGO-DEV-OBS-015",
+      "MARGO-DEV-OBS-016",
+      "MARGO-DEV-OBS-019",
+      "MARGO-DEV-OBS-020"
+    ],
+    "steps": [
+      {
+        "id": "rd-32-observability-content-received",
+        "name": "The device's OpenTelemetry collector pushes metrics to the CTT (OTLP/HTTP)",
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/ctt/otlp/v1/metrics$",
+          "status": [
+            200
+          ],
+          "within_seconds": 180,
+          "if_absent": "skip_scenario",
+          "skip_reason": "no OTLP metrics arrived: add an OTLP/HTTP exporter to the device's collector pointing at the CTT (http://<ctt-host>:4318, or the port set with CTT_OTLP_PORT) for the run"
+        }
+      },
+      {
+        "id": "rd-32-observability-content-host",
+        "name": "Host observability data: the Host Metrics Receiver's default metrics",
+        "crIds": [
+          "MARGO-DEV-OBS-019",
+          "MARGO-DEV-OBS-020"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/ctt/otlp/v1/metrics$",
+          "status": [
+            200
+          ],
+          "within_seconds": 300,
+          "where": [
+            {
+              "field": "telemetry.host",
+              "operation": "exists"
+            }
+          ],
+          "check": [
+            {
+              "field": "telemetry.host",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ]
+        }
+      },
+      {
+        "id": "rd-32-observability-content-container",
+        "name": "Container observability data: the Docker Stats or Podman Stats Receiver's default metrics",
+        "crIds": [
+          "MARGO-DEV-OBS-004",
+          "MARGO-DEV-OBS-014",
+          "MARGO-DEV-OBS-015",
+          "MARGO-DEV-OBS-016"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/ctt/otlp/v1/metrics$",
+          "status": [
+            200
+          ],
+          "within_seconds": 30,
+          "where": [
+            {
+              "field": "telemetry.container",
+              "operation": "exists"
+            }
+          ],
+          "check": [
+            {
+              "field": "telemetry.container",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "the device does not report the compose deployment type"
+        }
+      },
+      {
+        "id": "rd-32-observability-content-k8s-cluster",
+        "name": "Kubernetes cluster observability data: the Kubernetes Cluster Receiver's default metrics",
+        "crIds": [
+          "MARGO-DEV-OBS-004",
+          "MARGO-DEV-OBS-005",
+          "MARGO-DEV-OBS-006",
+          "MARGO-DEV-OBS-007"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/ctt/otlp/v1/metrics$",
+          "status": [
+            200
+          ],
+          "within_seconds": 30,
+          "where": [
+            {
+              "field": "telemetry.k8s-cluster",
+              "operation": "exists"
+            }
+          ],
+          "check": [
+            {
+              "field": "telemetry.k8s-cluster",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "the device does not report the helm deployment type (Kubernetes)"
+        }
+      },
+      {
+        "id": "rd-32-observability-content-k8s-events",
+        "name": "Kubernetes cluster events: the Kubernetes Events Receiver's default log attributes",
+        "crIds": [
+          "MARGO-DEV-OBS-004",
+          "MARGO-DEV-OBS-005",
+          "MARGO-DEV-OBS-008",
+          "MARGO-DEV-OBS-009"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/ctt/otlp/v1/metrics$",
+          "status": [
+            200
+          ],
+          "within_seconds": 30,
+          "where": [
+            {
+              "field": "telemetry.k8s-events",
+              "operation": "exists"
+            }
+          ],
+          "check": [
+            {
+              "field": "telemetry.k8s-events",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "the device does not report the helm deployment type (Kubernetes)"
+        }
+      },
+      {
+        "id": "rd-32-observability-content-k8s-kubelet",
+        "name": "Kubernetes node, pod and container observability data: the Kubelet Stats Receiver's default metrics",
+        "crIds": [
+          "MARGO-DEV-OBS-004",
+          "MARGO-DEV-OBS-005",
+          "MARGO-DEV-OBS-010",
+          "MARGO-DEV-OBS-011"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/ctt/otlp/v1/metrics$",
+          "status": [
+            200
+          ],
+          "within_seconds": 30,
+          "where": [
+            {
+              "field": "telemetry.k8s-kubelet",
+              "operation": "exists"
+            }
+          ],
+          "check": [
+            {
+              "field": "telemetry.k8s-kubelet",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "the device does not report the helm deployment type (Kubernetes)"
+        }
+      },
+      {
+        "id": "rd-32-observability-content-k8s-attributes",
+        "name": "Kubernetes source metadata: the Kubernetes Attributes Processor's default attributes",
+        "crIds": [
+          "MARGO-DEV-OBS-004",
+          "MARGO-DEV-OBS-005",
+          "MARGO-DEV-OBS-012",
+          "MARGO-DEV-OBS-013"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/ctt/otlp/v1/metrics$",
+          "status": [
+            200
+          ],
+          "within_seconds": 30,
+          "where": [
+            {
+              "field": "telemetry.k8s-attributes",
+              "operation": "exists"
+            }
+          ],
+          "check": [
+            {
+              "field": "telemetry.k8s-attributes",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "the device does not report the helm deployment type (Kubernetes)"
         }
       }
     ]

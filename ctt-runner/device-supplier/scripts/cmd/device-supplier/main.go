@@ -2217,10 +2217,10 @@ func handleTelemetryHealth(w http.ResponseWriter, r *http.Request) {
 	if traces > 0 || metrics > 0 || prom > 0 {
 		status = "receiving"
 	}
-	w.Header().Set("Content-Type", "application/json")
 	// otlp_total: every OTLP push (traces, metrics or logs) — a device may send any of them.
-	fmt.Fprintf(w, `{"status":%q,"otlp_traces":%d,"otlp_metrics":%d,"otlp_logs":%d,"otlp_total":%d,"prom_writes":%d}`,
-		status, traces, metrics, logs, traces+metrics+logs, prom)
+	// received: the metric names and attribute keys that arrived (telemetry.go).
+	respondJSON(w, 200, map[string]interface{}{"status": status, "otlp_traces": traces, "otlp_metrics": metrics, "otlp_logs": logs,
+		"otlp_total": traces + metrics + logs, "prom_writes": prom, "received": telemetryInventoryNames()})
 }
 
 // startOTLPServer starts a plain HTTP server on OTLPPort that accepts OTLP
@@ -2235,7 +2235,9 @@ func startOTLPServer() {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		io.Copy(io.Discard, r.Body)
+		if body, err := readOTLPBody(r); err == nil {
+			recordOTLP(r, "traces", body)
+		}
 		telemetryMu.Lock()
 		otlpTracesCount++
 		telemetryMu.Unlock()
@@ -2247,7 +2249,9 @@ func startOTLPServer() {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		io.Copy(io.Discard, r.Body)
+		if body, err := readOTLPBody(r); err == nil {
+			recordOTLP(r, "metrics", body)
+		}
 		telemetryMu.Lock()
 		otlpMetricsCount++
 		telemetryMu.Unlock()
@@ -2259,15 +2263,23 @@ func startOTLPServer() {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		io.Copy(io.Discard, r.Body)
+		if body, err := readOTLPBody(r); err == nil {
+			recordOTLP(r, "logs", body)
+		}
 		telemetryMu.Lock()
 		otlpLogsCount++
 		telemetryMu.Unlock()
 		log.Printf("[OTLP] logs push received (total: %d)", otlpLogsCount)
 		w.WriteHeader(http.StatusOK)
 	})
-	log.Printf("📡 OTLP HTTP receiver on http://0.0.0.0%s (traces /v1/traces, metrics /v1/metrics, logs /v1/logs)", OTLPPort)
-	if err := http.ListenAndServe(OTLPPort, mux); err != nil {
+	// CTT_OTLP_PORT overrides the port, e.g. when the device's own collector
+	// already holds 4318 on the same host.
+	port := OTLPPort
+	if p := strings.TrimSpace(os.Getenv("CTT_OTLP_PORT")); p != "" {
+		port = ":" + strings.TrimPrefix(p, ":")
+	}
+	log.Printf("📡 OTLP HTTP receiver on http://0.0.0.0%s (traces /v1/traces, metrics /v1/metrics, logs /v1/logs)", port)
+	if err := http.ListenAndServe(port, mux); err != nil {
 		log.Printf("[OTLP] server stopped: %v", err)
 	}
 }
