@@ -1,0 +1,1148 @@
+{
+  "persona": "wfm-supplier",
+  "source": "margo/conformance_documentation, branch ajc/update_Docs_PR3_Requirements, commit 4d67ca2f60, WFM_supplier_conf_requirements.md (v1.0.0-rc.3)",
+  "about": "Requirements the CTT does not test yet. kind declared, conditional and optional: no automated check is possible, so the WFM supplier declares them; they are shown in the report as declared, never as PASS. kind planned: an automated check is possible and is to be built (\"needs\" names the setup); shown as not yet tested. kind not-applicable: the requirement belongs to another party and is listed for completeness.",
+  "howToAnswer": [
+    "The WFM supplier does not edit this file. The CTT creates the declaration sheet ctt-runner/wfm-supplier/utils/certs/wfm-declarations.csv from it on the first WFM run.",
+    "Open the sheet in a spreadsheet program or a text editor and fill in the \"answer\" and \"evidence\" columns. The \"allowed answers\" column lists the valid answers of each row.",
+    "kind declared: \"yes\" or \"no\". kind conditional: \"yes\", \"no\", or \"not-applicable\" when the WFM does not use the feature named in \"applies when / note\". kind optional (MAY / RECOMMENDED): \"supported\" or \"not-supported\", information only.",
+    "evidence: a short reference, for example a document section, release note or configuration setting.",
+    "Rows without a valid answer are reported as not answered. Comma- and semicolon-separated sheets are both read."
+  ],
+  "requirements": [
+    {
+      "id": "MARGO-WFM-APPDESC-001",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "A WFM that implements device eligibility matching MUST follow the specified rules for matching deviceConstraints against the device's reported capabilities.",
+      "check": "The CTT reports a device that does or does not meet the sample app's deviceConstraints, the operator deploys the app, and the CTT checks whether the deployment reaches its device. Applies only when the WFM implements eligibility matching (APPDESC-027).",
+      "needs": "CTT sample app, deployed by the operator"
+    },
+    {
+      "id": "MARGO-WFM-APPDESC-002",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "A WFM that implements eligibility matching MUST evaluate deviceConstraints before it selects a target device for a deployment profile.",
+      "check": "The CTT reports a device that does or does not meet the sample app's deviceConstraints, the operator deploys the app, and the CTT checks whether the deployment reaches its device. Applies only when the WFM implements eligibility matching (APPDESC-027).",
+      "needs": "CTT sample app, deployed by the operator"
+    },
+    {
+      "id": "MARGO-WFM-APPDESC-003",
+      "strength": "MUST",
+      "kind": "conditional",
+      "requirement": "If no available device satisfies a profile's required constraints, the WFM MUST report the deployment as not placeable using its existing status model.",
+      "note": "Applies only when the WFM implements eligibility matching; 'not placeable' is shown in the WFM's own status model, not on the Management Interface.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-WFM-APPDESC-004",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "The WFM MUST apply the capacity matching rules, treating cpu.cores, memory, and storage as minimums and cpu.architectures (when present) as the allowed architectures.",
+      "check": "The CTT reports a device that does or does not meet the sample app's deviceConstraints, the operator deploys the app, and the CTT checks whether the deployment reaches its device. Applies only when the WFM implements eligibility matching (APPDESC-027).",
+      "needs": "CTT sample app, deployed by the operator"
+    },
+    {
+      "id": "MARGO-WFM-APPDESC-005",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "A device MUST satisfy every specified capacityRequirements value to stay eligible for further evaluation by the WFM.",
+      "check": "The CTT reports a device that does or does not meet the sample app's deviceConstraints, the operator deploys the app, and the CTT checks whether the deployment reaches its device. Applies only when the WFM implements eligibility matching (APPDESC-027).",
+      "needs": "CTT sample app, deployed by the operator"
+    },
+    {
+      "id": "MARGO-WFM-APPDESC-006",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "When both capacityRequirements and a propertySelector are used, WFM validation logic MUST treat them as independent rule definitions and MUST NOT correlate them.",
+      "check": "The CTT reports a device that does or does not meet the sample app's deviceConstraints, the operator deploys the app, and the CTT checks whether the deployment reaches its device. Applies only when the WFM implements eligibility matching (APPDESC-027).",
+      "needs": "CTT sample app, deployed by the operator"
+    },
+    {
+      "id": "MARGO-WFM-APPDESC-007",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "The WFM MUST apply the eligibility-rule matching algorithm: OR across eligibilityRules entries, and AND between propertySelector and labelSelector within a rule (an omitted selector counts as true).",
+      "check": "The CTT reports a device that does or does not meet the sample app's deviceConstraints, the operator deploys the app, and the CTT checks whether the deployment reaches its device. Applies only when the WFM implements eligibility matching (APPDESC-027).",
+      "needs": "CTT sample app, deployed by the operator"
+    },
+    {
+      "id": "MARGO-WFM-APPDESC-008",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "At least one eligibility rule MUST evaluate to true for the device to count as a match.",
+      "check": "The CTT reports a device that does or does not meet the sample app's deviceConstraints, the operator deploys the app, and the CTT checks whether the deployment reaches its device. Applies only when the WFM implements eligibility matching (APPDESC-027).",
+      "needs": "CTT sample app, deployed by the operator"
+    },
+    {
+      "id": "MARGO-WFM-APPDESC-009",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "Within an eligibility rule, all property selector and label selector expressions MUST evaluate to true for the rule to match.",
+      "check": "The CTT reports a device that does or does not meet the sample app's deviceConstraints, the operator deploys the app, and the CTT checks whether the deployment reaches its device. Applies only when the WFM implements eligibility matching (APPDESC-027).",
+      "needs": "CTT sample app, deployed by the operator"
+    },
+    {
+      "id": "MARGO-WFM-APPDESC-010",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "All matchExpressions within a single selector MUST evaluate to true for the selector to match.",
+      "check": "The CTT reports a device that does or does not meet the sample app's deviceConstraints, the operator deploys the app, and the CTT checks whether the deployment reaches its device. Applies only when the WFM implements eligibility matching (APPDESC-027).",
+      "needs": "CTT sample app, deployed by the operator"
+    },
+    {
+      "id": "MARGO-WFM-APPDESC-011",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "A property selector that resolves to an unsupported JSON type MUST evaluate to false.",
+      "check": "The CTT reports a device that does or does not meet the sample app's deviceConstraints, the operator deploys the app, and the CTT checks whether the deployment reaches its device. Applies only when the WFM implements eligibility matching (APPDESC-027).",
+      "needs": "CTT sample app, deployed by the operator"
+    },
+    {
+      "id": "MARGO-WFM-APPDESC-012",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "A property selector that resolves to an array of objects MUST evaluate to false unless the operator is ContainsAll or ContainsAny.",
+      "check": "The CTT reports a device that does or does not meet the sample app's deviceConstraints, the operator deploys the app, and the CTT checks whether the deployment reaches its device. Applies only when the WFM implements eligibility matching (APPDESC-027).",
+      "needs": "CTT sample app, deployed by the operator"
+    },
+    {
+      "id": "MARGO-WFM-APPDESC-013",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "A label selector that resolves to an unsupported JSON type MUST evaluate to false.",
+      "check": "The CTT reports a device that does or does not meet the sample app's deviceConstraints, the operator deploys the app, and the CTT checks whether the deployment reaches its device. Applies only when the WFM implements eligibility matching (APPDESC-027).",
+      "needs": "CTT sample app, deployed by the operator"
+    },
+    {
+      "id": "MARGO-WFM-APPDESC-014",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "The WFM MUST evaluate match expressions using the operator rules for In, NotIn, Exists, DoesNotExist, Gt, Lt, ContainsAll, and ContainsAny.",
+      "check": "The CTT reports a device that does or does not meet the sample app's deviceConstraints, the operator deploys the app, and the CTT checks whether the deployment reaches its device. Applies only when the WFM implements eligibility matching (APPDESC-027).",
+      "needs": "CTT sample app, deployed by the operator"
+    },
+    {
+      "id": "MARGO-WFM-APPDESC-015",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "String comparisons in match expressions MUST be exact and case-sensitive.",
+      "check": "The CTT reports a device that does or does not meet the sample app's deviceConstraints, the operator deploys the app, and the CTT checks whether the deployment reaches its device. Applies only when the WFM implements eligibility matching (APPDESC-027).",
+      "needs": "CTT sample app, deployed by the operator"
+    },
+    {
+      "id": "MARGO-WFM-APPDESC-016",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "The WFM MUST let a user provide values for all settings in the configuration sections.",
+      "check": "The operator sets valid and invalid parameter values for the sample app; the CTT checks the parameters of the served deployment against the app's schema.",
+      "needs": "CTT sample app, deployed by the operator"
+    },
+    {
+      "id": "MARGO-WFM-APPDESC-017",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "The WFM MUST validate each user-provided parameter value against all rules defined in its schema.",
+      "check": "The operator sets valid and invalid parameter values for the sample app; the CTT checks the parameters of the served deployment against the app's schema.",
+      "needs": "CTT sample app, deployed by the operator"
+    },
+    {
+      "id": "MARGO-WFM-APPDESC-018",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "The WFM MUST, at a minimum, validate that a user-provided parameter value matches the schema dataType.",
+      "check": "The operator sets valid and invalid parameter values for the sample app; the CTT checks the parameters of the served deployment against the app's schema.",
+      "needs": "CTT sample app, deployed by the operator"
+    },
+    {
+      "id": "MARGO-WFM-APPDESC-019",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "The WFM MUST ignore unknown specification extensions in the Application Description that target a WFM supplier.",
+      "check": "The operator imports and deploys the sample app with x- extensions; the deployment must still reach the CTT device.",
+      "needs": "CTT sample app, deployed by the operator"
+    },
+    {
+      "id": "MARGO-WFM-APPDESC-020",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "The WFM MUST import an Application Description that contains device-targeted specification extensions without failing because of those extensions.",
+      "check": "The operator imports and deploys the sample app with x- extensions; the deployment must still reach the CTT device.",
+      "needs": "CTT sample app, deployed by the operator"
+    },
+    {
+      "id": "MARGO-WFM-APPDESC-021",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "The WFM MUST propagate device-targeted specification extension properties to the device in the ApplicationDeployment document.",
+      "check": "Compare the served ApplicationDeployment with the sample app's Application Description.",
+      "needs": "CTT sample app, deployed by the operator"
+    },
+    {
+      "id": "MARGO-WFM-APPDESC-022",
+      "strength": "MUST NOT",
+      "kind": "planned",
+      "requirement": "A WFM performing eligibility matching MUST NOT select a device that does not meet the minimum CPU, memory, and storage in capacityRequirements.",
+      "check": "The CTT reports a device that does or does not meet the sample app's deviceConstraints, the operator deploys the app, and the CTT checks whether the deployment reaches its device. Applies only when the WFM implements eligibility matching (APPDESC-027).",
+      "needs": "CTT sample app, deployed by the operator"
+    },
+    {
+      "id": "MARGO-WFM-APPDESC-023",
+      "strength": "MUST NOT",
+      "kind": "planned",
+      "requirement": "When eligibilityRules are present, a WFM performing eligibility matching MUST NOT select a device that fails the rule evaluation.",
+      "check": "The CTT reports a device that does or does not meet the sample app's deviceConstraints, the operator deploys the app, and the CTT checks whether the deployment reaches its device. Applies only when the WFM implements eligibility matching (APPDESC-027).",
+      "needs": "CTT sample app, deployed by the operator"
+    },
+    {
+      "id": "MARGO-WFM-APPDESC-024",
+      "strength": "MUST NOT",
+      "kind": "planned",
+      "requirement": "The WFM MUST NOT allow a parameter whose setting is marked immutable to change after it has been set and used to install the application (spec text: \"MUST not be changed\").",
+      "check": "The operator tries to change an immutable parameter after installation; the served deployment must keep the old value.",
+      "needs": "CTT sample app, deployed by the operator"
+    },
+    {
+      "id": "MARGO-WFM-APPDESC-025",
+      "strength": "MUST NOT",
+      "kind": "planned",
+      "requirement": "Importing an Application Description that contains unknown WFM-targeted specification extensions MUST NOT fail because of those extensions.",
+      "check": "The operator imports and deploys the sample app with x- extensions; the deployment must still reach the CTT device.",
+      "needs": "CTT sample app, deployed by the operator"
+    },
+    {
+      "id": "MARGO-WFM-APPDESC-026",
+      "strength": "MUST NOT",
+      "kind": "planned",
+      "requirement": "The WFM MUST NOT propagate WFM-targeted specification extension properties to the device in the ApplicationDeployment document.",
+      "check": "Compare the served ApplicationDeployment with the sample app's Application Description.",
+      "needs": "CTT sample app, deployed by the operator"
+    },
+    {
+      "id": "MARGO-WFM-APPDESC-027",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "WFM implementations MAY implement device eligibility matching to reduce deployment failures caused by incompatibility.",
+      "note": "The WFM supplier states \"Supported: yes / no\". Information only; it can never fail. The answer also decides whether APPDESC-001 to 015, 022 and 023 apply.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-WFM-APPDESC-028",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "A WFM that implements eligibility matching MAY find only the first suitable device or all suitable devices.",
+      "note": "The WFM supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-WFM-IDENT-002",
+      "strength": "MUST NOT",
+      "kind": "not-applicable",
+      "requirement": "A non-MIAF SVID in the same Trust Domain MUST NOT use the /margo/ path prefix.",
+      "note": "Issuer obligation: rule for SVIDs issued outside MIAF in the Trust Domain. The WFM neither issues nor names them.",
+      "belongsTo": "SVID issuer"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-010",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "A component that validates SVIDs MUST validate every algorithm it accepts from peers.",
+      "check": "Certificate checks inside the WFM.",
+      "needs": "CTT test CA in the WFM's Trust Bundle"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-011",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "A component that accepts RSA from peers MUST accept both RSASSA-PSS and RSASSA-PKCS1-v1.5 signatures on certificates.",
+      "check": "Certificate checks inside the WFM.",
+      "needs": "CTT test CA in the WFM's Trust Bundle"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-012",
+      "strength": "MUST",
+      "kind": "declared",
+      "requirement": "Keys MUST be generated with a cryptographically secure RNG seeded from an entropy source with sufficient entropy for the key size (RFC 4086).",
+      "note": "Keys the WFM generates itself (for example for its certificate signing request). Nothing of it is visible on the wire.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-WFM-IDENT-013",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "A verifier MUST read the SPIFFE ID from the leaf certificate URI SAN to determine the peer Trust Domain and reject the SVID unless that Trust Domain is its own.",
+      "check": "Certificate checks inside the WFM.",
+      "needs": "CTT test CA in the WFM's Trust Bundle"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-016",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "A verifier MUST enforce the SPIFFE X.509-SVID leaf constraints and reject any SVID that violates them, at validation as well as issuance.",
+      "check": "Certificate checks inside the WFM.",
+      "needs": "CTT test CA in the WFM's Trust Bundle"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-017",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "A verifier MUST reject a leaf SVID whose basic-constraints cA is not false.",
+      "check": "Certificate checks inside the WFM.",
+      "needs": "CTT test CA in the WFM's Trust Bundle"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-018",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "A verifier MUST reject a leaf SVID whose SPIFFE ID does not use the spiffe scheme with a non-root path.",
+      "check": "Certificate checks inside the WFM.",
+      "needs": "CTT test CA in the WFM's Trust Bundle"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-019",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "A verifier MUST reject a leaf SVID that does not carry exactly one URI SAN.",
+      "check": "Certificate checks inside the WFM.",
+      "needs": "CTT test CA in the WFM's Trust Bundle"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-020",
+      "strength": "MUST NOT",
+      "kind": "planned",
+      "requirement": "DNS hostname matching MUST NOT override the SPIFFE ID when establishing SVID identity.",
+      "check": "Certificate checks inside the WFM.",
+      "needs": "CTT test CA in the WFM's Trust Bundle"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-021",
+      "strength": "MUST NOT",
+      "kind": "planned",
+      "requirement": "A verifier MUST NOT rely on AIA fetching or other out-of-band intermediate retrieval.",
+      "check": "Certificate checks inside the WFM.",
+      "needs": "CTT test CA in the WFM's Trust Bundle"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-022",
+      "strength": "MUST NOT",
+      "kind": "planned",
+      "requirement": "A verifier MUST reject a leaf SVID with keyCertSign or cRLSign set, since these MUST NOT be set in key usage.",
+      "check": "Certificate checks inside the WFM.",
+      "needs": "CTT test CA in the WFM's Trust Bundle"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-023",
+      "strength": "RECOMMENDED",
+      "kind": "optional",
+      "requirement": "RSASSA-PSS (PS256) is RECOMMENDED for RSA signatures.",
+      "note": "The WFM supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-WFM-IDENT-025",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "P-384 with SHA-384 (ES384) MAY be used where a deployment requires a higher-assurance curve.",
+      "note": "The WFM supplier states \"Supported: yes / no\". Information only; it can never fail. The CTT already checks the key type the WFM actually uses (IDENT-004/005/006).",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-WFM-IDENT-026",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "RSASSA-PKCS1-v1.5 (RS256) MAY be used only for X.509 certificate and CSR signatures.",
+      "note": "The WFM supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-WFM-IDENT-027",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "A component MAY additionally implement EdDSA (Ed25519), RSA, or both.",
+      "note": "The WFM supplier states \"Supported: yes / no\". Information only; it can never fail. The CTT already checks the key type the WFM actually uses (IDENT-004/005/006).",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-WFM-IDENT-028",
+      "strength": "MAY",
+      "kind": "not-applicable",
+      "requirement": "A published Trust Bundle MAY contain more than one trust anchor, each equally authoritative (for example during rotation overlap).",
+      "note": "Optional MIS behaviour when it publishes the Trust Bundle or discovery document. The WFM side is covered by IDENT-014 (tested) and IDENT-064 (declared).",
+      "belongsTo": "MIS"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-033",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "A client MUST authenticate the discovery-document and Trust Bundle HTTPS connections using PKI-anchored validation or pinned SPKI trust.",
+      "check": "How the WFM fetches, checks and refreshes its Trust Bundle from the MIS.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-034",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "A client that cannot authenticate a trust-material connection by PKI-anchored validation or pinned trust MUST abort.",
+      "check": "How the WFM fetches, checks and refreshes its Trust Bundle from the MIS.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-038",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "The client MUST validate the MIS HTTPS server certificate chain to its configured initial trust anchors.",
+      "check": "How the WFM fetches, checks and refreshes its Trust Bundle from the MIS.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-039",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "Under PKI-anchored validation, the client MUST validate the expected MIS server DNS name per RFC 9525.",
+      "check": "How the WFM fetches, checks and refreshes its Trust Bundle from the MIS.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-044",
+      "strength": "MUST NOT",
+      "kind": "planned",
+      "requirement": "A client MUST NOT accept trust material from an unauthenticated source.",
+      "check": "How the WFM fetches, checks and refreshes its Trust Bundle from the MIS.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-045",
+      "strength": "MUST NOT",
+      "kind": "planned",
+      "requirement": "A client MUST NOT treat the first acquisition of trust material as trust on first use.",
+      "check": "How the WFM fetches, checks and refreshes its Trust Bundle from the MIS.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-046",
+      "strength": "MUST NOT",
+      "kind": "planned",
+      "requirement": "The Trust Bundle selected from trustBundleUri MUST NOT replace TLS server-validation checks for MIAF HTTPS endpoints.",
+      "check": "How the WFM fetches, checks and refreshes its Trust Bundle from the MIS.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-047",
+      "strength": "MUST NOT",
+      "kind": "planned",
+      "requirement": "TLS session resumption MUST NOT keep a peer authenticated beyond the connection-lifetime limits measured from the original full handshake.",
+      "check": "The CTT keeps a connection open with a short-lived SVID and checks that the WFM ends or refuses it once the SVID has expired (IDENT-047/051: also on a resumed TLS session).",
+      "needs": "Short-lived SVID on an open connection"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-048",
+      "strength": "SHOULD",
+      "kind": "planned",
+      "requirement": "A verifier SHOULD limit how long an authenticated connection stays in service after the peer SVID has expired or ceased to validate against the current Trust Bundle.",
+      "check": "The CTT keeps a connection open with a short-lived SVID and checks that the WFM ends or refuses it once the SVID has expired (IDENT-047/051: also on a resumed TLS session).",
+      "needs": "Short-lived SVID on an open connection"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-049",
+      "strength": "SHOULD",
+      "kind": "planned",
+      "requirement": "The connection-lifetime limit SHOULD be short relative to the SVID lifetimes in use.",
+      "check": "The CTT keeps a connection open with a short-lived SVID and checks that the WFM ends or refuses it once the SVID has expired (IDENT-047/051: also on a resumed TLS session).",
+      "needs": "Short-lived SVID on an open connection"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-050",
+      "strength": "SHOULD",
+      "kind": "planned",
+      "requirement": "A verifier SHOULD re-evaluate its local authorization policy for the peer SPIFFE ID on each request.",
+      "check": "The operator removes the CTT client from the accepted-client policy while the CTT keeps a connection open; the next request on it must be refused.",
+      "needs": "Operator removes a client mid-connection"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-051",
+      "strength": "SHOULD",
+      "kind": "planned",
+      "requirement": "A verifier that issues TLS session tickets SHOULD limit their lifetime to the connection-lifetime limits.",
+      "check": "The CTT keeps a connection open with a short-lived SVID and checks that the WFM ends or refuses it once the SVID has expired (IDENT-047/051: also on a resumed TLS session).",
+      "needs": "Short-lived SVID on an open connection"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-052",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "TLS 1.2 MAY be supported as a non-default fallback where a deployment requires it.",
+      "note": "The WFM supplier states \"Supported: yes / no\". Information only; it can never fail. When the answer is yes, the TLS 1.2 rules (IDENT-032/117) are already tested.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-WFM-IDENT-053",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "A verifier MAY apply a small, bounded clock-skew tolerance consistent with its time-synchronization assumptions.",
+      "note": "The WFM supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-WFM-IDENT-054",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "A verifier MAY re-validate the peer SVID on an open connection and close it when the SVID is no longer valid, instead of capping connection age.",
+      "note": "The WFM supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-WFM-IDENT-055",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "A verifier MAY tighten the connection-lifetime limit to the peer SVID notAfter.",
+      "note": "The WFM supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-WFM-IDENT-056",
+      "strength": "MUST",
+      "kind": "not-applicable",
+      "requirement": "The discovery and Trust Bundle retrieval endpoints MUST be served over HTTPS authenticated per initial trust bootstrap.",
+      "note": "MIS obligation: rule for the MIS discovery and Trust Bundle endpoints, not the WFM.",
+      "belongsTo": "MIS"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-057",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "A client of the discovery and Trust Bundle endpoints MUST tolerate unknown response fields.",
+      "check": "How the WFM fetches, checks and refreshes its Trust Bundle from the MIS.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-058",
+      "strength": "MUST",
+      "kind": "not-applicable",
+      "requirement": "Every SPIFFE ID issued by the MIS MUST belong to the Trust Domain named in the discovery document trustDomain field.",
+      "note": "MIS obligation: rule for the SPIFFE IDs the MIS issues.",
+      "belongsTo": "MIS"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-059",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "A client MUST ignore unknown fields in the discovery document.",
+      "check": "How the WFM fetches, checks and refreshes its Trust Bundle from the MIS.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-060",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "When trustBundleUri names a different origin than the discovery document, the client initial-trust material (PKI anchors or pins) MUST cover that origin.",
+      "check": "How the WFM fetches, checks and refreshes its Trust Bundle from the MIS.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-061",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "A client MUST reject a trustBundleUri whose scheme is not https.",
+      "check": "How the WFM fetches, checks and refreshes its Trust Bundle from the MIS.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-062",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "A client that retrieves a bundle carrying no X.509 trust anchors MUST reject it (fail closed).",
+      "check": "How the WFM fetches, checks and refreshes its Trust Bundle from the MIS.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-063",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "A client MUST keep validating SVIDs against its current bundle until it accepts a retrieved bundle.",
+      "check": "How the WFM fetches, checks and refreshes its Trust Bundle from the MIS.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-064",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "An implementation MUST ignore any jwt-svid or other non-x509-svid key material found in the bundle.",
+      "check": "How the WFM fetches, checks and refreshes its Trust Bundle from the MIS.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-065",
+      "strength": "MUST NOT",
+      "kind": "planned",
+      "requirement": "A client MUST NOT validate SVIDs against a retrieved bundle that carries no X.509 trust anchors.",
+      "check": "How the WFM fetches, checks and refreshes its Trust Bundle from the MIS.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-066",
+      "strength": "MUST NOT",
+      "kind": "planned",
+      "requirement": "A client MUST NOT validate SVIDs against a retrieved bundle it rejects.",
+      "check": "How the WFM fetches, checks and refreshes its Trust Bundle from the MIS.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-067",
+      "strength": "MUST NOT",
+      "kind": "planned",
+      "requirement": "On accepting a retrieved bundle, a client MUST NOT combine its current trust anchors with the retrieved anchors; the retrieved anchors replace all prior anchors.",
+      "check": "How the WFM fetches, checks and refreshes its Trust Bundle from the MIS.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-068",
+      "strength": "MUST NOT",
+      "kind": "planned",
+      "requirement": "HTTP cache revalidation (If-None-Match/304, Cache-Control) MUST NOT defer a bundle refresh the refresh interval requires.",
+      "check": "How the WFM fetches, checks and refreshes its Trust Bundle from the MIS.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-069",
+      "strength": "SHOULD",
+      "kind": "not-applicable",
+      "requirement": "When discovery is used, an origin serving exactly one Trust Domain SHOULD expose the discovery document at GET /.well-known/margo.",
+      "note": "MIS obligation: rule for the MIS discovery and Trust Bundle endpoints, not the WFM.",
+      "belongsTo": "MIS"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-070",
+      "strength": "SHOULD",
+      "kind": "planned",
+      "requirement": "The client SHOULD request the discovery document in application/json.",
+      "check": "How the WFM fetches, checks and refreshes its Trust Bundle from the MIS.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-071",
+      "strength": "SHOULD",
+      "kind": "not-applicable",
+      "requirement": "The discovery endpoint SHOULD include an ETag in a 200 OK response for cache revalidation.",
+      "note": "MIS obligation: rule for the MIS discovery and Trust Bundle endpoints, not the WFM.",
+      "belongsTo": "MIS"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-072",
+      "strength": "SHOULD",
+      "kind": "not-applicable",
+      "requirement": "The resource identified by trustBundleUri SHOULD expose an ETag for cache revalidation.",
+      "note": "MIS obligation: rule for the MIS discovery and Trust Bundle endpoints, not the WFM.",
+      "belongsTo": "MIS"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-073",
+      "strength": "SHOULD",
+      "kind": "planned",
+      "requirement": "A client that already holds an SVID SHOULD verify that the discovery document trustDomain matches its own SPIFFE ID trust domain and treat a mismatch as a configuration error.",
+      "check": "How the WFM fetches, checks and refreshes its Trust Bundle from the MIS.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-074",
+      "strength": "SHOULD",
+      "kind": "planned",
+      "requirement": "The client SHOULD request the Trust Bundle in application/json.",
+      "check": "How the WFM fetches, checks and refreshes its Trust Bundle from the MIS.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-075",
+      "strength": "SHOULD",
+      "kind": "not-applicable",
+      "requirement": "The Trust Bundle endpoint SHOULD include an ETag in a 200 OK response for cache revalidation.",
+      "note": "MIS obligation: rule for the MIS discovery and Trust Bundle endpoints, not the WFM.",
+      "belongsTo": "MIS"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-076",
+      "strength": "SHOULD",
+      "kind": "planned",
+      "requirement": "A client SHOULD refresh its cached bundle at the spiffe_refresh_hint interval when present, otherwise at an operator-configured interval.",
+      "check": "How the WFM fetches, checks and refreshes its Trust Bundle from the MIS.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-077",
+      "strength": "SHOULD",
+      "kind": "planned",
+      "requirement": "A client SHOULD cache the Trust Bundle locally to support offline validation.",
+      "check": "How the WFM fetches, checks and refreshes its Trust Bundle from the MIS.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-078",
+      "strength": "MAY",
+      "kind": "not-applicable",
+      "requirement": "An origin serving several Trust Domains MAY serve the discovery document at another absolute HTTPS URL.",
+      "note": "Optional MIS behaviour when it publishes the Trust Bundle or discovery document. The WFM side is covered by IDENT-014 (tested) and IDENT-064 (declared).",
+      "belongsTo": "MIS"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-079",
+      "strength": "MAY",
+      "kind": "not-applicable",
+      "requirement": "The published SPIFFE bundle MAY also carry JWT-SVID signing keys (use jwt-svid).",
+      "note": "Optional MIS behaviour when it publishes the Trust Bundle or discovery document. The WFM side is covered by IDENT-014 (tested) and IDENT-064 (declared).",
+      "belongsTo": "MIS"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-082",
+      "strength": "MUST",
+      "kind": "not-applicable",
+      "requirement": "The wfm-id MUST be unique within the Trust Domain.",
+      "note": "Operator obligation: the operator chooses the wfm-id (WFM Identity Profile, Provisioning), so its uniqueness, stability and rebinding are the operator's decisions.",
+      "belongsTo": "Operator"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-083",
+      "strength": "MUST",
+      "kind": "not-applicable",
+      "requirement": "The wfm-id MUST be stable for the life of the WFM identity it names; replacement requires a new wfm-id.",
+      "note": "Operator obligation: the operator chooses the wfm-id (WFM Identity Profile, Provisioning), so its uniqueness, stability and rebinding are the operator's decisions.",
+      "belongsTo": "Operator"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-086",
+      "strength": "MUST",
+      "kind": "not-applicable",
+      "requirement": "The wfm-client-id segment MUST be non-empty.",
+      "note": "Operator obligation: the operator chooses each wfm-client-id (WFM Identity Profile, Provisioning).",
+      "belongsTo": "Operator"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-087",
+      "strength": "MUST",
+      "kind": "not-applicable",
+      "requirement": "The wfm-client-id segment MUST consist only of letters, digits, dots, dashes, and underscores.",
+      "note": "Operator obligation: the operator chooses each wfm-client-id (WFM Identity Profile, Provisioning).",
+      "belongsTo": "Operator"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-088",
+      "strength": "MUST",
+      "kind": "not-applicable",
+      "requirement": "The wfm-client-id MUST be unique within the issuing WFM's namespace.",
+      "note": "Operator obligation: the operator chooses each wfm-client-id (WFM Identity Profile, Provisioning).",
+      "belongsTo": "Operator"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-089",
+      "strength": "MUST",
+      "kind": "not-applicable",
+      "requirement": "The wfm-client-id MUST be stable for the lifetime of the client relationship.",
+      "note": "Operator obligation: the operator chooses each wfm-client-id (WFM Identity Profile, Provisioning).",
+      "belongsTo": "Operator"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-094",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "Over the life of a connection, the WFM MUST authorize each request using local policy keyed on the WFM Client identity.",
+      "check": "The operator removes the CTT client from the accepted-client policy while the CTT keeps a connection open; the next request on it must be refused.",
+      "needs": "Operator removes a client mid-connection"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-099",
+      "strength": "MUST NOT",
+      "kind": "not-applicable",
+      "requirement": "Rebinding a wfm-id to a different WFM identity MUST NOT be performed silently.",
+      "note": "Operator obligation: the operator chooses the wfm-id (WFM Identity Profile, Provisioning), so its uniqueness, stability and rebinding are the operator's decisions.",
+      "belongsTo": "Operator"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-100",
+      "strength": "MUST NOT",
+      "kind": "not-applicable",
+      "requirement": "The wfm-client-id segment MUST NOT be . or ..",
+      "note": "Operator obligation: the operator chooses each wfm-client-id (WFM Identity Profile, Provisioning).",
+      "belongsTo": "Operator"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-102",
+      "strength": "SHOULD",
+      "kind": "planned",
+      "requirement": "The WFM SHOULD bound WFM Client connection lifetime per the MIAF session lifetime and re-validation rules.",
+      "check": "The CTT keeps a connection open with a short-lived SVID and checks that the WFM ends or refuses it once the SVID has expired (IDENT-047/051: also on a resumed TLS session).",
+      "needs": "Short-lived SVID on an open connection"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-103",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "The accepted-client policy MAY accept named wfm-client-ids (or full SPIFFE IDs) individually.",
+      "note": "The WFM supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-WFM-IDENT-104",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "The accepted-client policy MAY accept any client within the WFM namespace where the operator trusts the MIS to issue under it only to authorized clients.",
+      "note": "The WFM supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-WFM-IDENT-105",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "Authorization policy MAY further consider deployment-specific wfm-client-id metadata.",
+      "note": "The WFM supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-WFM-IDENT-107",
+      "strength": "MUST",
+      "kind": "declared",
+      "requirement": "A principal MUST protect its private key.",
+      "note": "Key storage and time synchronisation on the WFM host; shared with the operator's deployment. Nothing of it is visible on the wire.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-WFM-IDENT-109",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "A principal MUST authenticate the first HTTPS retrieval of the discovery document and trustBundleUri per initial trust bootstrap.",
+      "check": "How the WFM fetches, checks and refreshes its Trust Bundle from the MIS.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-110",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "A client MUST fail closed on an empty or unusable Trust Bundle.",
+      "check": "How the WFM fetches, checks and refreshes its Trust Bundle from the MIS.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-113",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "A verifier MUST determine the peer Trust Domain from the SPIFFE ID.",
+      "check": "Certificate checks inside the WFM.",
+      "needs": "CTT test CA in the WFM's Trust Bundle"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-122",
+      "strength": "MUST NOT",
+      "kind": "planned",
+      "requirement": "A verifier MUST NOT trust an SVID whose Trust Domain is not the verifier's own.",
+      "check": "Certificate checks inside the WFM.",
+      "needs": "CTT test CA in the WFM's Trust Bundle"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-123",
+      "strength": "SHOULD",
+      "kind": "planned",
+      "requirement": "A verifier SHOULD limit connection lifetime so a long-lived mTLS session does not extend revocation lag indefinitely.",
+      "check": "The CTT keeps a connection open with a short-lived SVID and checks that the WFM ends or refuses it once the SVID has expired (IDENT-047/051: also on a resumed TLS session).",
+      "needs": "Short-lived SVID on an open connection"
+    },
+    {
+      "id": "MARGO-WFM-IDENT-124",
+      "strength": "SHOULD",
+      "kind": "declared",
+      "requirement": "A principal SHOULD synchronize time from a trustworthy source before validating certificates.",
+      "note": "Key storage and time synchronisation on the WFM host; shared with the operator's deployment. Nothing of it is visible on the wire.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-WFM-MGMT-005",
+      "strength": "MUST",
+      "kind": "not-applicable",
+      "requirement": "An operator MUST exempt Margo mTLS endpoints from inline traffic inspection (operator/deployment obligation; attributed to WFM).",
+      "note": "Operator obligation: network configuration of the deployment (no inline TLS inspection of Margo mTLS traffic).",
+      "belongsTo": "Operator"
+    },
+    {
+      "id": "MARGO-WFM-MGMT-011",
+      "strength": "MUST",
+      "kind": "declared",
+      "requirement": "The WFM side of the Management Interface MUST support extended device communication downtime.",
+      "note": "User configuration in the WFM. The rc.3 Management Interface API has no polling or downtime fields, so the setting never appears on the wire.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-WFM-MGMT-012",
+      "strength": "MUST",
+      "kind": "declared",
+      "requirement": "The Management Interface (WFM) MUST allow an end user to configure a downtime configuration during which the device's management client does not retry communication.",
+      "note": "User configuration in the WFM. The rc.3 Management Interface API has no polling or downtime fields, so the setting never appears on the wire.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-WFM-MGMT-013",
+      "strength": "MUST",
+      "kind": "declared",
+      "requirement": "The WFM MUST ignore communication errors with a device during its configured downtime period.",
+      "note": "User configuration in the WFM. The rc.3 Management Interface API has no polling or downtime fields, so the setting never appears on the wire.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-WFM-MGMT-014",
+      "strength": "MUST",
+      "kind": "declared",
+      "requirement": "The Management Interface (WFM) MUST allow an end user to configure the Polling Interval Period for the device's management client.",
+      "note": "User configuration in the WFM. The rc.3 Management Interface API has no polling or downtime fields, so the setting never appears on the wire.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-WFM-MGMT-015",
+      "strength": "MUST",
+      "kind": "declared",
+      "requirement": "The Management Interface (WFM) MUST allow an end user to configure the Polling Interval Rate for the device's management client.",
+      "note": "User configuration in the WFM. The rc.3 Management Interface API has no polling or downtime fields, so the setting never appears on the wire.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-WFM-MGMT-022",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "The WFM MAY constrain, by local policy, which `deviceId`s a given client is allowed to report.",
+      "note": "The WFM supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-WFM-MGMT-028",
+      "strength": "MUST NOT",
+      "kind": "planned",
+      "requirement": "When evaluating an application's `requiredResources.cpu`, the WFM MUST NOT sum cores from separate `cpus` entries.",
+      "check": "The CTT reports two cpus entries whose cores only add up to the required count; a WFM with eligibility matching must not place the app on that device.",
+      "needs": "CTT sample app, deployed by the operator"
+    },
+    {
+      "id": "MARGO-WFM-MGMT-066",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "`spec.applicationId` MUST match the associated Application Description's top-level `id`.",
+      "check": "Compare the served ApplicationDeployment with the sample app's Application Description.",
+      "needs": "CTT sample app, deployed by the operator"
+    },
+    {
+      "id": "MARGO-WFM-MGMT-068",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "Device constraints defined in the Application Description MUST be provided without modification in the Application Deployment.",
+      "check": "Compare the served ApplicationDeployment with the sample app's Application Description.",
+      "needs": "CTT sample app, deployed by the operator"
+    },
+    {
+      "id": "MARGO-WFM-MGMT-073",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "A label selector match expression `key` MUST be the exact label key.",
+      "check": "Compare the served ApplicationDeployment with the sample app's Application Description.",
+      "needs": "CTT sample app, deployed by the operator"
+    },
+    {
+      "id": "MARGO-WFM-MGMT-081",
+      "strength": "MUST",
+      "kind": "conditional",
+      "requirement": "A WFM implementation comparing a component `revision` against a SemVer string MUST convert `_` back to `+` before comparison.",
+      "note": "Applies when the WFM compares a component revision with a SemVer string; the comparison is internal.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-WFM-MGMT-082",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "The WFM MUST include the specification extension properties defined in the Application Description in the Application Deployment document.",
+      "check": "Compare the served ApplicationDeployment with the sample app's Application Description.",
+      "needs": "CTT sample app, deployed by the operator"
+    },
+    {
+      "id": "MARGO-WFM-MGMT-083",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "To use device-supplier-defined specification extensions, the WFM MUST add the extension property to the Application Deployment `spec` object.",
+      "check": "The operator deploys the sample app that uses a device-supplier extension; it must appear in the spec of the served deployment.",
+      "needs": "CTT sample app, deployed by the operator"
+    },
+    {
+      "id": "MARGO-WFM-MGMT-096",
+      "strength": "MUST",
+      "kind": "not-applicable",
+      "requirement": "A replacement URI MUST be listed alongside any deprecated problem type URI (registry governance; spec-maintainer obligation).",
+      "note": "Specification maintainers: problem type registry governance.",
+      "belongsTo": "Specification maintainers"
+    },
+    {
+      "id": "MARGO-WFM-MGMT-098",
+      "strength": "MUST NOT",
+      "kind": "not-applicable",
+      "requirement": "Existing problem type URIs MUST NOT be repurposed or have their semantics changed (registry governance; spec-maintainer obligation).",
+      "note": "Specification maintainers: problem type registry governance.",
+      "belongsTo": "Specification maintainers"
+    },
+    {
+      "id": "MARGO-WFM-MGMT-100",
+      "strength": "MUST NOT",
+      "kind": "planned",
+      "requirement": "The WFM, as a Trust Bundle client, MUST NOT validate SVIDs when the SPIFFE Trust Bundle is unavailable.",
+      "check": "How the WFM fetches, checks and refreshes its Trust Bundle from the MIS.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-WFM-MGMT-104",
+      "strength": "SHOULD",
+      "kind": "planned",
+      "requirement": "The WFM, as a Trust Domain discovery client, SHOULD fall back to operator-provided Trust Bundle URI configuration when the discovery document is not found.",
+      "check": "How the WFM fetches, checks and refreshes its Trust Bundle from the MIS.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-WFM-MGMT-105",
+      "strength": "SHOULD",
+      "kind": "planned",
+      "requirement": "The WFM, as a Trust Bundle client, SHOULD retry SPIFFE Trust Bundle retrieval using the indicated backoff strategy.",
+      "check": "How the WFM fetches, checks and refreshes its Trust Bundle from the MIS.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-WFM-OBS-001",
+      "strength": "SHOULD NOT",
+      "kind": "conditional",
+      "requirement": "Cloud-based workload fleet management or observability platform service vendors SHOULD NOT require a pull method for collecting observability data (written as \"should NOT\").",
+      "note": "Applies to cloud-based WFM or observability platform services; a product design statement.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-WFM-OBS-002",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "Workload Fleet Management or observability platform suppliers MAY consume workload observability data exported from end user devices to provide services to the end user.",
+      "note": "The WFM supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-WFM-REG-001",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "The WFM MUST use the OCI Distribution API endpoints to interact with the Application Registry: tags list, manifests, and blobs.",
+      "check": "The WFM's registry requests are visible in the CTT registry log when the operator onboards the sample package from it.",
+      "needs": "CTT registry"
+    },
+    {
+      "id": "MARGO-WFM-REG-002",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "The WFM MUST retrieve an Application Package Manifest following the OCI Distribution Pulling Manifests workflow.",
+      "check": "The WFM's registry requests are visible in the CTT registry log when the operator onboards the sample package from it.",
+      "needs": "CTT registry"
+    },
+    {
+      "id": "MARGO-WFM-REG-003",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "A WFM implementation that does not use OCI tools or libraries MUST rely on the OCI Distribution Specification to implement retrieval.",
+      "check": "The WFM's registry requests are visible in the CTT registry log when the operator onboards the sample package from it.",
+      "needs": "CTT registry"
+    },
+    {
+      "id": "MARGO-WFM-REG-004",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "The WFM MUST retrieve Application Package parts following the OCI Distribution Pulling Blobs workflow.",
+      "check": "The WFM's registry requests are visible in the CTT registry log when the operator onboards the sample package from it.",
+      "needs": "CTT registry"
+    },
+    {
+      "id": "MARGO-WFM-REG-005",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "WFM implementations MUST validate the Compose Archive security constraints before extracting or deploying the archive.",
+      "check": "The CTT registry serves a Compose Archive that breaks one rule (security constraint, digest, top-level directory name); the CTT checks whether the WFM still deploys it.",
+      "needs": "CTT registry"
+    },
+    {
+      "id": "MARGO-WFM-REG-006",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "WFM implementations MUST verify the OCI digest of a pulled Compose Archive blob before extracting it.",
+      "check": "The CTT registry serves a Compose Archive that breaks one rule (security constraint, digest, top-level directory name); the CTT checks whether the WFM still deploys it.",
+      "needs": "CTT registry"
+    },
+    {
+      "id": "MARGO-WFM-REG-007",
+      "strength": "MUST NOT",
+      "kind": "planned",
+      "requirement": "WFM implementations MUST NOT depend on the Compose Archive top-level directory name for discovery.",
+      "check": "The CTT registry serves a Compose Archive that breaks one rule (security constraint, digest, top-level directory name); the CTT checks whether the WFM still deploys it.",
+      "needs": "CTT registry"
+    },
+    {
+      "id": "MARGO-WFM-REG-008",
+      "strength": "MUST NOT",
+      "kind": "conditional",
+      "requirement": "WFM implementations that extract a Compose Archive MUST NOT preserve setuid, setgid, or sticky bits from archive entries.",
+      "note": "Applies when the WFM itself extracts Compose Archives; the extracted files never leave the WFM.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-WFM-REG-009",
+      "strength": "SHOULD",
+      "kind": "conditional",
+      "requirement": "WFM implementations that extract a Compose Archive SHOULD normalize file permissions.",
+      "note": "Applies when the WFM itself extracts Compose Archives; the extracted files never leave the WFM.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-WFM-VER-001",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "Clients (WFM when ingesting application descriptions) MUST reject documents with an unrecognised apiVersion.",
+      "check": "The operator imports a sample app with an unknown apiVersion; it must not reach the CTT device.",
+      "needs": "CTT sample app, deployed by the operator"
+    },
+    {
+      "id": "MARGO-WFM-VER-002",
+      "strength": "MUST NOT",
+      "kind": "declared",
+      "requirement": "Servers (WFM management API) MUST NOT serve documents with a deprecated contract API version after its removal date.",
+      "note": "No contract version has been removed in rc.3, so there is nothing to observe; a commitment for later releases.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-WFM-VER-003",
+      "strength": "SHOULD",
+      "kind": "declared",
+      "requirement": "Both old and new contract API version values SHOULD be supported simultaneously during a transition period of at least one major specification release.",
+      "note": "No contract version transition exists in rc.3 yet; a commitment for later releases.",
+      "answer": "",
+      "evidence": ""
+    }
+  ]
+}

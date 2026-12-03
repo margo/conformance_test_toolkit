@@ -43,6 +43,22 @@ if (isTrustBundleMode) {
   return;
 }
 
+// --declarations-summary <cert-dir>: for the CTT CLI, before it asks the
+// person running the CTT to confirm the declarations. Creates the declaration
+// sheet in the cert folder when it is missing and prints KEY=value lines.
+if (process.argv[2] === '--declarations-summary') {
+  const st = declarationStatus(process.argv[3] || '.');
+  const c = st ? st.count : { '': 0, no: 0 };
+  const total = st ? st.declared.length : 0;
+  console.log(`DECLARED=${total}`);
+  console.log(`ANSWERED=${total - c['']}`);
+  console.log(`ANSWERED_NO=${c.no}`);
+  console.log(`NOT_ANSWERED=${c['']}`);
+  console.log(`SHEET=${st ? st.sheet.file : ''}`);
+  console.log(`CREATED=${st && st.sheet.created ? 'yes' : 'no'}`);
+  return;
+}
+
 // --curl debug mode: sign and fire ONE ad-hoc request, print the equivalent curl
 // command plus the raw response — for manually poking at a requirement on the CLI,
 // the way you'd use Postman. Reuses signRequest/prepareContentDigest/request/
@@ -2236,7 +2252,10 @@ function htmlEscape(value) {
 // together. The CLI turns this HTML into the signed PDF (ctt-runner/reports/scripts/pdf_ops.sh).
 //
 // Sections: header (persona, group, versions, system under test, run time),
-// result line, Requirements Coverage, Scenario Summary, Step Details.
+// result line, Requirements Coverage, Declared Requirements, Not Yet Tested,
+// Not Applicable to a WFM, Scenario Summary, Step Details. The three
+// declaration sections are in the WFM report only for now; the
+// device-supplier template follows.
 // A requirement is FAIL when any step that cites it failed, PASS when at
 // least one such step passed and none failed, NOT RUN when none of them ran.
 const REPORT_CSS = `
@@ -2257,6 +2276,13 @@ const REPORT_CSS = `
     table.steps th, table.steps td { padding: 5px 6px; }
     table.steps td { overflow-wrap: anywhere; }
     td.id, td.pass, td.fail, td.skip { white-space: nowrap; }
+    /* Declared Requirements / Not Applicable: fixed widths; long requirement texts wrap. */
+    table.decl { table-layout: fixed; font-size: 11px; }
+    table.decl th, table.decl td { padding: 5px 6px; }
+    table.decl td { overflow-wrap: anywhere; }
+    table.decl td.pass, table.decl td.fail, table.decl td.skip, table.decl td.strength { white-space: normal; overflow-wrap: normal; }
+    table.decl tr { break-inside: avoid; page-break-inside: avoid; }
+    span.pass { color: #166534; font-weight: 700; } span.fail { color: #b91c1c; font-weight: 700; } span.skip { color: #6b7280; font-weight: 700; }
     td.pass { color: #166534; font-weight: 700; }
     td.fail, tr.fail td.reason { color: #b91c1c; font-weight: 700; }
     td.skip, tr.skip td.reason { color: #6b7280; font-weight: 700; }
@@ -2264,6 +2290,226 @@ const REPORT_CSS = `
   `;
 
 const NO_REQUIREMENTS_NOTE = 'The tests of this group carry no requirement IDs.';
+
+// Declared requirements and requirements not yet tested. The requirements the
+// CTT does not test are listed in test-suites/wfm-supplier/declarations.json:
+//   kind declared / conditional / optional: no automated check is possible, so
+//     the WFM supplier declares them in a sheet in the cert folder
+//     (wfm-declarations.csv): "yes" / "no", "not-applicable" for a conditional
+//     requirement whose feature the WFM does not use, "supported" /
+//     "not-supported" for an optional one, and a short evidence note;
+//   kind planned: an automated check is possible but not built yet;
+//   kind not-applicable: the requirement belongs to another party.
+// The runner creates the sheet when it is missing. The CTT CLI asks the person
+// running the CTT to confirm the declarations and passes the answer in
+// CTT_DECLARATIONS_CONFIRMED (yes / no) and CTT_DECLARATIONS_CONFIRMED_AT.
+// A declaration is never a PASS and does not change the result line.
+// Function declarations only, so that --declarations-summary can use them
+// before the rest of this file has run.
+function declarationAnswerKinds() {
+  return {
+    declared: ['yes', 'no'],
+    conditional: ['yes', 'no', 'not-applicable'],
+    optional: ['supported', 'not-supported'],
+  };
+}
+function loadDeclarationList() {
+  const file = path.resolve(__dirname, '..', '..', '..', 'test-suites', 'wfm-supplier', 'declarations.json');
+  try {
+    const list = JSON.parse(fs.readFileSync(file, 'utf8')).requirements;
+    return Array.isArray(list) ? list.filter((r) => r && r.id) : null;
+  } catch {
+    return null;
+  }
+}
+function csvField(value) {
+  const s = String(value == null ? '' : value);
+  return /[",;\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+// RFC 4180 CSV, comma- or semicolon-separated (spreadsheets in some locales save with ";").
+function parseCsv(text) {
+  text = text.replace(/^﻿/, '');
+  const first = text.split(/\r?\n/, 1)[0];
+  const sep = (first.match(/;/g) || []).length > (first.match(/,/g) || []).length ? ';' : ',';
+  const rows = [];
+  let row = [];
+  let field = '';
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch !== '"') field += ch;
+      else if (text[i + 1] === '"') { field += '"'; i++; }
+      else quoted = false;
+    } else if (ch === '"') quoted = true;
+    else if (ch === sep) { row.push(field); field = ''; }
+    else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && text[i + 1] === '\n') i++;
+      row.push(field); rows.push(row); row = []; field = '';
+    } else field += ch;
+  }
+  if (field !== '' || row.length) { row.push(field); rows.push(row); }
+  return rows.filter((r) => r.some((c) => c.trim() !== ''));
+}
+// Reads the supplier's declaration sheet; creates it from the list when it is missing.
+function readDeclarationSheet(dir, declared) {
+  const file = path.join(dir, 'wfm-declarations.csv');
+  const sheet = { file, answers: {}, note: '', created: false };
+  if (!fs.existsSync(file)) {
+    const kinds = declarationAnswerKinds();
+    const lines = [['id', 'strength', 'kind', 'allowed answers', 'requirement', 'applies when / note', 'answer', 'evidence'].join(',')]
+      .concat(declared.map((r) =>
+        [r.id, r.strength, r.kind, kinds[r.kind].join(' / '), r.requirement, r.note, '', ''].map(csvField).join(',')));
+    try {
+      fs.writeFileSync(file, '﻿' + lines.join('\r\n') + '\r\n');
+      sheet.created = true;
+    } catch (e) {
+      sheet.note = `The declaration sheet could not be created (${e.message}).`;
+    }
+    return sheet;
+  }
+  let rows;
+  try {
+    rows = parseCsv(fs.readFileSync(file, 'utf8'));
+  } catch (e) {
+    sheet.note = `The declaration sheet could not be read (${e.message}), so every declaration is reported as not answered.`;
+    return sheet;
+  }
+  const head = (rows.shift() || []).map((h) => h.trim().toLowerCase());
+  const [ci, ca, ce] = ['id', 'answer', 'evidence'].map((h) => head.indexOf(h));
+  if (ci < 0 || ca < 0) {
+    sheet.note = 'The declaration sheet has no "id" and "answer" columns, so every declaration is reported as not answered.';
+    return sheet;
+  }
+  for (const r of rows) {
+    const id = (r[ci] || '').trim();
+    if (id) sheet.answers[id] = { answer: r[ca] || '', evidence: ce >= 0 ? r[ce] || '' : '' };
+  }
+  return sheet;
+}
+// Declared rows with the supplier's answers, the planned and not-applicable
+// rows, and the answer counts. A requirement that a step of this run judges is
+// reported as tested only.
+function declarationStatus(dir, testedIds = new Set()) {
+  const list = loadDeclarationList();
+  if (!list) return null;
+  const kinds = declarationAnswerKinds();
+  const pending = list.filter((r) => !testedIds.has(r.id));
+  const declaredReqs = pending.filter((r) => kinds[r.kind]);
+  const sheet = readDeclarationSheet(dir, declaredReqs);
+  const declaredIds = new Set(list.filter((r) => kinds[r.kind]).map((r) => r.id));
+  const declared = declaredReqs.map((req) => {
+    const given = sheet.answers[req.id] || {};
+    const raw = String(given.answer || '').trim().toLowerCase();
+    const answer = kinds[req.kind].includes(raw) ? raw : '';
+    let evidence = String(given.evidence || '').trim();
+    if (raw && !answer) {
+      const invalid = `invalid answer "${String(given.answer).trim()}" (expected ${kinds[req.kind].join(', ')})`;
+      evidence = evidence ? `${evidence}; ${invalid}` : invalid;
+    }
+    return { ...req, answer, evidence };
+  });
+  const count = { yes: 0, no: 0, 'not-applicable': 0, supported: 0, 'not-supported': 0, '': 0 };
+  for (const r of declared) count[r.answer]++;
+  return {
+    declared,
+    planned: pending.filter((r) => r.kind === 'planned'),
+    notApplicable: pending.filter((r) => r.kind === 'not-applicable'),
+    count,
+    sheet,
+    unknown: Object.keys(sheet.answers).filter((id) => !declaredIds.has(id)),
+    alsoTested: list.filter((r) => testedIds.has(r.id)).map((r) => r.id),
+  };
+}
+function declarationConfirmation() {
+  const value = String(process.env.CTT_DECLARATIONS_CONFIRMED || '').trim().toLowerCase();
+  const at = String(process.env.CTT_DECLARATIONS_CONFIRMED_AT || '').trim();
+  const when = at ? ` (${at})` : '';
+  if (value === 'yes') return { state: 'pass', word: 'CONFIRMED', text: `The person running the CTT confirmed that the declarations are accurate for the WFM under test${when}.` };
+  if (value === 'no') return { state: 'fail', word: 'NOT CONFIRMED', text: `The person running the CTT did not confirm the declarations${when}.` };
+  return { state: 'skip', word: 'NOT ASKED', text: 'Confirmation was not asked (no declaration answered yet, or the run was not started from the CTT CLI).' };
+}
+
+let declarationConsoleLine = '';
+function declarationSections(testedIds) {
+  const st = declarationStatus(certDir || '.', testedIds);
+  if (!st) return '';
+  const { declared, planned, notApplicable, count, sheet } = st;
+  if (st.unknown.length) {
+    console.log(`  ⚠ ${sheet.file} answers requirement(s) that are not declared requirements (ignored): ${st.unknown.join(', ')}`);
+  }
+  if (st.alsoTested.length) {
+    console.log(`  ⚠ declarations.json lists requirement(s) that this run tests; reported as tested only: ${st.alsoTested.join(', ')}`);
+  }
+  const confirmation = declarationConfirmation();
+  const answered = declared.length - count[''];
+  declarationConsoleLine =
+    ` Declared requirements: ${answered} of ${declared.length} answered by the supplier` +
+    (count.no ? ` (${count.no} answered no)` : '') +
+    `, ${confirmation.word.toLowerCase()} · ${planned.length} not yet tested · ${notApplicable.length} not applicable to a WFM` +
+    (sheet.created ? `\n Declaration sheet created for the WFM supplier: ${sheet.file}` : '');
+  const answerWord = { yes: 'YES', no: 'NO', 'not-applicable': 'NOT APPLICABLE', supported: 'SUPPORTED', 'not-supported': 'NOT SUPPORTED', '': 'NOT ANSWERED' };
+  const kindWord = { declared: 'Declared', conditional: 'Conditional', optional: 'Optional' };
+  const answerState = (a) => (a === 'yes' || a === 'supported' ? 'pass' : a === 'no' ? 'fail' : 'skip');
+  const sheetNote = sheet.note || (sheet.created
+    ? `No declaration sheet was found, so one was created for the WFM supplier: ${sheet.file}. Fill in the "answer" and "evidence" columns and run the group again.`
+    : count[''] === declared.length ? `No declaration is answered in ${sheet.file}.` : '');
+  const declaredRows = declared
+    .map((r) => `
+    <tr class="${answerState(r.answer)}">
+      <td class="id">${htmlEscape(r.id)}</td>
+      <td class="strength">${htmlEscape(r.strength || '')}</td>
+      <td>${htmlEscape(r.requirement || '')}</td>
+      <td>${htmlEscape(kindWord[r.kind] || r.kind)}</td>
+      <td class="${answerState(r.answer)}">${answerWord[r.answer]}</td>
+      <td>${htmlEscape(r.evidence || '')}</td>
+    </tr>`)
+    .join('\n');
+  const plannedRows = planned
+    .map((r) => `
+    <tr>
+      <td class="id">${htmlEscape(r.id)}</td>
+      <td class="strength">${htmlEscape(r.strength || '')}</td>
+      <td>${htmlEscape(r.requirement || '')}</td>
+      <td>${htmlEscape(r.check || '')}</td>
+      <td>${htmlEscape(r.needs || '')}</td>
+    </tr>`)
+    .join('\n');
+  const naRows = notApplicable
+    .map((r) => `
+    <tr>
+      <td class="id">${htmlEscape(r.id)}</td>
+      <td>${htmlEscape(r.requirement || '')}</td>
+      <td>${htmlEscape(r.belongsTo || '')}</td>
+    </tr>`)
+    .join('\n');
+  return `${declared.length ? `
+  <h2>Declared Requirements</h2>
+  <div class="meta">These requirements cannot be checked by an automated test. The WFM supplier declares them; a declaration is not a test result.<br>
+    ${declared.length} declared: ${count.yes} yes &nbsp;|&nbsp; ${count.no} no &nbsp;|&nbsp; ${count['not-applicable']} not applicable &nbsp;|&nbsp; ${count.supported} supported &nbsp;|&nbsp; ${count['not-supported']} not supported &nbsp;|&nbsp; ${count['']} not answered<br>
+    Confirmation: <span class="${confirmation.state}">${confirmation.word}</span> &nbsp;—&nbsp; ${htmlEscape(confirmation.text)}${sheetNote ? `<br>${htmlEscape(sheetNote)}` : ''}</div>
+  <table class="decl">
+    <colgroup><col style="width:17%"><col style="width:10.5%"><col style="width:38.5%"><col style="width:8%"><col style="width:10%"><col style="width:16%"></colgroup>
+    <thead><tr><th>Requirement ID</th><th>Strength</th><th>Requirement</th><th>Kind</th><th>Supplier answer</th><th>Evidence</th></tr></thead>
+    <tbody>${declaredRows}</tbody>
+  </table>` : ''}
+${planned.length ? `
+  <h2>Not Yet Tested</h2>
+  <div class="meta">An automated check is possible for these requirements but is not part of this CTT version yet. They are neither tested nor declared. The last column names the setup the check needs.</div>
+  <table class="decl">
+    <colgroup><col style="width:17%"><col style="width:10.5%"><col style="width:30%"><col style="width:28.5%"><col style="width:14%"></colgroup>
+    <thead><tr><th>Requirement ID</th><th>Strength</th><th>Requirement</th><th>Planned check</th><th>Setup needed</th></tr></thead>
+    <tbody>${plannedRows}</tbody>
+  </table>` : ''}
+${notApplicable.length ? `
+  <h2>Not Applicable to a WFM</h2>
+  <div class="meta">These requirements are listed in the WFM supplier requirements but belong to another party. They are neither tested nor declared.</div>
+  <table class="decl">
+    <colgroup><col style="width:17%"><col style="width:65%"><col style="width:18%"></colgroup>
+    <thead><tr><th>Requirement ID</th><th>Requirement</th><th>Belongs to</th></tr></thead>
+    <tbody>${naRows}</tbody>
+  </table>` : ''}`;
+}
 
 function writeReport() {
   const passed = results.filter((r) => r.passed).length;
@@ -2365,6 +2611,7 @@ function writeReport() {
     <tbody>${reqRows}</tbody>
   </table>`
   }
+${declarationSections(new Set(reqIds))}
 
   <h2>Scenario Summary</h2>
   <table>
@@ -2422,6 +2669,7 @@ function writeReport() {
 
   writeReport();
   printFinalSummary(results, scenarioResults, reportFile);
+  if (declarationConsoleLine) console.log(declarationConsoleLine);
 
   const failed = results.filter((r) => !r.passed && !r.skipped).length;
   process.exit(failed > 0 ? 1 : 0);

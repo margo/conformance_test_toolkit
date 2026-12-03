@@ -758,6 +758,71 @@ confirm_version_mismatch() {
     fi
 }
 
+# Declared requirements: the WFM requirements that no automated test can check
+# are declared by the WFM supplier in a sheet in the cert folder, which the
+# runner creates when it is missing. When the sheet has answers, ask the person
+# running the CTT to confirm them. The runner shows the answer in the report
+# (CTT_DECLARATIONS_CONFIRMED yes / no, CTT_DECLARATIONS_CONFIRMED_AT). The run
+# continues either way.
+confirm_wfm_declarations() {
+    local cert_dir="$1"
+    local scenario_runner="$CONFORMANCE_DIR/wfm-supplier/scripts/run_wfm_scenarios.js"
+    unset CTT_DECLARATIONS_CONFIRMED CTT_DECLARATIONS_CONFIRMED_AT
+    local summary
+    summary=$(node "$scenario_runner" --declarations-summary "$cert_dir" 2>/dev/null) || return 0
+    local declared answered answered_no not_answered sheet created
+    declared=$(sed -n 's/^DECLARED=//p' <<< "$summary")
+    answered=$(sed -n 's/^ANSWERED=//p' <<< "$summary")
+    answered_no=$(sed -n 's/^ANSWERED_NO=//p' <<< "$summary")
+    not_answered=$(sed -n 's/^NOT_ANSWERED=//p' <<< "$summary")
+    sheet=$(sed -n 's/^SHEET=//p' <<< "$summary")
+    created=$(sed -n 's/^CREATED=//p' <<< "$summary")
+    [[ "${declared:-0}" -gt 0 ]] || return 0
+
+    echo ""
+    echo "  Declared requirements"
+    if [[ ! -f "$sheet" ]]; then
+        echo "  $declared WFM requirements cannot be checked by an automated test. The"
+        echo "  declaration sheet could not be created in:"
+        echo "    $cert_dir"
+        echo "  This run reports the declarations as not answered."
+        echo ""
+        return 0
+    fi
+    if [[ "$created" == "yes" ]]; then
+        echo "  $declared WFM requirements cannot be checked by an automated test. A declaration"
+        echo "  sheet was created for the WFM supplier:"
+        echo "    $sheet"
+        echo "  Fill in the \"answer\" and \"evidence\" columns and run the group again."
+        echo "  This run reports the declarations as not answered."
+        echo ""
+        return 0
+    fi
+    echo "  $declared WFM requirements cannot be checked by an automated test. The WFM"
+    echo "  supplier declares them in this sheet:"
+    echo "    $sheet"
+    if [[ "${answered:-0}" -eq 0 ]]; then
+        echo "  None is answered yet. Fill in the \"answer\" and \"evidence\" columns and run the group again."
+        echo "  This run reports the declarations as not answered."
+        echo ""
+        return 0
+    fi
+    local answered_line="  Answered: $answered of $declared"
+    [[ "${answered_no:-0}" -gt 0 ]] && answered_line+=" ($answered_no answered \"no\")"
+    echo "$answered_line. Not answered: ${not_answered:-0}."
+    echo ""
+    local confirm_declarations=""
+    read -r -p "  Do you confirm that the answers in this sheet are accurate for the WFM under test? [y/N]: " confirm_declarations < /dev/tty || confirm_declarations=""
+    if [[ "${confirm_declarations,,}" == "y" ]]; then
+        export CTT_DECLARATIONS_CONFIRMED=yes
+    else
+        export CTT_DECLARATIONS_CONFIRMED=no
+    fi
+    CTT_DECLARATIONS_CONFIRMED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    export CTT_DECLARATIONS_CONFIRMED_AT
+    echo ""
+}
+
 # Copy the identity chosen in "Setup MIAF Identity" into the folder the runner
 # reads, and check it. Every WFM run needs it: all rc.3 requests go over mTLS.
 wfm_install_run_identity() {
@@ -862,6 +927,8 @@ run_wfm_scenario_group() {
     sudo chown -R "${current_user}:${current_user}" "$cert_dir" 2>/dev/null || true
     sudo chown -R "${current_user}:${current_user}" "${HOME}/.docker" 2>/dev/null || true
 
+    confirm_wfm_declarations "$cert_dir"
+
     set +e
     local miaf_flags=()
     [[ "$miaf_url" != "$wfm_url" ]] && miaf_flags=("--miaf-url" "$miaf_url")
@@ -922,6 +989,8 @@ run_wfm_contract_collection() {
     local report_file="$RUNNER_WFM/wfm-contract-report_$(date +%Y%m%d_%H%M%S).html"
     log "▶️  Running contract tests against: $wfm_url"
     log "📊 Report: $report_file"
+
+    confirm_wfm_declarations "$cert_dir"
 
     set +e
     node "$scenario_runner" "$wfm_url" "$run_collection" "$report_file" "$cert_dir" "contract" "$(get_ctt_margo_version)"
@@ -1122,6 +1191,8 @@ execute_wfm_tests_with_group() {
     wfm_install_run_identity "$cert_dir"
 
     confirm_version_mismatch "$group_version"
+
+    confirm_wfm_declarations "$cert_dir"
 
     log "▶️  Running test cases from group: $group_name"
     echo ""
