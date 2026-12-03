@@ -191,6 +191,17 @@ const (
 // ===== MAIN TEST RUNNER =====
 
 func main() {
+	// --declarations-summary [cert-dir]: for the CTT CLI, before it asks the
+	// person running the CTT to confirm the declarations (see declarations.go).
+	if len(os.Args) > 1 && os.Args[1] == "--declarations-summary" {
+		dir := "certs"
+		if len(os.Args) > 2 {
+			dir = os.Args[2]
+		}
+		printDeclarationSummary(dir)
+		return
+	}
+
 	// CLI flags for filtering
 	urlFlag := flag.String("url", WFMServer, "Mock WFM Server base URL (e.g. https://192.168.1.10:3001/v1alpha2/margo)")
 	miafURLFlag := flag.String("miaf-url", "", "MIAF mTLS base URL for mtls:true steps (e.g. https://192.168.1.10:3003/v1alpha2/margo); defaults to -url if unset")
@@ -227,6 +238,15 @@ func main() {
 
 	if len(scenarios) == 0 {
 		log.Fatal("No test scenarios found")
+	}
+	// Declarations belong to a device under test: only groups with observe
+	// steps judge one (self-check groups test the CTT's own device client).
+	for _, sc := range scenarios {
+		for _, st := range sc.Steps {
+			if st.Observe != nil {
+				runJudgesRealDevice = true
+			}
+		}
 	}
 
 	fmt.Println(`
@@ -1117,6 +1137,9 @@ func saveResults(results []TestResult) {
 		return
 	}
 	fmt.Printf("📊 Test report saved: %s\n", filename)
+	if declarationConsoleLine != "" {
+		fmt.Println(declarationConsoleLine)
+	}
 }
 
 // mergeCRIds returns the sorted, de-duplicated union of the given CR-ID lists.
@@ -1201,6 +1224,13 @@ const reportCSS = `
     table.steps th, table.steps td { padding: 5px 6px; }
     table.steps td { overflow-wrap: anywhere; }
     td.id, td.pass, td.fail, td.skip { white-space: nowrap; }
+    /* Declared Requirements / Not Applicable: fixed widths; long requirement texts wrap. */
+    table.decl { table-layout: fixed; font-size: 11px; }
+    table.decl th, table.decl td { padding: 5px 6px; }
+    table.decl td { overflow-wrap: anywhere; }
+    table.decl td.pass, table.decl td.fail, table.decl td.skip, table.decl td.strength { white-space: normal; overflow-wrap: normal; }
+    table.decl tr { break-inside: avoid; page-break-inside: avoid; }
+    span.pass { color: #166534; font-weight: 700; } span.fail { color: #b91c1c; font-weight: 700; } span.skip { color: #6b7280; font-weight: 700; }
     td.pass { color: #166534; font-weight: 700; }
     td.fail, tr.fail td.reason { color: #b91c1c; font-weight: 700; }
     td.skip, tr.skip td.reason { color: #6b7280; font-weight: 700; }
@@ -1229,7 +1259,8 @@ var reportWord = map[string]string{"pass": "PASS", "fail": "FAIL", "skip": "NOT 
 // The CLI turns this HTML into the signed PDF (ctt-runner/reports/scripts/pdf_ops.sh).
 //
 // Sections: header (persona, group, versions, system under test, run time),
-// result line, Requirements Coverage, Scenario Summary, Step Details.
+// result line, Requirements Coverage, Declared Requirements, Not Yet Tested,
+// Not Applicable to a Device (declarations.go), Scenario Summary, Step Details.
 // A requirement is FAIL when any step that cites it failed, PASS when at
 // least one such step passed and none failed, NOT RUN when none of them ran.
 func generateHTMLReport(results []TestResult) string {
@@ -1345,6 +1376,13 @@ func generateHTMLReport(results []TestResult) string {
 		}
 		b.WriteString("    </tbody>\n  </table>\n")
 	}
+
+	// Declared Requirements, Not Yet Tested, Not Applicable to a Device.
+	tested := map[string]bool{}
+	for _, id := range reqIDs {
+		tested[id] = true
+	}
+	b.WriteString(declarationSectionsHTML(tested))
 
 	// Scenario summary
 	b.WriteString(`

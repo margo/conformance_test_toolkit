@@ -1,0 +1,938 @@
+{
+  "persona": "device-supplier",
+  "source": "margo/conformance_documentation, branch ajc/update_Docs_PR3_Requirements, commit 4d67ca2f60, device_supplier_conf_requirements.md (v1.0.0-rc.3)",
+  "about": "Requirements the CTT does not test yet. kind declared, conditional and optional: no automated check is possible, so the device supplier declares them; they are shown in the report as declared, never as PASS. kind planned: an automated check is possible and is to be built (\"needs\" names the setup); shown as not yet tested. kind not-applicable: not a requirement on the device of its own; listed for completeness.",
+  "howToAnswer": [
+    "The device supplier does not edit this file. The CTT creates the declaration sheet ctt-runner/device-supplier/utils/certs/device-declarations.csv from it on the first device run.",
+    "Open the sheet in a spreadsheet program or a text editor and fill in the \"answer\" and \"evidence\" columns. The \"allowed answers\" column lists the valid answers of each row.",
+    "kind declared: \"yes\" or \"no\". kind conditional: \"yes\", \"no\", or \"not-applicable\" when the device does not use the feature named in \"applies when / note\". kind optional (MAY / OPTIONAL / RECOMMENDED): \"supported\" or \"not-supported\", information only.",
+    "evidence: a short reference, for example a document section, release note or configuration setting.",
+    "Rows without a valid answer are reported as not answered. Comma- and semicolon-separated sheets are both read."
+  ],
+  "requirements": [
+    {
+      "id": "MARGO-DEV-APPDESC-006",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "The Workload Fleet Management Client MAY support wait set to false.",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-APPDESC-007",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "A device supplier MAY work with an application supplier to deploy workloads in a format other than the Margo-specified deployment types.",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-DEVREQ-001",
+      "strength": "MUST",
+      "kind": "not-applicable",
+      "requirement": "A device MUST meet the baseline set of device requirements to be considered Margo-conformant.",
+      "note": "Aggregate requirement: the device meets the baseline when it meets the individual requirements, so the report as a whole stands for it.",
+      "belongsTo": "The report as a whole (aggregate)"
+    },
+    {
+      "id": "MARGO-DEV-DEVREQ-002",
+      "strength": "MUST",
+      "kind": "declared",
+      "requirement": "A device MUST be managed by only a single workload fleet manager.",
+      "note": "Being managed by one WFM only is a deployment property the CTT cannot see from its single mock WFM.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-DEVREQ-009",
+      "strength": "MUST",
+      "kind": "conditional",
+      "requirement": "If a device vendor chooses a Helm deployment approach that does not interact with the Kubernetes API, the list of Kubernetes APIs available in the cluster MUST be provided out-of-band (probationary support for `.Capabilities.APIVersions.Has`).",
+      "note": "Applies when the device uses a Helm approach that does not interact with the Kubernetes API.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-IDENT-005",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "RSA signatures MUST use SHA-256.",
+      "check": "Applies to devices with an RSA key: signature algorithm of the device certificate and of the TLS handshake. The Go TLS server does not expose the handshake signature, so this needs a TLS inspection in the mock.",
+      "needs": "Mock WFM change only (no setup)"
+    },
+    {
+      "id": "MARGO-DEV-IDENT-006",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "Any RSA signature other than X.509 certificate and CSR signatures MUST use RSASSA-PSS.",
+      "check": "Applies to devices with an RSA key: signature algorithm of the device certificate and of the TLS handshake. The Go TLS server does not expose the handshake signature, so this needs a TLS inspection in the mock.",
+      "needs": "Mock WFM change only (no setup)"
+    },
+    {
+      "id": "MARGO-DEV-IDENT-008",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "A component that validates SVIDs MUST validate every algorithm it accepts from peers.",
+      "check": "The mock WFM presents certificates signed with each algorithm (including RSASSA-PSS and RSASSA-PKCS1-v1.5); the device must validate them all.",
+      "needs": "CTT test CA in the device's Trust Bundle"
+    },
+    {
+      "id": "MARGO-DEV-IDENT-009",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "A component that accepts RSA from peers MUST accept both RSASSA-PSS and RSASSA-PKCS1-v1.5 signatures on certificates.",
+      "check": "The mock WFM presents certificates signed with each algorithm (including RSASSA-PSS and RSASSA-PKCS1-v1.5); the device must validate them all.",
+      "needs": "CTT test CA in the device's Trust Bundle"
+    },
+    {
+      "id": "MARGO-DEV-IDENT-010",
+      "strength": "MUST",
+      "kind": "declared",
+      "requirement": "Keys MUST be generated with a cryptographically secure RNG seeded from an entropy source with sufficient entropy for the key size (RFC 4086).",
+      "note": "Keys the device generates itself (for example for its CSR). Nothing of it is visible on the wire.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-IDENT-011",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "A verifier MUST read the SPIFFE ID from the leaf certificate URI SAN to determine the peer Trust Domain and reject the SVID unless that Trust Domain is its own.",
+      "check": "The mock WFM presents a crafted certificate that breaks one SVID rule (cA=true, two URI SANs, keyCertSign, DNS SAN, AIA-only intermediate, other trust domain); the device must refuse it.",
+      "needs": "CTT test CA in the device's Trust Bundle"
+    },
+    {
+      "id": "MARGO-DEV-IDENT-014",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "A verifier MUST enforce the SPIFFE X.509-SVID leaf constraints and reject any SVID that violates them, at validation as well as issuance.",
+      "check": "The mock WFM presents a crafted certificate that breaks one SVID rule (cA=true, two URI SANs, keyCertSign, DNS SAN, AIA-only intermediate, other trust domain); the device must refuse it.",
+      "needs": "CTT test CA in the device's Trust Bundle"
+    },
+    {
+      "id": "MARGO-DEV-IDENT-015",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "A verifier MUST reject a leaf SVID whose basic-constraints cA is not false.",
+      "check": "The mock WFM presents a crafted certificate that breaks one SVID rule (cA=true, two URI SANs, keyCertSign, DNS SAN, AIA-only intermediate, other trust domain); the device must refuse it.",
+      "needs": "CTT test CA in the device's Trust Bundle"
+    },
+    {
+      "id": "MARGO-DEV-IDENT-016",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "A verifier MUST reject a leaf SVID whose SPIFFE ID does not use the spiffe scheme with a non-root path.",
+      "check": "The mock WFM presents a crafted certificate that breaks one SVID rule (cA=true, two URI SANs, keyCertSign, DNS SAN, AIA-only intermediate, other trust domain); the device must refuse it.",
+      "needs": "CTT test CA in the device's Trust Bundle"
+    },
+    {
+      "id": "MARGO-DEV-IDENT-017",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "A verifier MUST reject a leaf SVID that does not carry exactly one URI SAN.",
+      "check": "The mock WFM presents a crafted certificate that breaks one SVID rule (cA=true, two URI SANs, keyCertSign, DNS SAN, AIA-only intermediate, other trust domain); the device must refuse it.",
+      "needs": "CTT test CA in the device's Trust Bundle"
+    },
+    {
+      "id": "MARGO-DEV-IDENT-018",
+      "strength": "MUST NOT",
+      "kind": "planned",
+      "requirement": "DNS hostname matching MUST NOT override the SPIFFE ID when establishing SVID identity.",
+      "check": "The mock WFM presents a crafted certificate that breaks one SVID rule (cA=true, two URI SANs, keyCertSign, DNS SAN, AIA-only intermediate, other trust domain); the device must refuse it.",
+      "needs": "CTT test CA in the device's Trust Bundle"
+    },
+    {
+      "id": "MARGO-DEV-IDENT-019",
+      "strength": "MUST NOT",
+      "kind": "planned",
+      "requirement": "A verifier MUST NOT rely on AIA fetching or other out-of-band intermediate retrieval.",
+      "check": "The mock WFM presents a crafted certificate that breaks one SVID rule (cA=true, two URI SANs, keyCertSign, DNS SAN, AIA-only intermediate, other trust domain); the device must refuse it.",
+      "needs": "CTT test CA in the device's Trust Bundle"
+    },
+    {
+      "id": "MARGO-DEV-IDENT-020",
+      "strength": "MUST NOT",
+      "kind": "planned",
+      "requirement": "A verifier MUST reject a leaf SVID with keyCertSign or cRLSign set, since these MUST NOT be set in key usage.",
+      "check": "The mock WFM presents a crafted certificate that breaks one SVID rule (cA=true, two URI SANs, keyCertSign, DNS SAN, AIA-only intermediate, other trust domain); the device must refuse it.",
+      "needs": "CTT test CA in the device's Trust Bundle"
+    },
+    {
+      "id": "MARGO-DEV-IDENT-021",
+      "strength": "RECOMMENDED",
+      "kind": "optional",
+      "requirement": "RSASSA-PSS (PS256) is RECOMMENDED for RSA signatures.",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-IDENT-022",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "A presenter MAY omit from the presented chain a certificate the Trust Bundle already carries as a trust anchor.",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-IDENT-023",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "P-384 with SHA-384 (ES384) MAY be used where a deployment requires a higher-assurance curve.",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-IDENT-024",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "RSASSA-PKCS1-v1.5 (RS256) MAY be used only for X.509 certificate and CSR signatures.",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-IDENT-025",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "A component MAY additionally implement EdDSA (Ed25519), RSA, or both.",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-IDENT-030",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "A client MUST authenticate the discovery-document and Trust Bundle HTTPS connections using PKI-anchored validation or pinned SPKI trust.",
+      "check": "How the device fetches, checks and refreshes its Trust Bundle from the MIS: the CTT plays the MIS and the device is pointed at it.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-DEV-IDENT-031",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "A client that cannot authenticate a trust-material connection by PKI-anchored validation or pinned trust MUST abort.",
+      "check": "How the device fetches, checks and refreshes its Trust Bundle from the MIS: the CTT plays the MIS and the device is pointed at it.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-DEV-IDENT-035",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "The client MUST validate the MIS HTTPS server certificate chain to its configured initial trust anchors.",
+      "check": "How the device fetches, checks and refreshes its Trust Bundle from the MIS: the CTT plays the MIS and the device is pointed at it.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-DEV-IDENT-036",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "Under PKI-anchored validation, the client MUST validate the expected MIS server DNS name per RFC 9525.",
+      "check": "How the device fetches, checks and refreshes its Trust Bundle from the MIS: the CTT plays the MIS and the device is pointed at it.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-DEV-IDENT-038",
+      "strength": "MUST NOT",
+      "kind": "planned",
+      "requirement": "A client MUST NOT accept trust material from an unauthenticated source.",
+      "check": "How the device fetches, checks and refreshes its Trust Bundle from the MIS: the CTT plays the MIS and the device is pointed at it.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-DEV-IDENT-039",
+      "strength": "MUST NOT",
+      "kind": "planned",
+      "requirement": "A client MUST NOT treat the first acquisition of trust material as trust on first use.",
+      "check": "How the device fetches, checks and refreshes its Trust Bundle from the MIS: the CTT plays the MIS and the device is pointed at it.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-DEV-IDENT-040",
+      "strength": "MUST NOT",
+      "kind": "planned",
+      "requirement": "The Trust Bundle selected from trustBundleUri MUST NOT replace TLS server-validation checks for MIAF HTTPS endpoints.",
+      "check": "How the device fetches, checks and refreshes its Trust Bundle from the MIS: the CTT plays the MIS and the device is pointed at it.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-DEV-IDENT-043",
+      "strength": "SHOULD",
+      "kind": "planned",
+      "requirement": "The connection-lifetime limit SHOULD be short relative to the SVID lifetimes in use.",
+      "check": "Connection age compared with the SVID lifetime, using the short-lived mock WFM SVID (item 9 infrastructure).",
+      "needs": "Short-lived SVID on an open connection"
+    },
+    {
+      "id": "MARGO-DEV-IDENT-044",
+      "strength": "SHOULD",
+      "kind": "planned",
+      "requirement": "A verifier SHOULD re-evaluate its local authorization policy for the peer SPIFFE ID on each request.",
+      "check": "The operator removes the mock WFM from the device's allow list while the device keeps a connection open; the next request must not be accepted.",
+      "needs": "Operator step"
+    },
+    {
+      "id": "MARGO-DEV-IDENT-046",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "TLS 1.2 MAY be supported as a non-default fallback where a deployment requires it.",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-IDENT-047",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "A verifier MAY apply a small, bounded clock-skew tolerance consistent with its time-synchronization assumptions.",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-IDENT-048",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "A verifier MAY re-validate the peer SVID on an open connection and close it when the SVID is no longer valid, instead of capping connection age.",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-IDENT-049",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "A verifier MAY tighten the connection-lifetime limit to the peer SVID notAfter.",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-IDENT-050",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "A client of the discovery and Trust Bundle endpoints MUST tolerate unknown response fields.",
+      "check": "How the device fetches, checks and refreshes its Trust Bundle from the MIS: the CTT plays the MIS and the device is pointed at it.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-DEV-IDENT-051",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "A client MUST ignore unknown fields in the discovery document.",
+      "check": "How the device fetches, checks and refreshes its Trust Bundle from the MIS: the CTT plays the MIS and the device is pointed at it.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-DEV-IDENT-052",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "When trustBundleUri names a different origin than the discovery document, the client initial-trust material (PKI anchors or pins) MUST cover that origin.",
+      "check": "How the device fetches, checks and refreshes its Trust Bundle from the MIS: the CTT plays the MIS and the device is pointed at it.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-DEV-IDENT-053",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "A client MUST reject a trustBundleUri whose scheme is not https.",
+      "check": "How the device fetches, checks and refreshes its Trust Bundle from the MIS: the CTT plays the MIS and the device is pointed at it.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-DEV-IDENT-054",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "A client that retrieves a bundle carrying no X.509 trust anchors MUST reject it (fail closed).",
+      "check": "How the device fetches, checks and refreshes its Trust Bundle from the MIS: the CTT plays the MIS and the device is pointed at it.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-DEV-IDENT-055",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "A client MUST keep validating SVIDs against its current bundle until it accepts a retrieved bundle.",
+      "check": "How the device fetches, checks and refreshes its Trust Bundle from the MIS: the CTT plays the MIS and the device is pointed at it.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-DEV-IDENT-056",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "An implementation MUST ignore any jwt-svid or other non-x509-svid key material found in the bundle.",
+      "check": "How the device fetches, checks and refreshes its Trust Bundle from the MIS: the CTT plays the MIS and the device is pointed at it.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-DEV-IDENT-057",
+      "strength": "MUST NOT",
+      "kind": "planned",
+      "requirement": "A client MUST NOT validate SVIDs against a retrieved bundle that carries no X.509 trust anchors.",
+      "check": "How the device fetches, checks and refreshes its Trust Bundle from the MIS: the CTT plays the MIS and the device is pointed at it.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-DEV-IDENT-058",
+      "strength": "MUST NOT",
+      "kind": "planned",
+      "requirement": "A client MUST NOT validate SVIDs against a retrieved bundle it rejects.",
+      "check": "How the device fetches, checks and refreshes its Trust Bundle from the MIS: the CTT plays the MIS and the device is pointed at it.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-DEV-IDENT-059",
+      "strength": "MUST NOT",
+      "kind": "planned",
+      "requirement": "On accepting a retrieved bundle, a client MUST NOT combine its current trust anchors with the retrieved anchors; the retrieved anchors replace all prior anchors.",
+      "check": "How the device fetches, checks and refreshes its Trust Bundle from the MIS: the CTT plays the MIS and the device is pointed at it.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-DEV-IDENT-060",
+      "strength": "MUST NOT",
+      "kind": "planned",
+      "requirement": "HTTP cache revalidation (If-None-Match/304, Cache-Control) MUST NOT defer a bundle refresh the refresh interval requires.",
+      "check": "How the device fetches, checks and refreshes its Trust Bundle from the MIS: the CTT plays the MIS and the device is pointed at it.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-DEV-IDENT-061",
+      "strength": "SHOULD",
+      "kind": "planned",
+      "requirement": "The client SHOULD request the discovery document in application/json.",
+      "check": "How the device fetches, checks and refreshes its Trust Bundle from the MIS: the CTT plays the MIS and the device is pointed at it.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-DEV-IDENT-062",
+      "strength": "SHOULD",
+      "kind": "planned",
+      "requirement": "A client that already holds an SVID SHOULD verify that the discovery document trustDomain matches its own SPIFFE ID trust domain and treat a mismatch as a configuration error.",
+      "check": "How the device fetches, checks and refreshes its Trust Bundle from the MIS: the CTT plays the MIS and the device is pointed at it.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-DEV-IDENT-063",
+      "strength": "SHOULD",
+      "kind": "planned",
+      "requirement": "The client SHOULD request the Trust Bundle in application/json.",
+      "check": "How the device fetches, checks and refreshes its Trust Bundle from the MIS: the CTT plays the MIS and the device is pointed at it.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-DEV-IDENT-064",
+      "strength": "SHOULD",
+      "kind": "planned",
+      "requirement": "A client SHOULD refresh its cached bundle at the spiffe_refresh_hint interval when present, otherwise at an operator-configured interval.",
+      "check": "How the device fetches, checks and refreshes its Trust Bundle from the MIS: the CTT plays the MIS and the device is pointed at it.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-DEV-IDENT-065",
+      "strength": "SHOULD",
+      "kind": "planned",
+      "requirement": "A client SHOULD cache the Trust Bundle locally to support offline validation.",
+      "check": "How the device fetches, checks and refreshes its Trust Bundle from the MIS: the CTT plays the MIS and the device is pointed at it.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-DEV-IDENT-071",
+      "strength": "MUST NOT",
+      "kind": "declared",
+      "requirement": "A WFM Client MUST NOT infer structure or attributes from wfm-id or wfm-client-id content beyond the profile recognition checks.",
+      "note": "Not inferring meaning from wfm-id or wfm-client-id content is internal; nothing of it is visible on the wire.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-IDENT-073",
+      "strength": "MUST",
+      "kind": "declared",
+      "requirement": "A principal MUST protect its private key.",
+      "note": "Key storage and time synchronisation on the device; shared with the operator's deployment. Nothing of it is visible on the wire.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-IDENT-075",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "A principal MUST authenticate the first HTTPS retrieval of the discovery document and trustBundleUri per initial trust bootstrap.",
+      "check": "How the device fetches, checks and refreshes its Trust Bundle from the MIS: the CTT plays the MIS and the device is pointed at it.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-DEV-IDENT-076",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "A client MUST fail closed on an empty or unusable Trust Bundle.",
+      "check": "How the device fetches, checks and refreshes its Trust Bundle from the MIS: the CTT plays the MIS and the device is pointed at it.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-DEV-IDENT-079",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "A verifier MUST determine the peer Trust Domain from the SPIFFE ID.",
+      "check": "The mock WFM presents an SVID from another Trust Domain; the device must refuse it.",
+      "needs": "CTT test CA in the device's Trust Bundle"
+    },
+    {
+      "id": "MARGO-DEV-IDENT-083",
+      "strength": "MUST NOT",
+      "kind": "planned",
+      "requirement": "A verifier MUST NOT trust an SVID whose Trust Domain is not the verifier's own.",
+      "check": "The mock WFM presents a crafted certificate that breaks one SVID rule (cA=true, two URI SANs, keyCertSign, DNS SAN, AIA-only intermediate, other trust domain); the device must refuse it.",
+      "needs": "CTT test CA in the device's Trust Bundle"
+    },
+    {
+      "id": "MARGO-DEV-IDENT-085",
+      "strength": "SHOULD",
+      "kind": "declared",
+      "requirement": "A principal SHOULD synchronize time from a trustworthy source before validating certificates.",
+      "note": "Key storage and time synchronisation on the device; shared with the operator's deployment. Nothing of it is visible on the wire.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-MGMT-003",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "The WFM Client MUST use port 443 for Management Interface traffic.",
+      "check": "The mock WFM listens on port 443 for the run (privileged port, operator choice); the device must connect on 443.",
+      "needs": "Mock WFM on port 443"
+    },
+    {
+      "id": "MARGO-DEV-MGMT-004",
+      "strength": "MUST",
+      "kind": "declared",
+      "requirement": "The WFM Client MUST use the stable `type` URI of RFC 9457 problem responses for programmatic error handling.",
+      "note": "How the device uses the problem type internally (programmatic handling, opaque string); no behaviour on the wire tells it apart.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-MGMT-008",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "The WFM Client interface patterns MUST support extended device communication downtime.",
+      "check": "The operator configures a downtime window or polling period on the device; the mock checks there are no requests (or errors acted on) inside it.",
+      "needs": "Operator step"
+    },
+    {
+      "id": "MARGO-DEV-MGMT-009",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "The device's management client MUST honor an end-user-configurable downtime configuration so that it does not retry communication during a known downtime.",
+      "check": "The operator configures a downtime window or polling period on the device; the mock checks there are no requests (or errors acted on) inside it.",
+      "needs": "Operator step"
+    },
+    {
+      "id": "MARGO-DEV-MGMT-010",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "The device's management client MUST ignore communication errors during the configured downtime period.",
+      "check": "The operator configures a downtime window or polling period on the device; the mock checks there are no requests (or errors acted on) inside it.",
+      "needs": "Operator step"
+    },
+    {
+      "id": "MARGO-DEV-MGMT-011",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "The device's management client MUST honor an end-user-configurable Polling Interval Period defining the hours in which it checks for desired-state updates.",
+      "check": "The operator configures a downtime window or polling period on the device; the mock checks there are no requests (or errors acted on) inside it.",
+      "needs": "Operator step"
+    },
+    {
+      "id": "MARGO-DEV-MGMT-014",
+      "strength": "SHOULD",
+      "kind": "declared",
+      "requirement": "The WFM Client SHOULD use the problem `type` field as the primary identifier for programmatic error handling.",
+      "note": "How the device uses the problem type internally (programmatic handling, opaque string); no behaviour on the wire tells it apart.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-MGMT-015",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "The WFM Client MAY retry a failed request when the problem response `retryable` extension field indicates retry is allowed.",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-MGMT-026",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "A see-thru gateway not hosting workloads itself MUST omit the workload-hosting fields (`cpus`, `memory`, `storage`, `peripherals`, `interfaces`, `otelCollector`, `supportedRuntimes`, `supportedDeploymentTypes`).",
+      "check": "Gateway rules: judged only when the device reports child devices or a see-thru gateway without workload fields; NOT RUN for other devices. MGMT-050 uses deviceId with * (rc.3), not targetName.",
+      "needs": "Mock WFM, see-thru gateway devices only"
+    },
+    {
+      "id": "MARGO-DEV-MGMT-033",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "A see-thru gateway that does not host workloads MUST report only the required identity fields and omit `cpus`, `memory`, `storage`, `peripherals`, `interfaces`, `supportedRuntimes`, `supportedDeploymentTypes`, and `otelCollector`.",
+      "check": "Gateway rules: judged only when the device reports child devices or a see-thru gateway without workload fields; NOT RUN for other devices. MGMT-050 uses deviceId with * (rc.3), not targetName.",
+      "needs": "Mock WFM, see-thru gateway devices only"
+    },
+    {
+      "id": "MARGO-DEV-MGMT-034",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "A see-thru gateway that also hosts workloads MUST report the workload-hosting fields, including at least one entry in both `supportedRuntimes` and `supportedDeploymentTypes`.",
+      "check": "Gateway rules: judged only when the device reports child devices or a see-thru gateway without workload fields; NOT RUN for other devices. MGMT-050 uses deviceId with * (rc.3), not targetName.",
+      "needs": "Mock WFM, see-thru gateway devices only"
+    },
+    {
+      "id": "MARGO-DEV-MGMT-036",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "The WFM Client MUST add WFM-supplier-defined specification extension properties at the root of the device capabilities document.",
+      "check": "Capabilities rule: WFM-supplier specification extensions only at the root of the capabilities document; NOT RUN when the device sends none.",
+      "needs": "Mock WFM change only (no setup)"
+    },
+    {
+      "id": "MARGO-DEV-MGMT-037",
+      "strength": "MUST NOT",
+      "kind": "planned",
+      "requirement": "When evaluating an application's CPU requirement, the device MUST NOT sum cores from separate `cpus` entries.",
+      "check": "The capacity probe asks for more cores than one cpus entry has; a device that evaluates capacity (MGMT-065) must not add up entries.",
+      "needs": "CTT probe workload / registry"
+    },
+    {
+      "id": "MARGO-DEV-MGMT-038",
+      "strength": "SHOULD",
+      "kind": "planned",
+      "requirement": "The device SHOULD use stable, collision-resistant label names.",
+      "check": "Capabilities rule: label names stay the same across the device reports and carry a domain-style prefix.",
+      "needs": "Mock WFM change only (no setup)"
+    },
+    {
+      "id": "MARGO-DEV-MGMT-039",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "A device MAY support custom runtimes and deployments by reporting `custom` for `supportedRuntimes` and `supportedDeploymentTypes`.",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-MGMT-050",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "A gateway not capable of autonomously selecting a child device MUST send a deployment status with error `103 - Autonomous placement not supported` when `targetName` uses `*`.",
+      "check": "Gateway rules: judged only when the device reports child devices or a see-thru gateway without workload fields; NOT RUN for other devices. MGMT-050 uses deviceId with * (rc.3), not targetName.",
+      "needs": "Mock WFM, see-thru gateway devices only"
+    },
+    {
+      "id": "MARGO-DEV-MGMT-052",
+      "strength": "MUST",
+      "kind": "conditional",
+      "requirement": "A device implementation comparing a component `revision` against a SemVer string MUST convert `_` back to `+` before comparison.",
+      "note": "Applies when the device compares a component revision with a SemVer string; the comparison is internal.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-MGMT-063",
+      "strength": "SHOULD",
+      "kind": "declared",
+      "requirement": "A rejected manifest whose `manifestVersion` is not strictly greater than the stored version SHOULD be logged by the client as a security event.",
+      "note": "Logging a rejected manifest as a security event happens in the device log, not on the Management Interface.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-MGMT-064",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "The client MAY send `If-None-Match` when revalidating cached content-addressable resources.",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-MGMT-065",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "Device suppliers MAY evaluate capacity constraints before deploying a workload or leave that determination to their runtime.",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-MGMT-069",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "(derived) The Deployment Status payload MUST include `deviceId` (full device hierarchy) when reporting on behalf of a child device.",
+      "check": "Gateway rules: judged only when the device reports child devices or a see-thru gateway without workload fields; NOT RUN for other devices. MGMT-050 uses deviceId with * (rc.3), not targetName.",
+      "needs": "Mock WFM, see-thru gateway devices only"
+    },
+    {
+      "id": "MARGO-DEV-MGMT-075",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "The overall `status.state` MUST reflect the most severe component state using the precedence failed > removing > installing > pending > removing > installed (as written in the spec).",
+      "check": "Overall state from component states; the precedence text in the spec lists removing twice, so the doc authors must fix it first.",
+      "needs": "Specification fix first"
+    },
+    {
+      "id": "MARGO-DEV-MGMT-081",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "When an error is generated by a see-thru gateway, the error `source` MUST be set to the gateway device id with its full hierarchy.",
+      "check": "Gateway rules: judged only when the device reports child devices or a see-thru gateway without workload fields; NOT RUN for other devices. MGMT-050 uses deviceId with * (rc.3), not targetName.",
+      "needs": "Mock WFM, see-thru gateway devices only"
+    },
+    {
+      "id": "MARGO-DEV-MGMT-084",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "When a reserved gateway error code (101, 102, 103) is used, the error `source` MUST be set to the gateway id with its full hierarchy.",
+      "check": "Gateway rules: judged only when the device reports child devices or a see-thru gateway without workload fields; NOT RUN for other devices. MGMT-050 uses deviceId with * (rc.3), not targetName.",
+      "needs": "Mock WFM, see-thru gateway devices only"
+    },
+    {
+      "id": "MARGO-DEV-MGMT-087",
+      "strength": "MUST",
+      "kind": "declared",
+      "requirement": "The WFM Client MUST treat each problem `type` URI as an opaque stable string.",
+      "note": "How the device uses the problem type internally (programmatic handling, opaque string); no behaviour on the wire tells it apart.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-MGMT-088",
+      "strength": "MUST NOT",
+      "kind": "planned",
+      "requirement": "The WFM Client MUST NOT fetch (dereference) problem type URIs at runtime.",
+      "check": "The mock answers with a vendor problem type whose URI points to the mock itself; any request to that URI fails the check.",
+      "needs": "Mock WFM change only (no setup)"
+    },
+    {
+      "id": "MARGO-DEV-MGMT-089",
+      "strength": "MUST NOT",
+      "kind": "planned",
+      "requirement": "The WFM Client MUST NOT validate SVIDs when the SPIFFE Trust Bundle is unavailable.",
+      "check": "How the device fetches, checks and refreshes its Trust Bundle from the MIS: the CTT plays the MIS and the device is pointed at it.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-DEV-MGMT-090",
+      "strength": "SHOULD",
+      "kind": "planned",
+      "requirement": "The WFM Client encountering an unknown problem `type` URI SHOULD fall back to `title` and `detail` for display and `status` for HTTP-level handling.",
+      "check": "The mock answers 503 with an unknown problem type; the device must still handle it by status (retry), not fail on the type.",
+      "needs": "Mock WFM change only (no setup)"
+    },
+    {
+      "id": "MARGO-DEV-MGMT-091",
+      "strength": "SHOULD",
+      "kind": "planned",
+      "requirement": "The WFM Client SHOULD fall back to operator-provided Trust Bundle URI configuration when the discovery document is not found.",
+      "check": "How the device fetches, checks and refreshes its Trust Bundle from the MIS: the CTT plays the MIS and the device is pointed at it.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-DEV-MGMT-092",
+      "strength": "SHOULD",
+      "kind": "planned",
+      "requirement": "The WFM Client SHOULD retry SPIFFE Trust Bundle retrieval using the backoff strategy indicated in the response.",
+      "check": "How the device fetches, checks and refreshes its Trust Bundle from the MIS: the CTT plays the MIS and the device is pointed at it.",
+      "needs": "CTT mock MIS"
+    },
+    {
+      "id": "MARGO-DEV-OBS-002",
+      "strength": "MUST",
+      "kind": "declared",
+      "requirement": "The device owner MUST use one of the defined collector deployment approaches (multi-node deployment or DaemonSet).",
+      "note": "Collector deployment approach and exporter configuration of the device; not visible to the CTT.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-OBS-003",
+      "strength": "MUST",
+      "kind": "conditional",
+      "requirement": "For multi-node capable devices the device owner MUST ensure communication from workloads on one node to a collector on a different node is secure.",
+      "note": "Applies to multi-node capable devices.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-OBS-021",
+      "strength": "MUST",
+      "kind": "conditional",
+      "requirement": "If the Workload Fleet Management Client is not deployed as a containerized workload, the device owner MUST ensure the client's resource usage observability data is available from the OpenTelemetry collector.",
+      "note": "Applies when the WFM Client is not deployed as a containerized workload.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-OBS-022",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "The Workload Fleet Management Client MUST send a minimum set of workload observability data to the OpenTelemetry collector on the workload hosting device (set not yet defined).",
+      "check": "Automatable from the pushed telemetry once the specification defines the minimum set (not defined yet).",
+      "needs": "Specification fix first"
+    },
+    {
+      "id": "MARGO-DEV-OBS-025",
+      "strength": "MUST NOT",
+      "kind": "declared",
+      "requirement": "The device owner MUST NOT require the use of the sidecar collector deployment model.",
+      "note": "Collector deployment approach and exporter configuration of the device; not visible to the CTT.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-OBS-026",
+      "strength": "MUST NOT",
+      "kind": "declared",
+      "requirement": "The device owner MUST NOT pre-configure exporters to send observability data from the device.",
+      "note": "Collector deployment approach and exporter configuration of the device; not visible to the CTT.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-OBS-027",
+      "strength": "MUST NOT",
+      "kind": "planned",
+      "requirement": "The device owner MUST NOT attempt to inject auto-instrumentation into any Margo-conformant workloads on the device that the device owner does not own.",
+      "check": "The probe workload reports signs of injected auto-instrumentation (agent environment variables, preloaded libraries).",
+      "needs": "CTT probe workload / registry"
+    },
+    {
+      "id": "MARGO-DEV-OBS-028",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "The device owner MAY deploy multiple OpenTelemetry collectors, each receiving different parts of the required data, as long as all required data is collected.",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-OBS-029",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "The device owner MAY choose the collector deployment model they wish to follow.",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-OBS-030",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "For multi-node capable devices the device owner MAY use the DaemonSet deployment model to run a collector on each node.",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-OBS-031",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "On Kubernetes devices the device owner MAY provide additional observability data beyond the minimum list.",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-OBS-032",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "On Compose-based devices the device owner MAY provide additional observability data beyond the minimum list.",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-OBS-033",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "The device owner MAY provide Workload Fleet Management Client observability data beyond the minimum set.",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-OBS-034",
+      "strength": "OPTIONAL",
+      "kind": "optional",
+      "requirement": "The device owner MAY inject GRPC_OTEL_EXPORTER_OTLP_ENDPOINT (Optional; gRPC collector URL) into each container.",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-OBS-035",
+      "strength": "OPTIONAL",
+      "kind": "optional",
+      "requirement": "The device owner MAY inject OTEL_EXPORTER_OTLP_CERTIFICATE (Optional; PEM client certificate path for secure collector connections) into each container.",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-OBS-036",
+      "strength": "OPTIONAL",
+      "kind": "optional",
+      "requirement": "The device owner MAY inject OTEL_EXPORTER_OTLP_PROTOCOL (Optional; \"grpc\" or \"http/protobuf\", default \"http/protobuf\") into each container.",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-OBS-037",
+      "strength": "NOT REQUIRED",
+      "kind": "optional",
+      "requirement": "Device owners are NOT required to provide backends for consuming observability data on their devices.",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-OBS-038",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "The end user MAY export observability data from Margo-conformant devices to OpenTelemetry collectors or backends off the device (device must permit this).",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-REG-002",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "Device implementations MUST verify the OCI digest of a pulled Compose Archive blob before extracting it.",
+      "check": "A registry serves a Compose Archive blob whose digest does not match; the device must not extract it.",
+      "needs": "CTT probe workload / registry"
+    },
+    {
+      "id": "MARGO-DEV-VER-001",
+      "strength": "MUST",
+      "kind": "declared",
+      "requirement": "Clients (Workload Fleet Management Client) MUST reject documents with an unrecognised apiVersion.",
+      "note": "No document with an apiVersion reaches the device in rc.3 (the ApplicationDeployment has none), so there is nothing to observe.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-VER-002",
+      "strength": "SHOULD",
+      "kind": "declared",
+      "requirement": "Both old and new contract API version values SHOULD be supported simultaneously during a transition period of at least one major specification release.",
+      "note": "No contract version transition exists in rc.3 yet; a commitment for later releases.",
+      "answer": "",
+      "evidence": ""
+    }
+  ]
+}

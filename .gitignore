@@ -58,6 +58,7 @@ ctt-runner/wfm-supplier/utils/certs/second-client-svid-key.pem
 ctt-runner/wfm-supplier/utils/certs/retired-client-svid-cert.pem
 ctt-runner/wfm-supplier/utils/certs/retired-client-svid-key.pem
 ctt-runner/wfm-supplier/utils/certs/wfm-declarations.csv
+ctt-runner/device-supplier/utils/certs/device-declarations.csv
 ctt-runner/wfm-supplier/utils/certs/.manifest-history.json
 ctt-runner/wfm-supplier/utils/fixtures/miaf/real/previous-client-svid-cert.pem
 ctt-runner/wfm-supplier/utils/fixtures/miaf/real/previous-client-svid-key.pem

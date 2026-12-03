@@ -758,18 +758,20 @@ confirm_version_mismatch() {
     fi
 }
 
-# Declared requirements: the WFM requirements that no automated test can check
-# are declared by the WFM supplier in a sheet in the cert folder, which the
-# runner creates when it is missing. When the sheet has answers, ask the person
-# running the CTT to confirm them. The runner shows the answer in the report
+# Declared requirements: the requirements that no automated test can check are
+# declared by the supplier in a sheet in the cert folder, which the runner
+# creates when it is missing. When the sheet has answers, ask the person running
+# the CTT to confirm them. The runner shows the answer in the report
 # (CTT_DECLARATIONS_CONFIRMED yes / no, CTT_DECLARATIONS_CONFIRMED_AT). The run
 # continues either way.
-confirm_wfm_declarations() {
-    local cert_dir="$1"
-    local scenario_runner="$CONFORMANCE_DIR/wfm-supplier/scripts/run_wfm_scenarios.js"
+# Usage: confirm_declarations <persona word: WFM | device> <cert dir> <summary command...>
+confirm_declarations() {
+    local persona="$1"
+    local cert_dir="$2"
+    shift 2
     unset CTT_DECLARATIONS_CONFIRMED CTT_DECLARATIONS_CONFIRMED_AT
     local summary
-    summary=$(node "$scenario_runner" --declarations-summary "$cert_dir" 2>/dev/null) || return 0
+    summary=$("$@" 2>/dev/null) || return 0
     local declared answered answered_no not_answered sheet created
     declared=$(sed -n 's/^DECLARED=//p' <<< "$summary")
     answered=$(sed -n 's/^ANSWERED=//p' <<< "$summary")
@@ -782,7 +784,7 @@ confirm_wfm_declarations() {
     echo ""
     echo "  Declared requirements"
     if [[ ! -f "$sheet" ]]; then
-        echo "  $declared WFM requirements cannot be checked by an automated test. The"
+        echo "  $declared $persona requirements cannot be checked by an automated test. The"
         echo "  declaration sheet could not be created in:"
         echo "    $cert_dir"
         echo "  This run reports the declarations as not answered."
@@ -790,15 +792,15 @@ confirm_wfm_declarations() {
         return 0
     fi
     if [[ "$created" == "yes" ]]; then
-        echo "  $declared WFM requirements cannot be checked by an automated test. A declaration"
-        echo "  sheet was created for the WFM supplier:"
+        echo "  $declared $persona requirements cannot be checked by an automated test. A declaration"
+        echo "  sheet was created for the $persona supplier:"
         echo "    $sheet"
         echo "  Fill in the \"answer\" and \"evidence\" columns and run the group again."
         echo "  This run reports the declarations as not answered."
         echo ""
         return 0
     fi
-    echo "  $declared WFM requirements cannot be checked by an automated test. The WFM"
+    echo "  $declared $persona requirements cannot be checked by an automated test. The $persona"
     echo "  supplier declares them in this sheet:"
     echo "    $sheet"
     if [[ "${answered:-0}" -eq 0 ]]; then
@@ -811,9 +813,9 @@ confirm_wfm_declarations() {
     [[ "${answered_no:-0}" -gt 0 ]] && answered_line+=" ($answered_no answered \"no\")"
     echo "$answered_line. Not answered: ${not_answered:-0}."
     echo ""
-    local confirm_declarations=""
-    read -r -p "  Do you confirm that the answers in this sheet are accurate for the WFM under test? [y/N]: " confirm_declarations < /dev/tty || confirm_declarations=""
-    if [[ "${confirm_declarations,,}" == "y" ]]; then
+    local confirm_answer=""
+    read -r -p "  Do you confirm that the answers in this sheet are accurate for the $persona under test? [y/N]: " confirm_answer < /dev/tty || confirm_answer=""
+    if [[ "${confirm_answer,,}" == "y" ]]; then
         export CTT_DECLARATIONS_CONFIRMED=yes
     else
         export CTT_DECLARATIONS_CONFIRMED=no
@@ -821,6 +823,18 @@ confirm_wfm_declarations() {
     CTT_DECLARATIONS_CONFIRMED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
     export CTT_DECLARATIONS_CONFIRMED_AT
     echo ""
+}
+
+confirm_wfm_declarations() {
+    local cert_dir="$1"
+    confirm_declarations "WFM" "$cert_dir" \
+        node "$CONFORMANCE_DIR/wfm-supplier/scripts/run_wfm_scenarios.js" --declarations-summary "$cert_dir"
+}
+
+# Run from the device-supplier directory (where bin/run_tests is).
+confirm_device_declarations() {
+    local cert_dir="$1"
+    confirm_declarations "device" "$cert_dir" ./bin/run_tests --declarations-summary "$cert_dir"
 }
 
 # Copy the identity chosen in "Setup MIAF Identity" into the folder the runner
@@ -1379,6 +1393,10 @@ execute_device_tests() {
         log "🚀 Starting Mock WFM Server (background)..."
         device_launch_server "./certs"
         success "Mock WFM Server started (PID: $(cat /tmp/wfm-server.pid))"
+    fi
+
+    if [[ "$observes_real_device" == true ]]; then
+        confirm_device_declarations "./certs"
     fi
 
     # Run tests against mock server
@@ -2400,6 +2418,12 @@ device_run_tests() {
     read -p "Enter Management Interface (mTLS) URL [$default_miaf_url]: " miaf_url < /dev/tty
     miaf_url="${miaf_url:-$default_miaf_url}"
     extra_flags+=("-miaf-url" "$miaf_url")
+
+    # Declarations belong to a device under test: only groups with observe
+    # steps judge one (self-check groups test the CTT's own device client).
+    if jq -e '[.[].steps[]? | select(has("observe"))] | length > 0' ./device-scenarios/test-scenarios.json >/dev/null 2>&1; then
+        confirm_device_declarations "./certs"
+    fi
 
     log "▶️  Running Device Conformance Tests"
     log "   Mock WFM (health):           $wfm_url"
