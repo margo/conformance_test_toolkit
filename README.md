@@ -283,6 +283,43 @@ CC=":$(openssl x509 -in svid-cert.pem -outform DER | base64 -w0):"
 curl -sSk -i -H "Client-Cert: $CC" -H 'Accept: application/vnd.margo.manifest.v1+json' https://<wfm-host>:<port><base-path>/api/v1/deployments
 ```
 
+### Declared requirements
+
+The requirements the CTT does not test are listed in
+`test-suites/wfm-supplier/declarations.json`. A requirement is declared only
+when no automated check is possible. Each WFM report shows them in three
+sections after Requirements Coverage:
+
+- **Declared Requirements**: the WFM supplier's answer and evidence for each
+  declared requirement. A declaration is not a test result: it never counts as
+  PASS and does not change the result line.
+- **Not Yet Tested**: requirements for which an automated check is possible
+  but not part of this CTT version yet, with the setup the check needs.
+- **Not Applicable to a WFM**: requirements that belong to the MIS, the
+  operator or the specification maintainers.
+
+On the first WFM run the CTT creates the declaration sheet
+`ctt-runner/wfm-supplier/utils/certs/wfm-declarations.csv`. To answer it:
+
+1. Open the sheet in a spreadsheet program or a text editor.
+2. Fill in the `answer` and `evidence` columns. The `allowed answers` column
+   lists the valid answers of each row:
+
+   | Kind | Allowed answers |
+   |---|---|
+   | `declared` | `yes`, `no` |
+   | `conditional` | `yes`, `no`, or `not-applicable` when the WFM does not use the feature named in `applies when / note` |
+   | `optional` (MAY, RECOMMENDED) | `supported`, `not-supported` (information only) |
+
+3. Save the sheet as CSV (comma- or semicolon-separated) and run the group
+   again. Rows without a valid answer are reported as NOT ANSWERED.
+
+When the sheet has answers, the CTT CLI shows how many are answered before the
+tests start and asks whether you confirm that they are accurate for the WFM
+under test. The run continues either way. The report shows CONFIRMED or NOT
+CONFIRMED with the time; NOT ASKED when nothing was answered yet or the run
+was not started from the CLI.
+
 ### Device Supplier mock WFM
 
 The mock WFM problem responses follow the rc.3 retry semantics and problem
