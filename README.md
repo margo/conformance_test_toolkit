@@ -334,6 +334,16 @@ types:
 The mock is rebuilt from source each time the runner starts it, so there is
 nothing to do.
 
+### Device Supplier declared requirements
+
+Groups that judge a real device show the same three sections in the Device
+Supplier report: Declared Requirements, Not Yet Tested and Not Applicable to a
+Device. The list is `test-suites/device-supplier/declarations.json`, and the
+declaration sheet is `ctt-runner/device-supplier/utils/certs/device-declarations.csv`,
+created on the first such run. It is answered and confirmed as described in
+[Declared requirements](#declared-requirements). Self-check groups test the
+CTT's own device client, so they have no declarations.
+
 ---
 
 ## Status
