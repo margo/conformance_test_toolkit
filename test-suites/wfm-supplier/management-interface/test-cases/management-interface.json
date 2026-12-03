@@ -1223,6 +1223,7 @@
     "id": "wfm-caller-scope",
     "name": "Management Interface — Caller Scope (another client sees none of the CTT client's resources)",
     "crIds": [
+      "MARGO-WFM-IDENT-095",
       "MARGO-WFM-MGMT-001",
       "MARGO-WFM-MGMT-016",
       "MARGO-WFM-MGMT-036",
@@ -1273,7 +1274,8 @@
         "id": "wfm-scope-manifest",
         "name": "Second Client's State Manifest Does Not List The CTT Client's Deployment",
         "crIds": [
-          "MARGO-WFM-MGMT-016"
+          "MARGO-WFM-MGMT-016",
+          "MARGO-WFM-IDENT-095"
         ],
         "method": "GET",
         "endpoint": "/api/v1/deployments",
@@ -1357,7 +1359,8 @@
         "id": "wfm-scope-deployment",
         "name": "Second Client Cannot Read The CTT Client's Deployment YAML (404)",
         "crIds": [
-          "MARGO-WFM-MGMT-016"
+          "MARGO-WFM-MGMT-016",
+          "MARGO-WFM-IDENT-095"
         ],
         "method": "GET",
         "endpoint": "/api/v1/deployments/{deploymentId}/{deploymentDigest}",
@@ -1376,7 +1379,8 @@
         "id": "wfm-scope-bundle",
         "name": "Second Client Cannot Read The CTT Client's Bundle (404)",
         "crIds": [
-          "MARGO-WFM-MGMT-016"
+          "MARGO-WFM-MGMT-016",
+          "MARGO-WFM-IDENT-095"
         ],
         "method": "GET",
         "endpoint": "/api/v1/bundles/{bundleDigest}",
@@ -1397,6 +1401,7 @@
     "id": "wfm-vendor-problem-types",
     "name": "Vendor-Defined Problem Types",
     "crIds": [
+      "MARGO-WFM-MGMT-095",
       "MARGO-WFM-MGMT-106"
     ],
     "description": "Runs last. Every problem details type the WFM returned during this run, other than about:blank and the Margo catalogue types, is a vendor-defined problem type. Each one must be an absolute URI on the supplier's own domain and must not use the https://docs.margo.org/specification/problem-types namespace reserved for the specification. Not run when the WFM returned no vendor-defined problem type.",
@@ -1405,7 +1410,8 @@
         "id": "wfm-vendor-problem-types-domain",
         "name": "Vendor-Defined Problem Types Use The Supplier's Own Domain (all responses of this run)",
         "crIds": [
-          "MARGO-WFM-MGMT-106"
+          "MARGO-WFM-MGMT-106",
+          "MARGO-WFM-MGMT-095"
         ],
         "method": "GET",
         "endpoint": "/api/v1/deployments",

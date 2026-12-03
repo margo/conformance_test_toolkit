@@ -576,6 +576,7 @@
       "MARGO-WFM-IDENT-042",
       "MARGO-WFM-IDENT-092",
       "MARGO-WFM-IDENT-093",
+      "MARGO-WFM-IDENT-096",
       "MARGO-WFM-IDENT-097",
       "MARGO-WFM-IDENT-101",
       "MARGO-WFM-IDENT-106",
@@ -890,7 +891,8 @@
           "MARGO-WFM-IDENT-106",
           "MARGO-WFM-IDENT-125",
           "MARGO-WFM-IDENT-097",
-          "MARGO-WFM-IDENT-119"
+          "MARGO-WFM-IDENT-119",
+          "MARGO-WFM-IDENT-096"
         ],
         "expected_status": 0,
         "expect_transport_error": true,
