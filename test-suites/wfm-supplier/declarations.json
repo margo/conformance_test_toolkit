@@ -435,42 +435,10 @@
       "needs": "CTT mock MIS"
     },
     {
-      "id": "MARGO-WFM-IDENT-047",
-      "strength": "MUST NOT",
-      "kind": "planned",
-      "requirement": "TLS session resumption MUST NOT keep a peer authenticated beyond the connection-lifetime limits measured from the original full handshake.",
-      "check": "The CTT keeps a connection open with a short-lived SVID and checks that the WFM ends or refuses it once the SVID has expired (IDENT-047/051: also on a resumed TLS session).",
-      "needs": "Short-lived SVID on an open connection"
-    },
-    {
-      "id": "MARGO-WFM-IDENT-048",
-      "strength": "SHOULD",
-      "kind": "planned",
-      "requirement": "A verifier SHOULD limit how long an authenticated connection stays in service after the peer SVID has expired or ceased to validate against the current Trust Bundle.",
-      "check": "The CTT keeps a connection open with a short-lived SVID and checks that the WFM ends or refuses it once the SVID has expired (IDENT-047/051: also on a resumed TLS session).",
-      "needs": "Short-lived SVID on an open connection"
-    },
-    {
       "id": "MARGO-WFM-IDENT-049",
       "strength": "SHOULD",
       "kind": "planned",
       "requirement": "The connection-lifetime limit SHOULD be short relative to the SVID lifetimes in use.",
-      "check": "The CTT keeps a connection open with a short-lived SVID and checks that the WFM ends or refuses it once the SVID has expired (IDENT-047/051: also on a resumed TLS session).",
-      "needs": "Short-lived SVID on an open connection"
-    },
-    {
-      "id": "MARGO-WFM-IDENT-050",
-      "strength": "SHOULD",
-      "kind": "planned",
-      "requirement": "A verifier SHOULD re-evaluate its local authorization policy for the peer SPIFFE ID on each request.",
-      "check": "The operator removes the CTT client from the accepted-client policy while the CTT keeps a connection open; the next request on it must be refused.",
-      "needs": "Operator removes a client mid-connection"
-    },
-    {
-      "id": "MARGO-WFM-IDENT-051",
-      "strength": "SHOULD",
-      "kind": "planned",
-      "requirement": "A verifier that issues TLS session tickets SHOULD limit their lifetime to the connection-lifetime limits.",
       "check": "The CTT keeps a connection open with a short-lived SVID and checks that the WFM ends or refuses it once the SVID has expired (IDENT-047/051: also on a resumed TLS session).",
       "needs": "Short-lived SVID on an open connection"
     },
@@ -607,28 +575,12 @@
       "needs": "CTT mock MIS"
     },
     {
-      "id": "MARGO-WFM-IDENT-068",
-      "strength": "MUST NOT",
-      "kind": "planned",
-      "requirement": "HTTP cache revalidation (If-None-Match/304, Cache-Control) MUST NOT defer a bundle refresh the refresh interval requires.",
-      "check": "How the WFM fetches, checks and refreshes its Trust Bundle from the MIS.",
-      "needs": "CTT mock MIS"
-    },
-    {
       "id": "MARGO-WFM-IDENT-069",
       "strength": "SHOULD",
       "kind": "not-applicable",
       "requirement": "When discovery is used, an origin serving exactly one Trust Domain SHOULD expose the discovery document at GET /.well-known/margo.",
       "note": "MIS obligation: rule for the MIS discovery and Trust Bundle endpoints, not the WFM.",
       "belongsTo": "MIS"
-    },
-    {
-      "id": "MARGO-WFM-IDENT-070",
-      "strength": "SHOULD",
-      "kind": "planned",
-      "requirement": "The client SHOULD request the discovery document in application/json.",
-      "check": "How the WFM fetches, checks and refreshes its Trust Bundle from the MIS.",
-      "needs": "CTT mock MIS"
     },
     {
       "id": "MARGO-WFM-IDENT-071",
@@ -655,28 +607,12 @@
       "needs": "CTT mock MIS"
     },
     {
-      "id": "MARGO-WFM-IDENT-074",
-      "strength": "SHOULD",
-      "kind": "planned",
-      "requirement": "The client SHOULD request the Trust Bundle in application/json.",
-      "check": "How the WFM fetches, checks and refreshes its Trust Bundle from the MIS.",
-      "needs": "CTT mock MIS"
-    },
-    {
       "id": "MARGO-WFM-IDENT-075",
       "strength": "SHOULD",
       "kind": "not-applicable",
       "requirement": "The Trust Bundle endpoint SHOULD include an ETag in a 200 OK response for cache revalidation.",
       "note": "MIS obligation: rule for the MIS discovery and Trust Bundle endpoints, not the WFM.",
       "belongsTo": "MIS"
-    },
-    {
-      "id": "MARGO-WFM-IDENT-076",
-      "strength": "SHOULD",
-      "kind": "planned",
-      "requirement": "A client SHOULD refresh its cached bundle at the spiffe_refresh_hint interval when present, otherwise at an operator-configured interval.",
-      "check": "How the WFM fetches, checks and refreshes its Trust Bundle from the MIS.",
-      "needs": "CTT mock MIS"
     },
     {
       "id": "MARGO-WFM-IDENT-077",
@@ -751,14 +687,6 @@
       "belongsTo": "Operator"
     },
     {
-      "id": "MARGO-WFM-IDENT-094",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "Over the life of a connection, the WFM MUST authorize each request using local policy keyed on the WFM Client identity.",
-      "check": "The operator removes the CTT client from the accepted-client policy while the CTT keeps a connection open; the next request on it must be refused.",
-      "needs": "Operator removes a client mid-connection"
-    },
-    {
       "id": "MARGO-WFM-IDENT-099",
       "strength": "MUST NOT",
       "kind": "not-applicable",
@@ -773,14 +701,6 @@
       "requirement": "The wfm-client-id segment MUST NOT be . or ..",
       "note": "Operator obligation: the operator chooses each wfm-client-id (WFM Identity Profile, Provisioning).",
       "belongsTo": "Operator"
-    },
-    {
-      "id": "MARGO-WFM-IDENT-102",
-      "strength": "SHOULD",
-      "kind": "planned",
-      "requirement": "The WFM SHOULD bound WFM Client connection lifetime per the MIAF session lifetime and re-validation rules.",
-      "check": "The CTT keeps a connection open with a short-lived SVID and checks that the WFM ends or refuses it once the SVID has expired (IDENT-047/051: also on a resumed TLS session).",
-      "needs": "Short-lived SVID on an open connection"
     },
     {
       "id": "MARGO-WFM-IDENT-103",
@@ -849,14 +769,6 @@
       "requirement": "A verifier MUST NOT trust an SVID whose Trust Domain is not the verifier's own.",
       "check": "Certificate checks inside the WFM.",
       "needs": "CTT test CA in the WFM's Trust Bundle"
-    },
-    {
-      "id": "MARGO-WFM-IDENT-123",
-      "strength": "SHOULD",
-      "kind": "planned",
-      "requirement": "A verifier SHOULD limit connection lifetime so a long-lived mTLS session does not extend revocation lag indefinitely.",
-      "check": "The CTT keeps a connection open with a short-lived SVID and checks that the WFM ends or refuses it once the SVID has expired (IDENT-047/051: also on a resumed TLS session).",
-      "needs": "Short-lived SVID on an open connection"
     },
     {
       "id": "MARGO-WFM-IDENT-124",

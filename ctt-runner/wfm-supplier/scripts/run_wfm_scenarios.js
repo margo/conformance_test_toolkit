@@ -163,6 +163,10 @@ const OPTIONAL_SVIDS = {
   expired: 'expired-client-svid',
   'second-client': 'second-client-svid',
   'retired-client': 'retired-client-svid',
+  // Minted by the operator just before the run with the CTT's own client
+  // SPIFFE ID and a short TTL: the connection-lifetime checks hold a
+  // connection authenticated by it until it has expired.
+  'short-lived': 'short-lived-client-svid',
 };
 function optionalIdentity(source) {
   const base = path.join(certDir, OPTIONAL_SVIDS[source]);
@@ -324,6 +328,13 @@ function svidSourceBlocker(step) {
     if (step.svid_source === 'expired' && new Date(cert.validTo) > new Date()) return `${name} has not expired yet (valid until ${cert.validTo})`;
     if (step.svid_source === 'second-client' && (id === ownSpiffeId || !id || !id.startsWith(ownSpiffeId.replace(/[^/]+$/, '')))) {
       return `${name} must be another client of the same WFM (${ownSpiffeId.replace(/[^/]+$/, '')}<other-id>), not ${id}`;
+    }
+    if (step.svid_source === 'short-lived') {
+      if (id !== ownSpiffeId) return `${name} must carry the CTT's own client SPIFFE ID (${ownSpiffeId}), not ${id}`;
+      const left = (new Date(cert.validTo) - Date.now()) / 1000;
+      if (left < 60 || left > 1200) {
+        return `${name} expires at ${cert.validTo}: it must expire 1 to 20 minutes from now — mint it again just before the run`;
+      }
     }
     if (step.svid_source === 'retired-client') {
       const clients = ownSpiffeId.replace(/[^/]+$/, '');
@@ -1648,6 +1659,7 @@ function printStepResult(step, result, newContext, bodyText) {
 
   if (pass) {
     console.log(`   ${icon}  ${tag}  ${httpLabel(result.actual)}`);
+    if (result.reason) console.log(`        ↳ ${result.reason}`);
     // Show any newly extracted context values (e.g., clientId from onboarding)
     for (const [key, val] of Object.entries(newContext)) {
       const display = truncate(String(val), 60);
@@ -1744,6 +1756,281 @@ function printFinalSummary(allResults, scenarioResultsList, reportPath) {
 // returns the parsed response. Factored out of runStep so the polling loop
 // below can re-issue the exact same request (with a fresh signature each
 // time) on an interval.
+// ─────────────────────────────────────────────────────────────────────────────
+// step.connection: connection lifetime and per-request authorization (MIAF
+// TLS requirements, Session Lifetime and Re-validation; WFM Identity Profile).
+//   kind "kept"     IDENT-048/102/123: one keep-alive connection authenticated by
+//                   the short-lived client SVID is used every 5 s until that SVID
+//                   has expired; the WFM must not answer on it afterwards.
+//   kind "resumed"  IDENT-047/051: the TLS session of that handshake is resumed
+//                   after the SVID expired; the WFM must not serve the request.
+//                   Uses the result of "kept" (one wait for both).
+//   kind "removed"  IDENT-094/050: a connection of the second client is kept
+//                   while the operator removes that client from the WFM's
+//                   accepted clients; requests on it must then be denied.
+// The step's response is synthetic (status 200); _connection holds the verdict
+// ({} pass, {failure}, {notRun}).
+// ─────────────────────────────────────────────────────────────────────────────
+let connectionLifetimeResult = null;
+const ANSWERED = (r) => !r.error && (r.status === 200 || r.status === 304);
+
+function manifestRequest(agent, onSocket) {
+  const u = new URL(`${miafUrl}/api/v1/deployments`);
+  return new Promise((resolve) => {
+    const req = https.request({ hostname: u.hostname, port: u.port || 443, path: u.pathname, method: 'GET',
+      headers: { Accept: 'application/vnd.margo.manifest.v1+json' }, agent, timeout: 15000 }, (res) => {
+      res.resume();
+      res.on('end', () => resolve({ status: res.statusCode, socket: req.socket, reused: req.reusedSocket }));
+    });
+    if (onSocket) req.on('socket', onSocket);
+    req.on('timeout', () => req.destroy(new Error('timed out after 15s')));
+    req.on('error', (err) => resolve({ error: err.message, socket: req.socket, reused: req.reusedSocket }));
+    req.end();
+  });
+}
+
+function keepAliveAgent(identity) {
+  // maxCachedSessions 0: a new connection never resumes a cached session here
+  // (resumption is judged on its own, by kind "resumed").
+  return new https.Agent({ keepAlive: true, maxSockets: 1, maxCachedSessions: 0, cert: identity.cert, key: identity.key, ca: identity.ca,
+    rejectUnauthorized: true, checkServerIdentity: (_host, cert) => recognizeWfm(cert) });
+}
+
+async function keptConnectionCheck() {
+  const identity = optionalIdentity('short-lived');
+  const notAfter = new Date(new crypto.X509Certificate(identity.cert).validTo).getTime();
+  const agent = keepAliveAgent(identity);
+  const opened = new Map(); // socket -> when it was opened
+  let session = null;
+  let reusedOnce = false;
+  // A new socket is noted as soon as it exists: TLS 1.3 session tickets arrive
+  // right after the handshake, before the response.
+  const onSocket = (socket) => {
+    if (opened.has(socket)) return;
+    opened.set(socket, Date.now());
+    socket.on('session', (s) => { session = s; });
+  };
+  const tracked = async () => {
+    const r = await manifestRequest(agent, onSocket);
+    if (r.reused && ANSWERED(r)) reusedOnce = true;
+    return r;
+  };
+  const first = await tracked();
+  if (!ANSWERED(first)) {
+    agent.destroy();
+    const why = first.error || `HTTP ${first.status}`;
+    return { kept: { notRun: `the WFM did not accept the short-lived client SVID (${why})` }, resumed: { notRun: 'the kept-connection check did not run' } };
+  }
+  console.log(`    ⏳ holding a connection authenticated by the short-lived client SVID until it expires (${new Date(notAfter).toISOString()})...`);
+  let kept = null;
+  while (!kept) {
+    await sleep(5000);
+    const r = await tracked();
+    const now = Date.now();
+    const openedAt = opened.get(r.socket) || now;
+    if (now <= notAfter) {
+      if (!ANSWERED(r) && !r.error) {
+        kept = { notRun: `the WFM stopped answering before the client SVID expired (HTTP ${r.status})` };
+      }
+      continue;
+    }
+    if (ANSWERED(r) && openedAt <= notAfter) {
+      kept = { failure: `the WFM answered HTTP ${r.status} on a connection authenticated by a client SVID that expired ${Math.round((now - notAfter) / 1000)} s before (connection open for ${Math.round((now - openedAt) / 1000)} s)` };
+    } else if (ANSWERED(r)) {
+      kept = { failure: `the WFM accepted a new connection with a client SVID that expired ${Math.round((now - notAfter) / 1000)} s before` };
+    } else if (!reusedOnce) {
+      kept = { note: 'the WFM closes every connection after one response (Connection: close), so no connection outlived the client SVID; the new handshake with the expired SVID was refused' };
+    } else {
+      kept = {}; // refused, closed or new handshake rejected
+    }
+  }
+  agent.destroy();
+  return { kept, resumed: await resumedSessionCheck(identity, session) };
+}
+
+async function resumedSessionCheck(identity, session) {
+  if (!session) return { notRun: 'the WFM issued no TLS session ticket on the connection, so there is no session to resume' };
+  const u = new URL(`${miafUrl}/api/v1/deployments`);
+  return new Promise((resolve) => {
+    let reused = false;
+    let secure = false;
+    // No agent: Node then uses createConnection (with agent false it would make a
+    // fresh connection without the session and without the client SVID).
+    const req = https.request({ hostname: u.hostname, port: u.port || 443, path: u.pathname, method: 'GET', timeout: 15000,
+      headers: { Accept: 'application/vnd.margo.manifest.v1+json' },
+      createConnection: () => {
+        // The WFM's SVID was verified at the original handshake; a resumed
+        // session presents no certificate, so it cannot be checked again here.
+        const socket = require('tls').connect({ host: u.hostname, port: Number(u.port || 443), session, cert: identity.cert, key: identity.key,
+          ca: identity.ca, rejectUnauthorized: false });
+        socket.once('secureConnect', () => { secure = true; reused = socket.isSessionReused(); });
+        return socket;
+      } }, (res) => {
+      res.resume();
+      res.on('end', () => resolve(reused && (res.statusCode === 200 || res.statusCode === 304)
+        ? { failure: `the WFM resumed a TLS session whose client SVID had expired and answered HTTP ${res.statusCode}` }
+        : reused ? { note: `the WFM resumed the session but denied the request (HTTP ${res.statusCode})` }
+        : { note: `the WFM did not resume the session; the full handshake with the expired SVID ${res.statusCode ? `was answered HTTP ${res.statusCode}` : 'was refused'}` }));
+    });
+    req.on('timeout', () => req.destroy(new Error('timed out')));
+    req.on('error', (err) => resolve(!secure && /ECONNREFUSED|ENOTFOUND|EHOSTUNREACH|ENETUNREACH|timed out/i.test(err.message)
+      ? { notRun: `could not reach the WFM to resume the session (${err.message})` }
+      : { note: reused ? `the WFM resumed the session but closed it without serving the request (${err.message})`
+        : `the WFM did not resume the session, and the full handshake with the expired SVID was refused (${err.message})` }));
+    req.end();
+  });
+}
+
+async function removedClientCheck(step) {
+  const identity = optionalIdentity('second-client');
+  const clientId = spiffeIdOf(new crypto.X509Certificate(identity.cert).subjectAltName);
+  const agent = keepAliveAgent(identity);
+  const first = await manifestRequest(agent);
+  if (!ANSWERED(first)) {
+    agent.destroy();
+    return { notRun: `the WFM did not accept the second client (${first.error || `HTTP ${first.status}`})` };
+  }
+  console.log('');
+  console.log(`  [${step.id}]  ${step.name}`);
+  console.log(`    👉 Remove ${clientId} from the WFM's accepted clients now (within 3 minutes), without restarting the WFM. Add it back after the run.`);
+  const deadline = Date.now() + 180000;
+  let verdict = null;
+  let reusedOnce = false;
+  while (!verdict && Date.now() < deadline) {
+    await sleep(5000);
+    const kept = await manifestRequest(agent);
+    if (kept.reused && ANSWERED(kept)) reusedOnce = true;
+    const fresh = await request('GET', `${miafUrl}/api/v1/deployments`, { Accept: 'application/vnd.margo.manifest.v1+json' }, '', identity);
+    const freshDenied = fresh.transportError || [401, 403].includes(fresh.status);
+    if (!ANSWERED(kept)) {
+      verdict = reusedOnce || kept.reused ? {} // denied on the open connection
+        : { note: 'the WFM closes every connection after one response (Connection: close), so each request is authorized at a new handshake; the removed client was refused' };
+    }
+    else if (freshDenied && kept.reused) {
+      verdict = { failure: `the WFM refuses a new connection of ${clientId} (${fresh.transportError || `HTTP ${fresh.status}`}) but still answered HTTP ${kept.status} on the connection opened before the client was removed` };
+    }
+  }
+  agent.destroy();
+  return verdict || { notRun: `${clientId} was still accepted on a new connection after 3 minutes: the client was not removed from the WFM's accepted clients` };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// step.mis: the WFM as a Trust Bundle and discovery client, observed through
+// the CTT mock MIS (mock_mis.js; the operator points the WFM's MIS endpoint at
+// it). The mock's journal shows the WFM's discovery and bundle requests.
+//   check "fetches"         precondition: the WFM fetches the bundle from the mock
+//                           (else this scenario is NOT RUN)
+//   check "accept-discovery" IDENT-070: discovery requested in application/json
+//   check "accept-bundle"    IDENT-074: bundle requested in application/json
+//   check "refresh-hint"     IDENT-076: bundle refreshed at spiffe_refresh_hint
+//   check "refresh-not-deferred" IDENT-068: Cache-Control/304 do not defer it
+// ─────────────────────────────────────────────────────────────────────────────
+const MOCK_MIS_DIR = path.join(certDir, 'mock-mis');
+const DISCOVERY_PATH = '/.well-known/margo';
+const BUNDLE_PATH = '/.well-known/spiffe/bundle.json';
+function mockMis() {
+  const urlFile = path.join(MOCK_MIS_DIR, 'url');
+  const caFile = path.join(MOCK_MIS_DIR, 'tls-ca-cert.pem');
+  if (!fs.existsSync(urlFile) || !fs.existsSync(caFile)) return null;
+  return { origin: fs.readFileSync(urlFile, 'utf8').trim(), ca: fs.readFileSync(caFile, 'utf8') };
+}
+function misCall(method, urlPath, body) {
+  const mis = mockMis();
+  const u = new URL(mis.origin + urlPath);
+  return new Promise((resolve) => {
+    const req = https.request({ hostname: u.hostname, port: u.port, path: u.pathname + u.search, method, ca: mis.ca, timeout: 10000,
+      headers: body ? { 'Content-Type': 'application/json' } : {} }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => { try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch { resolve(null); } });
+    });
+    req.on('timeout', () => req.destroy(new Error('timed out')));
+    req.on('error', () => resolve(null));
+    if (body) req.write(JSON.stringify(body));
+    req.end();
+  });
+}
+const misSeen = (journal, p) => journal.requests.filter((e) => e.path === p);
+let refreshSample = null;
+
+async function refreshObservation(journal) {
+  // At least four bundle requests from now on: three intervals.
+  if (refreshSample) return refreshSample;
+  const hint = journal.refreshHint;
+  const start = journal.last;
+  const deadline = Date.now() + (hint * 5 + 30) * 1000;
+  console.log(`    ⏳ watching the WFM's bundle refreshes for up to ${hint * 5 + 30} s (spiffe_refresh_hint ${hint} s)...`);
+  let times = [];
+  while (Date.now() < deadline) {
+    await sleep(5000);
+    const j = await misCall('GET', `/ctt/journal?since=${start}`);
+    times = j ? misSeen(j, BUNDLE_PATH).map((e) => e.ts) : times;
+    if (times.length >= 4) break;
+  }
+  const gaps = times.slice(1).map((t, i) => t - times[i]);
+  refreshSample = { hint, gaps, count: times.length };
+  return refreshSample;
+}
+
+async function performMisStep(step) {
+  const { check } = step.mis;
+  let verdict;
+  if (!mockMis()) {
+    verdict = { notRun: 'the CTT mock MIS is not running (start ctt-runner/wfm-supplier/scripts/mock_mis.js and point the WFM\'s MIS endpoint at it)', blockScenario: true };
+  } else {
+    const journal = await misCall('GET', '/ctt/journal?since=0');
+    if (!journal) {
+      verdict = { notRun: 'the CTT mock MIS does not answer (is mock_mis.js still running?)', blockScenario: true };
+    } else if (check === 'fetches') {
+      // The WFM refreshes at least every refresh hint: wait two hints for one.
+      const deadline = Date.now() + journal.refreshHint * 2000 + 10000;
+      let j = journal;
+      while (!misSeen(j, BUNDLE_PATH).some((e) => e.ts * 1000 > Date.now() - journal.refreshHint * 2000 - 10000) && Date.now() < deadline) {
+        await sleep(5000);
+        j = (await misCall('GET', '/ctt/journal?since=0')) || j;
+      }
+      verdict = misSeen(j, BUNDLE_PATH).some((e) => e.ts * 1000 > Date.now() - journal.refreshHint * 3000 - 10000) ? {}
+        : { notRun: `the WFM fetched no Trust Bundle from the CTT mock MIS (${mockMis().origin}) in ${journal.refreshHint * 2 + 10} s: point the WFM's MIS endpoint at it (and its MIS TLS trust at ${path.join(MOCK_MIS_DIR, 'tls-ca-cert.pem')}) and restart the WFM`, blockScenario: true };
+    } else if (check === 'accept-discovery' || check === 'accept-bundle') {
+      const p = check === 'accept-discovery' ? DISCOVERY_PATH : BUNDLE_PATH;
+      const seen = misSeen(journal, p);
+      const bad = seen.filter((e) => !/application\/json/i.test(e.accept));
+      verdict = !seen.length ? { notRun: `the WFM made no ${p} request to the mock MIS` }
+        : bad.length ? { failure: `${bad.length} of ${seen.length} ${p} request(s) did not ask for application/json (Accept: "${bad[0].accept || 'none'}")` } : {};
+    } else if (check === 'refresh-hint' || check === 'refresh-not-deferred') {
+      const { hint, gaps, count } = await refreshObservation(journal);
+      if (count < 2) {
+        verdict = { failure: `the WFM fetched the Trust Bundle ${count} time(s) in ${hint * 5 + 30} s although spiffe_refresh_hint is ${hint} s` };
+      } else if (check === 'refresh-hint') {
+        const off = gaps.filter((g) => g < hint * 0.7 || g > hint * 1.3);
+        verdict = off.length ? { failure: `bundle refreshes ${gaps.map((g) => `${g.toFixed(0)} s`).join(', ')} apart, but spiffe_refresh_hint is ${hint} s (±30%)` } : {};
+      } else {
+        const longest = Math.max(...gaps);
+        verdict = longest > hint * 2 ? { failure: `the WFM waited ${longest.toFixed(0)} s between bundle refreshes although spiffe_refresh_hint is ${hint} s (the bundle carries Cache-Control: max-age=86400 and an ETag)` } : {};
+      }
+    } else {
+      verdict = { failure: `unknown mis check ${check}` };
+    }
+  }
+  const response = { status: 200, headers: {}, body: '' };
+  return { method: 'GET', endpoint: check === 'accept-discovery' ? DISCOVERY_PATH : BUNDLE_PATH, bodyText: '', response, responseSource: { _mis: verdict } };
+}
+
+async function performConnectionStep(step) {
+  const { kind } = step.connection;
+  let verdict;
+  if (kind === 'kept') {
+    connectionLifetimeResult = await keptConnectionCheck();
+    verdict = connectionLifetimeResult.kept;
+  } else if (kind === 'resumed') {
+    verdict = connectionLifetimeResult ? connectionLifetimeResult.resumed : { notRun: 'the kept-connection check did not run' };
+  } else {
+    verdict = await removedClientCheck(step);
+  }
+  const response = { status: 200, headers: {}, body: '' };
+  return { method: 'GET', endpoint: '/api/v1/deployments', bodyText: '', response, responseSource: { _connection: verdict } };
+}
+
 async function performHTTPStep(step) {
   const method   = (step.method || 'GET').toUpperCase();
   const endpoint = substitute(step.endpoint || '');
@@ -2031,7 +2318,8 @@ async function runStep(scenario, step) {
     // Application Registry via the `oras` CLI (or a plain HTTP GET) rather than
     // the WFM's HTTP API — see performOrasStep(). Everything else (poll,
     // validations, extract_context, reporting) is unchanged.
-    const performStep = step.oras ? performOrasStep : performHTTPStep;
+    const performStep = step.oras ? performOrasStep : step.connection ? performConnectionStep
+      : step.mis ? performMisStep : performHTTPStep;
 
     // step.poll = { interval_seconds, timeout_seconds, until: [validations] }
     // Re-issues this step's request on an interval until every validation in
@@ -2126,6 +2414,8 @@ async function runStep(scenario, step) {
       return Array.isArray(value) && value.length === 0;
     };
     const history = step.manifest_history ? manifestHistory(response, responseSource)
+      : step.connection ? responseSource._connection
+      : step.mis ? responseSource._mis
       : step.problem_types_seen ? vendorProblemTypes()
       : step.transient_seen ? transientResponses(step.transient_seen) : {};
     const notRunReason = history.notRun || (
@@ -2136,6 +2426,7 @@ async function runStep(scenario, step) {
       : '');
     if (notRunReason) {
       const reason = notRunReason;
+      if (history.blockScenario) scenarioBlockers.set(scenario.id, reason);
       results.push({
         scenario: scenario.id,
         scenarioName: scenario.name,
@@ -2217,6 +2508,8 @@ async function runStep(scenario, step) {
       passed,
       reason: failureSummary(response, assertionFailures),
     };
+    // A check that passed in a particular way says how (step.connection).
+    if (passed && history.note) resultEntry.reason = history.note;
     results.push(resultEntry);
 
     printStepResult(step, resultEntry, newContext, bodyText);

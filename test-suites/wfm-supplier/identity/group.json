@@ -8,6 +8,11 @@
   ],
   "flexibleOrder": false,
   "testCases": [
+    "wfm-client-removed",
+    "wfm-client-removed-open-connection",
+    "wfm-connection-kept-past-expiry",
+    "wfm-connection-lifetime",
+    "wfm-connection-resumed-past-expiry",
     "wfm-identity-ca-chain-accepted",
     "wfm-identity-ca-expired",
     "wfm-identity-ca-forged-chain",
@@ -51,6 +56,12 @@
     "wfm-identity-tls-wfm-id-not-dots",
     "wfm-identity-tls-wfm-id-not-empty",
     "wfm-identity-tls-wfm-id-same",
-    "wfm-identity-trust-bundle"
+    "wfm-identity-trust-bundle",
+    "wfm-mis-accept-bundle",
+    "wfm-mis-accept-discovery",
+    "wfm-mis-fetches",
+    "wfm-mis-refresh-hint",
+    "wfm-mis-refresh-not-deferred",
+    "wfm-trust-bundle-client"
   ]
 }

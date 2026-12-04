@@ -1036,5 +1036,179 @@
         "extract_context": {}
       }
     ]
+  },
+  {
+    "id": "wfm-connection-lifetime",
+    "name": "A Connection Does Not Outlive The Client SVID That Authenticated It",
+    "crIds": [
+      "MARGO-WFM-IDENT-047",
+      "MARGO-WFM-IDENT-048",
+      "MARGO-WFM-IDENT-051",
+      "MARGO-WFM-IDENT-102",
+      "MARGO-WFM-IDENT-123"
+    ],
+    "description": "Needs the optional short-lived-client-svid (cert folder: short-lived-client-svid-cert.pem and -key.pem), minted by the operator just before the run with the CTT's own client SPIFFE ID and a TTL of a few minutes (it must expire 1 to 20 minutes after the run reaches this scenario). The CTT keeps one keep-alive connection authenticated by it and sends a manifest request every 5 seconds until the SVID has expired: the WFM must not answer on that connection afterwards (it closes it, refuses the request, or the new handshake fails). Then the CTT resumes the TLS session of that handshake: the WFM must not serve the request on a resumed session whose client SVID expired. NOT RUN without the SVID; the resumption step is NOT RUN when the WFM issues no session ticket.",
+    "steps": [
+      {
+        "id": "wfm-connection-kept-past-expiry",
+        "name": "The WFM Does Not Keep Serving A Connection After The Client SVID That Authenticated It Expired",
+        "crIds": [
+          "MARGO-WFM-IDENT-048",
+          "MARGO-WFM-IDENT-102",
+          "MARGO-WFM-IDENT-123"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "mtls": true,
+        "headers": {
+          "Accept": "application/vnd.margo.manifest.v1+json"
+        },
+        "connection": {
+          "kind": "kept"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {},
+        "svid_source": "short-lived"
+      },
+      {
+        "id": "wfm-connection-resumed-past-expiry",
+        "name": "The WFM Does Not Serve A Resumed TLS Session Whose Client SVID Expired",
+        "crIds": [
+          "MARGO-WFM-IDENT-047",
+          "MARGO-WFM-IDENT-051"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "mtls": true,
+        "headers": {
+          "Accept": "application/vnd.margo.manifest.v1+json"
+        },
+        "connection": {
+          "kind": "resumed"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      }
+    ]
+  },
+  {
+    "id": "wfm-client-removed",
+    "name": "A Client Removed From The WFM's Accepted Clients Is Denied On Its Open Connection",
+    "crIds": [
+      "MARGO-WFM-IDENT-050",
+      "MARGO-WFM-IDENT-094"
+    ],
+    "description": "Needs the optional second-client-svid. The CTT keeps a keep-alive connection of the second client and asks the operator to remove that client from the WFM's accepted clients (without restarting the WFM). Every 5 seconds it sends a request on the open connection and one on a new connection: once the WFM refuses the new connection, it must also deny the open one, since it authorizes each request with its local policy. NOT RUN when the client is still accepted on a new connection after 3 minutes (the client was not removed). Add the client back after the run.",
+    "steps": [
+      {
+        "id": "wfm-client-removed-open-connection",
+        "name": "After The Client Is Removed, Requests On Its Open Connection Are Denied",
+        "crIds": [
+          "MARGO-WFM-IDENT-094",
+          "MARGO-WFM-IDENT-050"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "mtls": true,
+        "headers": {
+          "Accept": "application/vnd.margo.manifest.v1+json"
+        },
+        "connection": {
+          "kind": "removed"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {},
+        "svid_source": "second-client"
+      }
+    ]
+  },
+  {
+    "id": "wfm-trust-bundle-client",
+    "name": "The WFM As A Trust Bundle And Discovery Client",
+    "description": "Needs the CTT mock MIS: start ctt-runner/wfm-supplier/scripts/mock_mis.js --host <address the WFM reaches this host by>, point the WFM's MIS endpoint at it and its MIS TLS trust at the mock's tls-ca-cert.pem (cert folder, mock-mis/), and restart the WFM. The mock serves the discovery document and a SPIFFE bundle with the real MIS trust anchors (so the run works as usual), spiffe_refresh_hint 20 s, an ETag and Cache-Control: max-age=86400. The CTT reads the mock's request journal: the WFM must ask for application/json, refresh the bundle at the refresh hint, and not let HTTP caching defer that refresh. NOT RUN when the WFM fetches nothing from the mock.",
+    "steps": [
+      {
+        "id": "wfm-mis-fetches",
+        "name": "The WFM Fetches Its Trust Bundle From The CTT Mock MIS",
+        "crIds": [],
+        "method": "GET",
+        "endpoint": "/.well-known/spiffe/bundle.json",
+        "mis": {
+          "check": "fetches"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-mis-accept-discovery",
+        "name": "The WFM Requests The Discovery Document In application/json",
+        "crIds": [
+          "MARGO-WFM-IDENT-070"
+        ],
+        "method": "GET",
+        "endpoint": "/.well-known/spiffe/bundle.json",
+        "mis": {
+          "check": "accept-discovery"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-mis-accept-bundle",
+        "name": "The WFM Requests The Trust Bundle In application/json",
+        "crIds": [
+          "MARGO-WFM-IDENT-074"
+        ],
+        "method": "GET",
+        "endpoint": "/.well-known/spiffe/bundle.json",
+        "mis": {
+          "check": "accept-bundle"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-mis-refresh-hint",
+        "name": "The WFM Refreshes The Trust Bundle At spiffe_refresh_hint",
+        "crIds": [
+          "MARGO-WFM-IDENT-076"
+        ],
+        "method": "GET",
+        "endpoint": "/.well-known/spiffe/bundle.json",
+        "mis": {
+          "check": "refresh-hint"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-mis-refresh-not-deferred",
+        "name": "HTTP Caching (ETag, Cache-Control) Does Not Defer The Required Refresh",
+        "crIds": [
+          "MARGO-WFM-IDENT-068"
+        ],
+        "method": "GET",
+        "endpoint": "/.well-known/spiffe/bundle.json",
+        "mis": {
+          "check": "refresh-not-deferred"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      }
+    ],
+    "crIds": [
+      "MARGO-WFM-IDENT-068",
+      "MARGO-WFM-IDENT-070",
+      "MARGO-WFM-IDENT-074",
+      "MARGO-WFM-IDENT-076"
+    ]
   }
 ]

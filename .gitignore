@@ -57,6 +57,10 @@ ctt-runner/wfm-supplier/utils/certs/second-client-svid-cert.pem
 ctt-runner/wfm-supplier/utils/certs/second-client-svid-key.pem
 ctt-runner/wfm-supplier/utils/certs/retired-client-svid-cert.pem
 ctt-runner/wfm-supplier/utils/certs/retired-client-svid-key.pem
+ctt-runner/wfm-supplier/utils/certs/short-lived-client-svid-cert.pem
+ctt-runner/wfm-supplier/utils/certs/short-lived-client-svid-key.pem
+# CTT mock MIS (mock_mis.js): its TLS CA, server certificate and test CA, with keys
+ctt-runner/wfm-supplier/utils/certs/mock-mis/
 ctt-runner/wfm-supplier/utils/certs/wfm-declarations.csv
 ctt-runner/device-supplier/utils/certs/device-declarations.csv
 ctt-runner/wfm-supplier/utils/certs/.manifest-history.json
