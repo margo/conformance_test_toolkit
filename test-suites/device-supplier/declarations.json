@@ -693,28 +693,12 @@
       "evidence": ""
     },
     {
-      "id": "MARGO-DEV-MGMT-088",
-      "strength": "MUST NOT",
-      "kind": "planned",
-      "requirement": "The WFM Client MUST NOT fetch (dereference) problem type URIs at runtime.",
-      "check": "The mock answers with a vendor problem type whose URI points to the mock itself; any request to that URI fails the check.",
-      "needs": "Mock WFM change only (no setup)"
-    },
-    {
       "id": "MARGO-DEV-MGMT-089",
       "strength": "MUST NOT",
       "kind": "planned",
       "requirement": "The WFM Client MUST NOT validate SVIDs when the SPIFFE Trust Bundle is unavailable.",
       "check": "How the device fetches, checks and refreshes its Trust Bundle from the MIS: the CTT plays the MIS and the device is pointed at it.",
       "needs": "CTT mock MIS"
-    },
-    {
-      "id": "MARGO-DEV-MGMT-090",
-      "strength": "SHOULD",
-      "kind": "planned",
-      "requirement": "The WFM Client encountering an unknown problem `type` URI SHOULD fall back to `title` and `detail` for display and `status` for HTTP-level handling.",
-      "check": "The mock answers 503 with an unknown problem type; the device must still handle it by status (retry), not fail on the type.",
-      "needs": "Mock WFM change only (no setup)"
     },
     {
       "id": "MARGO-DEV-MGMT-091",

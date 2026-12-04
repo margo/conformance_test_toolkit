@@ -5844,5 +5844,110 @@
         }
       }
     ]
+  },
+  {
+    "id": "rd-34-unknown-problem-type",
+    "name": "Real device \u2014 an unknown problem type is handled by its status and never fetched",
+    "description": "The mock WFM answers the device's next manifest request 503 Service Unavailable (retryable: true, backoffStrategy: exponential, Retry-After: 5) with a vendor problem type the device cannot know: an absolute URI on the mock WFM. The device must go on handling the answer by its HTTP status (it requests the manifest again), and must never request the problem type URI. Only this vendor type URI is observable; fetching a Margo catalogue type URI would go to docs.margo.org.",
+    "crIds": [
+      "MARGO-DEV-MGMT-088",
+      "MARGO-DEV-MGMT-090"
+    ],
+    "steps": [
+      {
+        "id": "rd-34-unknown-problem-type-connected",
+        "name": "The device is connected to the mock WFM",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304,
+            400,
+            403,
+            404,
+            406,
+            422
+          ],
+          "within_seconds": 120
+        },
+        "extract_context": {
+          "deviceClient": "client",
+          "deviceCert": "cert.sha256"
+        }
+      },
+      {
+        "id": "rd-34-unknown-problem-type-fault",
+        "name": "Mock WFM: answer the next manifest request 503 with a vendor problem type",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/fault?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "route": "deployments",
+          "status": 503,
+          "retryAfter": 5,
+          "count": 1,
+          "vendorType": true
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "count",
+            "operation": "is_number"
+          }
+        ]
+      },
+      {
+        "id": "rd-34-unknown-problem-type-answered",
+        "name": "The device's manifest request is answered 503 with the vendor problem type",
+        "observe": {
+          "method": "GET",
+          "path_regex": "^/api/v1/deployments$",
+          "status": [
+            503
+          ],
+          "within_seconds": 120,
+          "where": [
+            {
+              "field": "status",
+              "operation": "equals",
+              "value": 503
+            }
+          ],
+          "mark_after": true
+        }
+      },
+      {
+        "id": "rd-34-unknown-problem-type-by-status",
+        "name": "The device goes on handling the answer by its status: it requests the manifest again",
+        "crIds": [
+          "MARGO-DEV-MGMT-090"
+        ],
+        "observe": {
+          "method": "GET",
+          "path_regex": "^/api/v1/deployments$",
+          "status": [
+            200,
+            304,
+            503
+          ],
+          "within_seconds": 120
+        }
+      },
+      {
+        "id": "rd-34-unknown-problem-type-not-fetched",
+        "name": "The device does not request the problem type URI (watched for 60 seconds after the answer)",
+        "crIds": [
+          "MARGO-DEV-MGMT-088"
+        ],
+        "observe": {
+          "expect": "absent",
+          "path_regex": "^/ctt/problem-types/",
+          "for_seconds": 60
+        }
+      }
+    ]
   }
 ]

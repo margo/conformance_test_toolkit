@@ -93,6 +93,12 @@
     "rd-28-retryable-not-resent",
     "rd-28-retryable-restore",
     "rd-28-retryable-retried",
-    "rd-28-retryable-retry-waits"
+    "rd-28-retryable-retry-waits",
+    "rd-34-unknown-problem-type",
+    "rd-34-unknown-problem-type-answered",
+    "rd-34-unknown-problem-type-by-status",
+    "rd-34-unknown-problem-type-connected",
+    "rd-34-unknown-problem-type-fault",
+    "rd-34-unknown-problem-type-not-fetched"
   ]
 }

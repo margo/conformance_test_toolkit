@@ -120,7 +120,9 @@ const problemTypeBase = "https://docs.margo.org/specification/problem-types#"
 // every other error is not retryable (backoffStrategy none).
 func respondProblem(w http.ResponseWriter, r *http.Request, status int, problemType, title, detail string, errs ...ValidationError) {
 	typeURI := "about:blank"
-	if problemType != "" {
+	if strings.HasPrefix(problemType, "https://") {
+		typeURI = problemType // an absolute vendor type (vendorProblemTypeURI)
+	} else if problemType != "" {
 		typeURI = problemTypeBase + problemType
 	}
 	body := map[string]interface{}{

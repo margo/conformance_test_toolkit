@@ -265,6 +265,12 @@
     "rd-32-observability-content-k8s-kubelet",
     "rd-32-observability-content-received",
     "rd-33-label-names",
-    "rd-33-label-names-stable"
+    "rd-33-label-names-stable",
+    "rd-34-unknown-problem-type",
+    "rd-34-unknown-problem-type-answered",
+    "rd-34-unknown-problem-type-by-status",
+    "rd-34-unknown-problem-type-connected",
+    "rd-34-unknown-problem-type-fault",
+    "rd-34-unknown-problem-type-not-fetched"
   ]
 }

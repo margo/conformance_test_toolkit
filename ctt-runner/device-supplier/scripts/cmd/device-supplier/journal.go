@@ -200,7 +200,8 @@ func journaled(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := strings.TrimPrefix(r.URL.Path, miPathPrefix)
 		probe := strings.HasPrefix(path, probePathPrefix)
-		if (!strings.HasPrefix(path, "/api/v1/") && !probe) || strings.HasPrefix(path, "/api/v1/test/") {
+		typeFetch := strings.HasPrefix(path, problemTypePathPrefix)
+		if (!strings.HasPrefix(path, "/api/v1/") && !probe && !typeFetch) || strings.HasPrefix(path, "/api/v1/test/") {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -217,6 +218,13 @@ func journaled(next http.Handler) http.Handler {
 			// A probe workload has no SVID: its report belongs to the client
 			// whose desired state holds the deployment it runs under.
 			client = probeOwner(mux.Vars(r)["deploymentId"])
+		}
+		if typeFetch {
+			// A fetch of a vendor problem type URI belongs to the client it was
+			// served to, whichever connection it comes over.
+			if owner, ok := vendorTypeOwner.Load(mux.Vars(r)["token"]); ok {
+				client = owner.(string)
+			}
 		}
 		remote, _, _ := net.SplitHostPort(r.RemoteAddr)
 		serverIdentity := "svid"

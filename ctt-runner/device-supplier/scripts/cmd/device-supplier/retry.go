@@ -1,9 +1,11 @@
 package main
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -28,6 +30,9 @@ type faultSpec struct {
 	Status       int    `json:"status"`
 	RetryAfter   int    `json:"retryAfter,omitempty"`
 	Count        int    `json:"count"`
+	// VendorType: the problem type is a vendor URI the client cannot know
+	// (see vendorProblemTypeURI) instead of about:blank.
+	VendorType bool `json:"vendorType,omitempty"`
 }
 
 var (
@@ -50,7 +55,7 @@ func handleTestFault(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewDecoder(r.Body).Decode(&spec); err != nil || spec.Count < 0 ||
 		(spec.Route != "deployments" && spec.Route != "status") || spec.Status < 400 ||
 		(spec.Route == "status" && spec.DeploymentID == "") {
-		respondMalformedBody(w, r, `expected {"route": "deployments"|"status", "deploymentId"?: "<id>" (status), "status": <4xx|5xx>, "retryAfter"?: <s>, "count": <n>}`)
+		respondMalformedBody(w, r, `expected {"route": "deployments"|"status", "deploymentId"?: "<id>" (status), "status": <4xx|5xx>, "retryAfter"?: <s>, "count": <n>, "vendorType"?: true}`)
 		return
 	}
 	faultsMu.Lock()
@@ -76,8 +81,38 @@ func serveFault(w http.ResponseWriter, r *http.Request, route, deploymentID stri
 	if spec.RetryAfter > 0 {
 		w.Header().Set("Retry-After", strconv.Itoa(spec.RetryAfter))
 	}
-	respondProblem(w, r, spec.Status, "", http.StatusText(spec.Status), "Fault injected by the conformance test.")
+	problemType := ""
+	if spec.VendorType {
+		problemType = vendorProblemTypeURI(r, spiffeID)
+	}
+	respondProblem(w, r, spec.Status, problemType, http.StatusText(spec.Status), "Fault injected by the conformance test.")
 	return true
+}
+
+// Vendor problem types (MARGO-DEV-MGMT-088, MGMT-090): a fault armed with
+// "vendorType": true answers with a problem type the client cannot know, an
+// absolute URI on this mock WFM (port 3001, no client certificate needed) with
+// a token per client. A client MUST NOT fetch problem type URIs at runtime, so
+// any request to that URI is journaled for the client the token belongs to.
+const problemTypePathPrefix = "/ctt/problem-types/"
+
+var vendorTypeOwner sync.Map // token -> client SPIFFE ID
+
+func vendorProblemTypeURI(r *http.Request, client string) string {
+	host := r.Host
+	if h, _, err := net.SplitHostPort(r.Host); err == nil {
+		host = h
+	}
+	sum := sha256.Sum256([]byte(client))
+	token := fmt.Sprintf("fault-%x", sum[:6])
+	vendorTypeOwner.Store(token, client)
+	return "https://" + net.JoinHostPort(host, strings.TrimPrefix(WFMPort, ":")) + miPathPrefix + problemTypePathPrefix + token
+}
+
+// handleProblemTypeFetch answers a request for a vendor problem type URI. The
+// journal records it (see journaled).
+func handleProblemTypeFetch(w http.ResponseWriter, r *http.Request) {
+	respondProblem(w, r, http.StatusNotFound, "", "Not Found", "A problem type URI is an identifier; clients must not fetch it.")
 }
 
 // retryTrack: the last error answer on one client's route.

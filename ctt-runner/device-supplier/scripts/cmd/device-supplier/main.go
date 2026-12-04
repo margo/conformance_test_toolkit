@@ -2307,6 +2307,7 @@ func main() {
 	// existing default template's external GitHub URL).
 	router.HandleFunc("/v1alpha2/margo/sample-apps/{app}/compose.yaml", handleSampleAppFile).Methods("GET")
 	router.HandleFunc("/v1alpha2/margo/ctt/probe/{deploymentId}/{service}", handleProbeReport).Methods("POST")
+	router.HandleFunc("/v1alpha2/margo/ctt/problem-types/{token}", handleProblemTypeFetch) // MGMT-088: must never be requested
 
 	// Ensure TLS certificates are available
 	certFile, keyFile, err := ensureTLSCertificates()
