@@ -448,7 +448,7 @@ func validateManifestConstraints(
 
     // REG-011
     report.Check(
-        "MARGO-APP-REG-011",
+        "MARGO-APP-REG-011, CAND-APP-REG-003",
         "manifest.artifactType",
         "manifest",
         artifactTypeApp,
@@ -498,7 +498,7 @@ func validateManifestConstraints(
 
     // REG-012
     report.Check(
-        "MARGO-APP-REG-012",
+        "MARGO-APP-REG-012, CAND-APP-REG-004",
         "manifest.layers (Application Description)",
         "manifest",
         "Exactly one layer of mediaType "+mediaTypeDescription,
@@ -567,7 +567,7 @@ func validateManifestConstraints(
 
     // REG-010
     report.Check(
-        "MARGO-APP-REG-010",
+        "MARGO-APP-REG-010, CAND-APP-REG-005",
         "manifest.layers (resources of the Application Description)",
         "manifest",
         "Each file in metadata.catalog.application is a layer with the media type of its kind",
@@ -836,8 +836,6 @@ func validateTags(
 }
 
 // ValidateSigning reports the package signing requirements:
-// MARGO-APP-APPLICATIONDESCRIPTION-004 (PGP, removed from the specification) and
-// MARGO-APP-APPLICATIONDESCRIPTION-008 (signed Compose package, RECOMMENDED).
 func ValidateSigning(
     app *ApplicationDescription,
     report *ValidationReport,
@@ -869,7 +867,7 @@ func ValidateSigning(
             composeComponents++
 
             report.Check(
-                "MARGO-APP-APPLICATIONDESCRIPTION-008",
+                "CAND-APP-REG-002",
                 fmt.Sprintf("Signature of Compose component '%s'", component.Name),
                 "signature",
                 "RECOMMENDED: a signature (cosign, Sigstore bundle or Notation) is attached to the Compose package in the registry",
@@ -901,7 +899,7 @@ func ValidateSigning(
     if composeComponents == 0 {
 
         report.Check(
-            "MARGO-APP-APPLICATIONDESCRIPTION-008",
+            "CAND-APP-REG-002",
             "Signature of the Compose package",
             "signature",
             "RECOMMENDED: the Compose package is digitally signed",
@@ -1042,4 +1040,57 @@ func orMissing(
     }
 
     return s
+}
+
+func ValidateComposeArchiveNames(
+    dir string,
+    report *ValidationReport,
+) {
+    report.Check(
+        "CAND-APP-REG-006",
+        "Compose file name",
+        "archive",
+        "compose.yaml only",
+    )
+
+    var invalidFiles []string
+
+    filepath.Walk(
+        dir,
+        func(path string, info os.FileInfo, err error) error {
+
+            if err != nil || info.IsDir() {
+                return nil
+            }
+
+            name := strings.ToLower(info.Name())
+
+            if name == "compose.yml" ||
+                name == "docker-compose.yml" ||
+                name == "docker-compose.yaml" {
+
+                invalidFiles = append(
+                    invalidFiles,
+                    name,
+                )
+            }
+
+            return nil
+        },
+    )
+
+    if len(invalidFiles) > 0 {
+
+        report.Fail(
+            strings.Join(invalidFiles, ", "),
+            "Compose Archives MUST NOT use compose.yml, docker-compose.yml or docker-compose.yaml.",
+        )
+
+        return
+    }
+
+    report.Pass(
+        "compose.yaml",
+        "Compose Archive uses the required compose.yaml filename.",
+    )
 }

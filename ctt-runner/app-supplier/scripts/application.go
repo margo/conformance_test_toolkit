@@ -80,6 +80,27 @@ ValidateExtensions(
     report,
     messages,
 )
+ValidateSchemaOptionsDataType(
+    raw,
+    report,
+    messages,
+)
+ValidateDescriptionFile(
+    raw,
+    report,
+    messages,
+)
+ValidateLicenseFile(
+    raw,
+    report,
+    messages,
+)
+
+ValidateReleaseNotesFile(
+    raw,
+    report,
+    messages,
+)
     return nil
 }
 func typeClass(v any) string {
@@ -1266,4 +1287,237 @@ check(
     walkExtensions(
         raw,
     )
+}
+
+func ValidateSchemaOptionsDataType(
+    raw map[string]any,
+    report *ValidationReport,
+    messages map[string]ValidationMessage,
+) {
+    msg := messages["configuration.schema.options.datatype"]
+
+    schemas := GetValues(
+        raw,
+        "configuration.schema",
+    )
+
+    for _, s := range schemas {
+
+        schema, ok := s.(map[string]any)
+        if !ok {
+            continue
+        }
+
+        dataType, _ := schema["dataType"].(string)
+
+        options, ok := schema["options"].([]any)
+        if !ok {
+            continue
+        }
+
+        check(
+            report,
+            msg.CRID,
+            "configuration.schema.options",
+            msg.Check.Datatype,
+            msg.Check.Expected,
+        )
+
+        valid := true
+
+        for _, option := range options {
+
+            switch dataType {
+
+            case "string":
+                _, valid = option.(string)
+
+            case "boolean":
+                _, valid = option.(bool)
+
+            case "integer":
+                switch option.(type) {
+                case int:
+                    valid = true
+                case float64:
+                    valid = option.(float64) == float64(int(option.(float64)))
+                default:
+                    valid = false
+                }
+
+            case "double":
+                switch option.(type) {
+                case int, float64:
+                    valid = true
+                default:
+                    valid = false
+                }
+            }
+
+            if !valid {
+
+                fail(
+                    report,
+                    fmt.Sprintf("%v", option),
+                    msg.Fail.Invalid,
+                )
+
+                break
+            }
+        }
+
+        if valid {
+
+            pass(
+                report,
+                "datatype match",
+                msg.Pass.Description,
+            )
+        }
+    }
+}
+
+func ValidateDescriptionFile(
+    raw map[string]any,
+    report *ValidationReport,
+    messages map[string]ValidationMessage,
+) {
+    msg := messages["metadata.catalog.application.descriptionFile"]
+
+    files := GetValues(
+        raw,
+        "metadata.catalog.application.descriptionFile",
+    )
+
+    if len(files) == 0 {
+        return
+    }
+
+    for _, f := range files {
+
+        name := fmt.Sprintf("%v", f)
+
+        check(
+            report,
+            msg.CRID,
+            "descriptionFile",
+            msg.Check.Datatype,
+            msg.Check.Expected,
+        )
+
+        lower := strings.ToLower(name)
+
+        if strings.HasSuffix(lower, ".md") ||
+            strings.HasSuffix(lower, ".markdown") {
+
+            pass(
+                report,
+                name,
+                msg.Pass.Description,
+            )
+
+        } else {
+
+            fail(
+                report,
+                name,
+                msg.Fail.Invalid,
+            )
+        }
+    }
+}
+
+func ValidateLicenseFile(
+    raw map[string]any,
+    report *ValidationReport,
+    messages map[string]ValidationMessage,
+) {
+    msg := messages["metadata.catalog.application.licenseFile"]
+
+    files := GetValues(
+        raw,
+        "metadata.catalog.application.licenseFile",
+    )
+
+    for _, file := range files {
+
+        name := strings.ToLower(
+            fmt.Sprintf("%v", file),
+        )
+
+        check(
+            report,
+            msg.CRID,
+            "licenseFile",
+            msg.Check.Datatype,
+            msg.Check.Expected,
+        )
+
+        if strings.HasSuffix(name, ".txt") ||
+            strings.HasSuffix(name, ".md") ||
+            strings.HasSuffix(name, ".markdown") ||
+            strings.HasSuffix(name, ".pdf") {
+
+            pass(
+                report,
+                name,
+                msg.Pass.Description,
+            )
+
+        } else {
+
+            fail(
+                report,
+                name,
+                msg.Fail.Invalid,
+            )
+        }
+    }
+}
+
+func ValidateReleaseNotesFile(
+    raw map[string]any,
+    report *ValidationReport,
+    messages map[string]ValidationMessage,
+) {
+    msg := messages["metadata.catalog.application.releaseNotes"]
+
+    files := GetValues(
+        raw,
+        "metadata.catalog.application.releaseNotes",
+    )
+
+    for _, file := range files {
+
+        name := strings.ToLower(
+            fmt.Sprintf("%v", file),
+        )
+
+        check(
+            report,
+            msg.CRID,
+            "releaseNotes",
+            msg.Check.Datatype,
+            msg.Check.Expected,
+        )
+
+        if strings.HasSuffix(name, ".md") ||
+            strings.HasSuffix(name, ".markdown") ||
+            strings.HasSuffix(name, ".pdf") {
+
+            pass(
+                report,
+                name,
+                msg.Pass.Description,
+            )
+
+        } else {
+
+            fail(
+                report,
+                name,
+                msg.Fail.Invalid,
+            )
+        }
+    }
 }
