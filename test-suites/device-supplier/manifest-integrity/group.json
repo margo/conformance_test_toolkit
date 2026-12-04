@@ -56,6 +56,8 @@
     "rd-19-content-encoding-arm",
     "rd-19-content-encoding-connected",
     "rd-19-content-encoding-gzip-sent",
-    "rd-19-content-encoding-restore"
+    "rd-19-content-encoding-restore",
+    "rd-33-label-names",
+    "rd-33-label-names-stable"
   ]
 }

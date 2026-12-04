@@ -591,28 +591,12 @@
       "needs": "Mock WFM, see-thru gateway devices only"
     },
     {
-      "id": "MARGO-DEV-MGMT-036",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "The WFM Client MUST add WFM-supplier-defined specification extension properties at the root of the device capabilities document.",
-      "check": "Capabilities rule: WFM-supplier specification extensions only at the root of the capabilities document; NOT RUN when the device sends none.",
-      "needs": "Mock WFM change only (no setup)"
-    },
-    {
       "id": "MARGO-DEV-MGMT-037",
       "strength": "MUST NOT",
       "kind": "planned",
       "requirement": "When evaluating an application's CPU requirement, the device MUST NOT sum cores from separate `cpus` entries.",
       "check": "The capacity probe asks for more cores than one cpus entry has; a device that evaluates capacity (MGMT-065) must not add up entries.",
       "needs": "CTT probe workload / registry"
-    },
-    {
-      "id": "MARGO-DEV-MGMT-038",
-      "strength": "SHOULD",
-      "kind": "planned",
-      "requirement": "The device SHOULD use stable, collision-resistant label names.",
-      "check": "Capabilities rule: label names stay the same across the device reports and carry a domain-style prefix.",
-      "needs": "Mock WFM change only (no setup)"
     },
     {
       "id": "MARGO-DEV-MGMT-039",

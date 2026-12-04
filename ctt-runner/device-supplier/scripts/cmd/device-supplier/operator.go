@@ -6,6 +6,8 @@ import (
 	"log"
 	"math"
 	"net/http"
+	"sort"
+	"strings"
 	"sync"
 )
 
@@ -17,6 +19,8 @@ import (
 //	                      PUT /test/poll-rate (MARGO-DEV-MGMT-012)
 //	capabilities_changed  (PUT /capabilities) "yes" when the report differs from
 //	                      the previous report for that device (MARGO-DEV-MGMT-017)
+//	labels_stable         (PUT /capabilities) "yes" when the label names equal
+//	                      those of the device's previous report (MARGO-DEV-MGMT-038)
 
 type pollTrack struct {
 	lastPoll    float64 // previous GET /deployments
@@ -24,7 +28,8 @@ type pollTrack struct {
 	lastReport  float64 // latest PUT /capabilities: a restart re-reports, so the interval starts again
 	rate        float64 // armed rate in seconds (0: not judged)
 	tolerance   float64
-	lastCapsKey map[string]string // deviceId -> previous capabilities body (canonical JSON)
+	lastCapsKey map[string]string   // deviceId -> previous capabilities body (canonical JSON)
+	lastLabels  map[string][]string // deviceId -> label names of the previous report (sorted)
 }
 
 var (
@@ -35,7 +40,7 @@ var (
 func pollTrackOf(client string) *pollTrack {
 	t := pollState[client]
 	if t == nil {
-		t = &pollTrack{lastCapsKey: map[string]string{}}
+		t = &pollTrack{lastCapsKey: map[string]string{}, lastLabels: map[string][]string{}}
 		pollState[client] = t
 	}
 	return t
@@ -115,4 +120,50 @@ func capabilitiesChanged(client, deviceID string, now float64, body []byte) stri
 	default:
 		return "yes"
 	}
+}
+
+// labelsStable: "yes" when the label names of this capabilities report equal
+// those of the device's previous report, what changed otherwise; "" when there
+// is no previous report or neither report has labels (MARGO-DEV-MGMT-038:
+// stable label names; the recommended domain prefix is not judged).
+func labelsStable(client, deviceID string, body []byte) string {
+	var doc struct {
+		Labels map[string]interface{} `json:"labels"`
+	}
+	if json.Unmarshal(body, &doc) != nil {
+		return ""
+	}
+	keys := make([]string, 0, len(doc.Labels))
+	for k := range doc.Labels {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	pollMu.Lock()
+	defer pollMu.Unlock()
+	t := pollTrackOf(client)
+	prev, seen := t.lastLabels[deviceID]
+	t.lastLabels[deviceID] = keys
+	if !seen || len(prev) == 0 && len(keys) == 0 {
+		return ""
+	}
+	in := func(list []string, k string) bool {
+		i := sort.SearchStrings(list, k)
+		return i < len(list) && list[i] == k
+	}
+	var added, removed []string
+	for _, k := range keys {
+		if !in(prev, k) {
+			added = append(added, k)
+		}
+	}
+	for _, k := range prev {
+		if !in(keys, k) {
+			removed = append(removed, k)
+		}
+	}
+	if len(added) == 0 && len(removed) == 0 {
+		return "yes"
+	}
+	return fmt.Sprintf("label names changed since the device's previous report: added [%s], removed [%s]",
+		strings.Join(added, ", "), strings.Join(removed, ", "))
 }

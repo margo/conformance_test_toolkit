@@ -25,6 +25,7 @@
     "rd-02-capabilities-custom-runtime-labels",
     "rd-02-capabilities-deployment-type",
     "rd-02-capabilities-device-id",
+    "rd-02-capabilities-extension-at-root",
     "rd-02-capabilities-extension-name",
     "rd-02-capabilities-extension-value",
     "rd-02-capabilities-gateway-order",
@@ -262,6 +263,8 @@
     "rd-32-observability-content-k8s-cluster",
     "rd-32-observability-content-k8s-events",
     "rd-32-observability-content-k8s-kubelet",
-    "rd-32-observability-content-received"
+    "rd-32-observability-content-received",
+    "rd-33-label-names",
+    "rd-33-label-names-stable"
   ]
 }

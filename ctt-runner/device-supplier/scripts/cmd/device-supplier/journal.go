@@ -68,6 +68,9 @@ type JournalEntry struct {
 	// CapabilitiesChanged (PUT /capabilities): "yes"/"no" against the previous
 	// report for the device; empty for its first report (operator.go).
 	CapabilitiesChanged string `json:"capabilities_changed,omitempty"`
+	// LabelsStable (PUT /capabilities): "yes" when the label names equal those
+	// of the device's previous report, what changed otherwise (MARGO-DEV-MGMT-038).
+	LabelsStable string `json:"labels_stable,omitempty"`
 	// ConnOutlivedSVID / ResumptionOutlivedSVID: set when the request came over
 	// a connection, or a resumed session, whose authenticating WFM SVID had
 	// expired by then. ShortLivedExpired: the armed short-lived SVID has expired.
@@ -270,12 +273,13 @@ func journaled(next http.Handler) http.Handler {
 		untrustedMu.Lock()
 		slExpired := !shortLivedExpires.IsZero() && time.Now().After(shortLivedExpires)
 		untrustedMu.Unlock()
-		var polling, changed string
+		var polling, changed, labels string
 		switch {
 		case r.Method == "GET" && path == "/api/v1/deployments":
 			polling = judgePolling(client, now, rec.status)
 		case r.Method == "PUT" && strings.HasPrefix(path, "/api/v1/capabilities/"):
 			changed = capabilitiesChanged(client, strings.TrimPrefix(path, "/api/v1/capabilities/"), now, reqBody)
+			labels = labelsStable(client, strings.TrimPrefix(path, "/api/v1/capabilities/"), reqBody)
 		}
 		var retry map[string]string
 		if !probe {
@@ -286,6 +290,7 @@ func journaled(next http.Handler) http.Handler {
 			Retry:                  retry,
 			Polling:                polling,
 			CapabilitiesChanged:    changed,
+			LabelsStable:           labels,
 			ConnOutlivedSVID:       outlived,
 			ResumptionOutlivedSVID: resumedOutlived,
 			ShortLivedExpired:      slExpired,

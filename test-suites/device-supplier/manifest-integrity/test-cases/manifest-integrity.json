@@ -1052,5 +1052,47 @@
         }
       }
     ]
+  },
+  {
+    "id": "rd-33-label-names",
+    "name": "Real device \u2014 label names stay the same across reports",
+    "description": "The device's label names are the same in each capabilities report (the device reports its capabilities again when it restarts, for example in rd-11-restart). Judges the first report that follows an earlier report with labels; NOT RUN when the device sent only one capabilities report with labels. The recommended organization-domain prefix is not judged.",
+    "crIds": [
+      "MARGO-DEV-MGMT-038"
+    ],
+    "steps": [
+      {
+        "id": "rd-33-label-names-stable",
+        "name": "Label names are the same as in the device's previous capabilities report",
+        "crIds": [
+          "MARGO-DEV-MGMT-038"
+        ],
+        "observe": {
+          "method": "PUT",
+          "path_regex": "^/api/v1/capabilities/",
+          "status": [
+            200,
+            201,
+            422
+          ],
+          "within_seconds": 5,
+          "check": [
+            {
+              "field": "labels_stable",
+              "operation": "equals",
+              "value": "yes"
+            }
+          ],
+          "where": [
+            {
+              "field": "labels_stable",
+              "operation": "exists"
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "the device sent no second capabilities report with labels (it reports them again when it restarts, as in rd-11-restart)"
+        }
+      }
+    ]
   }
 ]

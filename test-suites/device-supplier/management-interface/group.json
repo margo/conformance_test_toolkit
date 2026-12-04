@@ -16,6 +16,7 @@
     "rd-02-capabilities-custom-runtime-labels",
     "rd-02-capabilities-deployment-type",
     "rd-02-capabilities-device-id",
+    "rd-02-capabilities-extension-at-root",
     "rd-02-capabilities-extension-name",
     "rd-02-capabilities-extension-value",
     "rd-02-capabilities-gateway-order",

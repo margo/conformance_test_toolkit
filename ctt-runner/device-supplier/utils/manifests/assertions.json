@@ -572,6 +572,12 @@
         "keyPrefix": "x-",
         "type": "object",
         "description": "The value of a specification extension at the capabilities root is an object"
+      },
+      {
+        "rule_id": "device-extension-at-root",
+        "field": "",
+        "rootOnlyKeys": "^x-",
+        "description": "Specification extensions in the capabilities document are at its root (MGMT-036)"
       }
     ],
     "POST_status": [

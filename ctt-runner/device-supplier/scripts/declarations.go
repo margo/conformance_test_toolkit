@@ -102,6 +102,9 @@ func loadDeclarationList() []declarationReq {
 // (spreadsheets in some locales save with ";").
 func readDeclarationSheet(dir string, declared []declarationReq) declarationSheet {
 	sheet := declarationSheet{file: filepath.Join(dir, declarationSheetName), answers: map[string][2]string{}}
+	if abs, err := filepath.Abs(sheet.file); err == nil {
+		sheet.file = abs // shown to the supplier in the CLI and the report
+	}
 	data, err := os.ReadFile(sheet.file)
 	if os.IsNotExist(err) {
 		var buf bytes.Buffer

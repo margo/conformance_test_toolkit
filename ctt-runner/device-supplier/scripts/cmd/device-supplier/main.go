@@ -121,6 +121,10 @@ type ValidationRule struct {
 	// Field that has the ItemsWhere sub-field, the two sub-fields of
 	// ItemsEqual must be equal, unless a sub-field in ItemsUnless has one of
 	// the listed values. No verdict when no item applies.
+	// RootOnlyKeys (device_expectations only): keys matching this pattern may
+	// appear only at the root of the body (e.g. "^x-" for specification
+	// extensions, MGMT-036). No verdict when no matching key appears at all.
+	RootOnlyKeys string `json:"rootOnlyKeys,omitempty"`
 	ItemsEqual  []string            `json:"itemsEqual,omitempty"`
 	ItemsWhere  string              `json:"itemsWhere,omitempty"`
 	ItemsUnless map[string][]string `json:"itemsUnless,omitempty"`
@@ -273,6 +277,12 @@ func evaluateExpectations(endpointKey string, body map[string]interface{}, serve
 				out[rule.RuleID] = "pass"
 			} else {
 				out[rule.RuleID] = fmt.Sprintf("%s (%s is %v; %s: %v)", rule.Description, rule.Field, got, rule.InServed, want)
+			}
+			continue
+		}
+		if rule.RootOnlyKeys != "" {
+			if verdict := rootOnlyKeysVerdict(rule, body); verdict != "" {
+				out[rule.RuleID] = verdict
 			}
 			continue
 		}
@@ -456,6 +466,50 @@ func probeServedFacts(deploymentID, owner string) map[string][]string {
 		}
 	}
 	return facts
+}
+
+// rootOnlyKeysVerdict: "pass" when every key matching rule.RootOnlyKeys is at
+// the root of the body, what is wrong when one is nested, "" (no verdict) when
+// no key matches anywhere.
+func rootOnlyKeysVerdict(rule ValidationRule, body map[string]interface{}) string {
+	re, err := regexp.Compile(rule.RootOnlyKeys)
+	if err != nil {
+		return ""
+	}
+	found := false
+	var nested []string
+	var walk func(v interface{}, path string, depth int)
+	walk = func(v interface{}, path string, depth int) {
+		switch t := v.(type) {
+		case map[string]interface{}:
+			for k, child := range t {
+				p := k
+				if path != "" {
+					p = path + "." + k
+				}
+				if re.MatchString(k) {
+					found = true
+					if depth > 0 {
+						nested = append(nested, p)
+					}
+				}
+				walk(child, p, depth+1)
+			}
+		case []interface{}:
+			for i, child := range t {
+				walk(child, fmt.Sprintf("%s.%d", path, i), depth+1)
+			}
+		}
+	}
+	walk(body, "", 0)
+	if !found {
+		return ""
+	}
+	if len(nested) > 0 {
+		sort.Strings(nested)
+		return fmt.Sprintf("%s (found below the root: %s)", rule.Description, strings.Join(nested, ", "))
+	}
+	return "pass"
 }
 
 // prefixedKeys returns the keys of the object at rule.Field that start with rule.KeyPrefix.

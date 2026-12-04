@@ -28,7 +28,8 @@
       "MARGO-DEV-MGMT-030",
       "MARGO-DEV-MGMT-031",
       "MARGO-DEV-MGMT-032",
-      "MARGO-DEV-MGMT-035"
+      "MARGO-DEV-MGMT-035",
+      "MARGO-DEV-MGMT-036"
     ],
     "steps": [
       {
@@ -638,6 +639,38 @@
           "where": [
             {
               "field": "expectations.device-extension-value",
+              "operation": "exists"
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "the device reports no specification extension"
+        }
+      },
+      {
+        "id": "rd-02-capabilities-extension-at-root",
+        "name": "Specification extensions in the capabilities document are at its root",
+        "crIds": [
+          "MARGO-DEV-MGMT-036"
+        ],
+        "observe": {
+          "method": "PUT",
+          "path_regex": "^/api/v1/capabilities/.+$",
+          "status": [
+            200,
+            201,
+            422
+          ],
+          "within_seconds": 5,
+          "check": [
+            {
+              "field": "expectations.device-extension-at-root",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ],
+          "where": [
+            {
+              "field": "expectations.device-extension-at-root",
               "operation": "exists"
             }
           ],
