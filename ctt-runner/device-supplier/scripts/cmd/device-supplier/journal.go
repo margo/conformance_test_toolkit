@@ -105,12 +105,13 @@ type JournalCert struct {
 
 // JournalTLS describes the TLS connection a request (or a failed handshake) came over.
 type JournalTLS struct {
-	Version         string   `json:"version,omitempty"`          // negotiated, e.g. "TLS 1.3"
-	Cipher          string   `json:"cipher,omitempty"`           // negotiated cipher suite
-	OfferedVersions []string `json:"offered_versions,omitempty"` // versions in the device's ClientHello
-	ServerKey       string   `json:"server_key,omitempty"`       // key of the SVID the mock WFM presented
-	ServerSigAlg    string   `json:"server_sig_alg,omitempty"`   // signature algorithm of that SVID
-	Resumed         bool     `json:"resumed,omitempty"`          // the TLS session was resumed (no full handshake)
+	Version         string   `json:"version,omitempty"`           // negotiated, e.g. "TLS 1.3"
+	Cipher          string   `json:"cipher,omitempty"`            // negotiated cipher suite
+	OfferedVersions []string `json:"offered_versions,omitempty"`  // versions in the device's ClientHello
+	ServerKey       string   `json:"server_key,omitempty"`        // key of the SVID the mock WFM presented
+	ServerSigAlg    string   `json:"server_sig_alg,omitempty"`    // signature algorithm of that SVID
+	Resumed         bool     `json:"resumed,omitempty"`           // the TLS session was resumed (no full handshake)
+	ClientSigScheme string   `json:"client_sig_scheme,omitempty"` // signature scheme of the client's CertificateVerify (sigscheme.go)
 }
 
 // describeKey names a certificate's public key the way JournalCert reports it.
@@ -234,7 +235,8 @@ func journaled(next http.Handler) http.Handler {
 		var cert *JournalCert
 		var tlsInfo *JournalTLS
 		if r.TLS != nil {
-			tlsInfo = &JournalTLS{Version: tls.VersionName(r.TLS.Version), Cipher: tls.CipherSuiteName(r.TLS.CipherSuite), OfferedVersions: offerOf(r.RemoteAddr), Resumed: r.TLS.DidResume}
+			tlsInfo = &JournalTLS{Version: tls.VersionName(r.TLS.Version), Cipher: tls.CipherSuiteName(r.TLS.CipherSuite), OfferedVersions: offerOf(r.RemoteAddr), Resumed: r.TLS.DidResume,
+				ClientSigScheme: clientSigScheme(r.RemoteAddr, r.TLS)}
 			if serverIdentity == "svid" {
 				tlsInfo.ServerKey, tlsInfo.ServerSigAlg = wfmCertKey, wfmCertSigAlg
 			}

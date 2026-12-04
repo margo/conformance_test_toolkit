@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -808,6 +809,9 @@ func startMIAFServer(router *mux.Router) {
 		}
 		return cfg, nil
 	}
+	// The client handshake secrets let the journal read the client's
+	// CertificateVerify signature scheme (sigscheme.go); clones inherit this.
+	tlsConfig.KeyLogWriter = keyLogRecorder{}
 	// Explicit ticket keys: the per-connection configs above share them, so a
 	// session ticket issued on one connection resumes on another.
 	var ticketKey [32]byte
@@ -819,7 +823,12 @@ func startMIAFServer(router *mux.Router) {
 
 	go func() {
 		log.Printf("🔐 MIAF (mTLS) listener on https://localhost%s as %s", port, wfmSPIFFEID)
-		if err := server.ListenAndServeTLS(certFile, keyFile); err != nil && err != http.ErrServerClosed {
+		// Same as ListenAndServeTLS, with the client's first bytes kept (sigscheme.go).
+		ln, err := net.Listen("tcp", port)
+		if err != nil {
+			log.Fatalf("[MIAF] listener stopped: %v", err)
+		}
+		if err := server.ServeTLS(capturingListener{ln}, certFile, keyFile); err != nil && err != http.ErrServerClosed {
 			log.Fatalf("[MIAF] listener stopped: %v", err)
 		}
 	}()

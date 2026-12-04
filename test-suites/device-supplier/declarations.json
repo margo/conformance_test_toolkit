@@ -55,22 +55,6 @@
       "evidence": ""
     },
     {
-      "id": "MARGO-DEV-IDENT-005",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "RSA signatures MUST use SHA-256.",
-      "check": "Applies to devices with an RSA key: signature algorithm of the device certificate and of the TLS handshake. The Go TLS server does not expose the handshake signature, so this needs a TLS inspection in the mock.",
-      "needs": "Mock WFM change only (no setup)"
-    },
-    {
-      "id": "MARGO-DEV-IDENT-006",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "Any RSA signature other than X.509 certificate and CSR signatures MUST use RSASSA-PSS.",
-      "check": "Applies to devices with an RSA key: signature algorithm of the device certificate and of the TLS handshake. The Go TLS server does not expose the handshake signature, so this needs a TLS inspection in the mock.",
-      "needs": "Mock WFM change only (no setup)"
-    },
-    {
       "id": "MARGO-DEV-IDENT-008",
       "strength": "MUST",
       "kind": "planned",
