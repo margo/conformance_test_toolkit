@@ -436,6 +436,10 @@ func ValidateRegistry(
         app.Metadata.Version,
         report,
     )
+    ValidateComposeArchives(
+    app,
+    report,
+)
 }
 
 // validateManifestConstraints checks the Margo-specific constraints of the
@@ -1042,12 +1046,54 @@ func orMissing(
     return s
 }
 
+func ValidateComposeArchives(
+    app *ApplicationDescription,
+    report *ValidationReport,
+) {
+    for _, profile := range app.DeploymentProfile {
+
+        if profile.Type != "compose" {
+            continue
+        }
+
+        for _, component := range profile.Components {
+
+            repository, _ := component.Properties["repository"].(string)
+            revision, _ := component.Properties["revision"].(string)
+
+            if repository == "" || revision == "" {
+                continue
+            }
+
+            dir, err := os.MkdirTemp("", "compose-check-*")
+            if err != nil {
+                continue
+            }
+
+            defer os.RemoveAll(dir)
+
+            err = PullApplicationPackage(
+                repository+":"+revision,
+                dir,
+            )
+
+            if err != nil {
+                continue
+            }
+
+            ValidateComposeArchiveNames(
+                dir,
+                report,
+            )
+        }
+    }
+}
 func ValidateComposeArchiveNames(
     dir string,
     report *ValidationReport,
 ) {
     report.Check(
-        "CAND-APP-REG-006",
+        "MARGO-APP-REG-029, CAND-APP-REG-006",
         "Compose file name",
         "archive",
         "compose.yaml only",
