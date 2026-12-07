@@ -1228,7 +1228,7 @@ func buildDeploymentYAML(deviceID, deploymentID, baseURL string) []byte {
 	}
 	return []byte(strings.NewReplacer(
 		"{{deploymentId}}", deploymentID,
-		"{{deviceId}}", deviceID,
+		"{{deviceId}}", deploymentDeviceID(deviceID, deploymentID),
 		"{{repository}}", envOr("CTT_SAMPLE_REPOSITORY", defaultSampleRepository),
 		"{{revision}}", envOr("CTT_SAMPLE_REVISION", defaultSampleRevision),
 		"{{probeRegistry}}", strings.TrimSuffix(envOr("CTT_PROBE_REGISTRY", defaultProbeRegistry), "/"),

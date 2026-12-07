@@ -6258,5 +6258,173 @@
         }
       }
     ]
+  },
+  {
+    "id": "rd-35-gateway-placement",
+    "name": "Real device \u2014 a see-thru gateway reports the status of deployments for its child devices",
+    "description": "Applies only to a see-thru gateway, a device that reported a child device (deviceId {gateway}/{child}). The mock WFM assigns two deployments: one to the first child device the gateway reported ({gateway}/{child}) and one to any child device ({gateway}/*). The status for the first must include deviceId with the full device hierarchy. For the second, the gateway must place it on a child device (status deviceId {gateway}/{child}) or send error 103 Autonomous placement not supported. NOT RUN for a device that reported no child device.",
+    "crIds": [
+      "MARGO-DEV-MGMT-050",
+      "MARGO-DEV-MGMT-069"
+    ],
+    "steps": [
+      {
+        "id": "rd-35-gateway-placement-connected",
+        "name": "The device is connected to the mock WFM",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304,
+            400,
+            403,
+            404,
+            406,
+            422
+          ],
+          "within_seconds": 120
+        },
+        "extract_context": {
+          "deviceClient": "client",
+          "deviceCert": "cert.sha256"
+        }
+      },
+      {
+        "id": "rd-35-gateway-placement-gateway",
+        "name": "The device is a see-thru gateway (it reported a child device)",
+        "observe": {
+          "method": "PUT",
+          "path_regex": "^/api/v1/capabilities/.+$",
+          "status": [
+            200,
+            201,
+            422
+          ],
+          "within_seconds": 5,
+          "where": [
+            {
+              "field": "gateway.role",
+              "operation": "one_of",
+              "value": [
+                "non-hosting",
+                "hosting"
+              ]
+            }
+          ],
+          "if_absent": "skip_scenario",
+          "skip_reason": "the device reported no child device, so it is not a see-thru gateway and the rules for deployments assigned to child devices do not apply"
+        }
+      },
+      {
+        "id": "rd-35-gateway-placement-assign",
+        "name": "Mock WFM: assign deployment 5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e18 to the first child device the gateway reported and 5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e19 to any child device ({gateway}/*)",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/deployments?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "deploymentIds": [
+            "a3e2f5dc-912e-494f-8395-52cf3769bc06",
+            "5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e18",
+            "5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e19"
+          ]
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "manifestVersion",
+            "operation": "is_number"
+          }
+        ],
+        "extract_context": {
+          "newVersion": "manifestVersion"
+        }
+      },
+      {
+        "id": "rd-35-gateway-placement-child-device-id",
+        "name": "The status for the deployment assigned to the child device includes deviceId with the full device hierarchy",
+        "crIds": [
+          "MARGO-DEV-MGMT-069"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/api/v1/deployments/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e18/status$",
+          "status": [
+            200,
+            201,
+            422
+          ],
+          "within_seconds": 300,
+          "where": [
+            {
+              "field": "gateway_status.child_device_id",
+              "operation": "exists"
+            }
+          ],
+          "check": [
+            {
+              "field": "gateway_status.child_device_id",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ]
+        }
+      },
+      {
+        "id": "rd-35-gateway-placement-any-child",
+        "name": "The deployment assigned to any child device is placed on a child device or answered with error 103",
+        "crIds": [
+          "MARGO-DEV-MGMT-050"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/api/v1/deployments/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e19/status$",
+          "status": [
+            200,
+            201,
+            422
+          ],
+          "within_seconds": 300,
+          "where": [
+            {
+              "field": "gateway_status.autonomous_placement",
+              "operation": "exists"
+            }
+          ],
+          "check": [
+            {
+              "field": "gateway_status.autonomous_placement",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ]
+        }
+      },
+      {
+        "id": "rd-35-gateway-placement-restore",
+        "name": "Mock WFM: restore the default desired state",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/deployments?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "deploymentIds": [
+            "a3e2f5dc-912e-494f-8395-52cf3769bc06"
+          ]
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "manifestVersion",
+            "operation": "is_number"
+          }
+        ],
+        "extract_context": {
+          "newVersion": "manifestVersion"
+        }
+      }
+    ]
   }
 ]

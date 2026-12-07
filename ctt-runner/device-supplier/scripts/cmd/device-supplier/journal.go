@@ -273,7 +273,7 @@ func journaled(next http.Handler) http.Handler {
 				}
 				servedVersionFacts(client, deploymentID, facts)
 				expectations = evaluateExpectations("POST_status", obj, facts)
-				gwStatus = gatewayStatusVerdicts(client, obj)
+				gwStatus = gatewayStatusVerdicts(client, deploymentID, obj)
 				recordProbeFacts(deploymentID, "", obj, now)
 			}
 		}
@@ -346,6 +346,9 @@ func journaled(next http.Handler) http.Handler {
 			// WFM accepted the reports (a rejected gateway report makes the
 			// child 404, and the gateway rules must still be judged).
 			noteChildReport(client, capsDevice)
+			if rec.status == 200 || rec.status == 201 {
+				noteAcceptedChild(capsDevice)
+			}
 		}
 	})
 }

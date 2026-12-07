@@ -278,6 +278,13 @@
     "rd-34-unknown-problem-type-by-status",
     "rd-34-unknown-problem-type-connected",
     "rd-34-unknown-problem-type-fault",
-    "rd-34-unknown-problem-type-not-fetched"
+    "rd-34-unknown-problem-type-not-fetched",
+    "rd-35-gateway-placement",
+    "rd-35-gateway-placement-any-child",
+    "rd-35-gateway-placement-assign",
+    "rd-35-gateway-placement-child-device-id",
+    "rd-35-gateway-placement-connected",
+    "rd-35-gateway-placement-gateway",
+    "rd-35-gateway-placement-restore"
   ]
 }

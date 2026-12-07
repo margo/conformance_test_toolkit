@@ -619,6 +619,7 @@ func handleMIAFTestSetDeployments(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	client.NegativeFixture = body.NegativeFixture
+	assignGatewayTargets(spiffeID, client.DeviceID, newIDs)
 	miafClients[spiffeID] = client
 	saveMIAFClientsLocked()
 	version := client.ManifestVersion

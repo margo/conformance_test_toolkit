@@ -568,14 +568,6 @@
       "evidence": ""
     },
     {
-      "id": "MARGO-DEV-MGMT-050",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "A gateway not capable of autonomously selecting a child device MUST send a deployment status with error `103 - Autonomous placement not supported` when `targetName` uses `*`.",
-      "check": "Gateway rules: judged only when the device reports child devices or a see-thru gateway without workload fields; NOT RUN for other devices. MGMT-050 uses deviceId with * (rc.3), not targetName.",
-      "needs": "Mock WFM, see-thru gateway devices only"
-    },
-    {
       "id": "MARGO-DEV-MGMT-052",
       "strength": "MUST",
       "kind": "conditional",
@@ -610,14 +602,6 @@
       "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
       "answer": "",
       "evidence": ""
-    },
-    {
-      "id": "MARGO-DEV-MGMT-069",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "(derived) The Deployment Status payload MUST include `deviceId` (full device hierarchy) when reporting on behalf of a child device.",
-      "check": "Gateway rules: judged only when the device reports child devices or a see-thru gateway without workload fields; NOT RUN for other devices. MGMT-050 uses deviceId with * (rc.3), not targetName.",
-      "needs": "Mock WFM, see-thru gateway devices only"
     },
     {
       "id": "MARGO-DEV-MGMT-075",

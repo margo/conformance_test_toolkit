@@ -121,6 +121,12 @@ type JournalGatewayStatus struct {
 	ErrorSource string `json:"error_source,omitempty"`
 	// an error with a reserved gateway code names the gateway (MGMT-084)
 	ReservedSource string `json:"reserved_source,omitempty"`
+	// the status for the deployment assigned to a child device has deviceId
+	// with the child's full hierarchy (MGMT-069)
+	ChildDeviceID string `json:"child_device_id,omitempty"`
+	// the deployment assigned to any child device ("<gateway>/*") is placed on
+	// a child device or answered with error 103 (MGMT-050)
+	AutonomousPlacement string `json:"autonomous_placement,omitempty"`
 }
 
 var reservedGatewayCodes = map[string]bool{"101": true, "102": true, "103": true}
@@ -138,9 +144,24 @@ func gatewayIDsOf(client string) []string {
 	return ids
 }
 
-// gatewayStatusVerdicts judges the errors of a status report from a see-thru
-// gateway; nil when the client is not known as one or no error applies.
-func gatewayStatusVerdicts(client string, body map[string]interface{}) *JournalGatewayStatus {
+// gatewayStatusVerdicts judges a status report from a see-thru gateway: its
+// errors, and for the deployments aimed at a child device its deviceId; nil
+// when no rule applies.
+func gatewayStatusVerdicts(client, deploymentID string, body map[string]interface{}) *JournalGatewayStatus {
+	res := &JournalGatewayStatus{}
+	var codes []string
+	for _, e := range statusErrors(body) {
+		if e.code != "" {
+			codes = append(codes, e.code)
+		}
+	}
+	if field, verdict, ok := childPlacementVerdicts(client, deploymentID, body, codes); ok {
+		if field == "child" {
+			res.ChildDeviceID = verdict
+		} else {
+			res.AutonomousPlacement = verdict
+		}
+	}
 	var expected []string
 	if dev, _ := body["deviceId"].(string); strings.Contains(dev, "/") {
 		expected = []string{dev[:strings.LastIndex(dev, "/")]}
@@ -148,7 +169,10 @@ func gatewayStatusVerdicts(client string, body map[string]interface{}) *JournalG
 		expected = gatewayIDsOf(client)
 	}
 	if len(expected) == 0 {
-		return nil
+		if res.ChildDeviceID == "" && res.AutonomousPlacement == "" {
+			return nil
+		}
+		return res
 	}
 	isGateway := func(s string) bool {
 		for _, g := range expected {
@@ -169,30 +193,8 @@ func gatewayStatusVerdicts(client string, body map[string]interface{}) *JournalG
 			}
 		}
 	}
-	type gwError struct{ where, code, source string }
-	var errs []gwError
-	add := func(where string, v interface{}) {
-		e, _ := v.(map[string]interface{})
-		code := strings.TrimSpace(fmt.Sprintf("%v", e["code"]))
-		source, _ := e["source"].(string)
-		if e == nil || (code == "" || code == "<nil>") && source == "" {
-			return
-		}
-		errs = append(errs, gwError{where, code, source})
-	}
-	if st, ok := body["status"].(map[string]interface{}); ok {
-		add("status.error", st["error"])
-	}
-	if comps, ok := body["components"].([]interface{}); ok {
-		for i, c := range comps {
-			if cm, ok := c.(map[string]interface{}); ok {
-				add(fmt.Sprintf("components[%d].error", i), cm["error"])
-			}
-		}
-	}
-	res := &JournalGatewayStatus{}
 	var reservedBad, deviceBad []string
-	for _, e := range errs {
+	for _, e := range statusErrors(body) {
 		if reservedGatewayCodes[e.code] {
 			if res.ReservedSource == "" {
 				res.ReservedSource = "pass"
@@ -221,8 +223,163 @@ func gatewayStatusVerdicts(client string, body map[string]interface{}) *JournalG
 	if len(deviceBad) > 0 {
 		res.ErrorSource = "an error the see-thru gateway generated must name the gateway id with its full hierarchy: " + strings.Join(deviceBad, "; ")
 	}
-	if res.ReservedSource == "" && res.ErrorSource == "" {
+	if res.ReservedSource == "" && res.ErrorSource == "" && res.ChildDeviceID == "" && res.AutonomousPlacement == "" {
 		return nil
 	}
 	return res
+}
+
+type gwError struct{ where, code, source string }
+
+// statusErrors: the status.error and components[].error of a status report.
+func statusErrors(body map[string]interface{}) []gwError {
+	var errs []gwError
+	add := func(where string, v interface{}) {
+		e, _ := v.(map[string]interface{})
+		if e == nil {
+			return
+		}
+		code := strings.TrimSpace(fmt.Sprintf("%v", e["code"]))
+		if code == "<nil>" {
+			code = ""
+		}
+		source, _ := e["source"].(string)
+		if code == "" && source == "" {
+			return
+		}
+		errs = append(errs, gwError{where, code, source})
+	}
+	if st, ok := body["status"].(map[string]interface{}); ok {
+		add("status.error", st["error"])
+	}
+	if comps, ok := body["components"].([]interface{}); ok {
+		for i, c := range comps {
+			if cm, ok := c.(map[string]interface{}); ok {
+				add(fmt.Sprintf("components[%d].error", i), cm["error"])
+			}
+		}
+	}
+	return errs
+}
+
+// Deployments aimed at a see-thru gateway's child devices (rc.3 desired-state
+// metadata.deviceId; MARGO-DEV-MGMT-069, MGMT-050). Both are the default
+// deployment, assigned to "<gateway>/<child>" (the first child device the
+// gateway reported and the WFM accepted) or to "<gateway>/*" (the gateway
+// chooses the child device). The gateway is one the client reported a child
+// of: its own device when that is a gateway, else its top-level gateway.
+const (
+	gatewayChildDeploymentID    = "5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e18"
+	gatewayAnyChildDeploymentID = "5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e19"
+)
+
+// firstChildOf: gateway deviceId -> the first accepted child deviceId.
+var firstChildOf sync.Map
+
+// gatewayTargets: "<client deviceId> <deploymentId>" -> the deviceId the
+// deployment is assigned to. Fixed when first assigned, so the deployment
+// keeps its digest.
+var gatewayTargets sync.Map
+
+// noteAcceptedChild records a child device whose capabilities report the WFM
+// accepted.
+func noteAcceptedChild(deviceID string) {
+	if i := strings.LastIndex(deviceID, "/"); i > 0 {
+		firstChildOf.LoadOrStore(deviceID[:i], deviceID)
+	}
+}
+
+// assignGatewayTargets fixes the deviceId of the deployments aimed at child
+// devices when they are assigned to the client whose device is deviceID.
+func assignGatewayTargets(client, deviceID string, deploymentIDs []string) {
+	gw := ""
+	for _, g := range gatewayIDsOf(client) {
+		if g == deviceID {
+			gw = g
+			break
+		}
+		if gw == "" || strings.Count(g, "/") < strings.Count(gw, "/") {
+			gw = g
+		}
+	}
+	if gw == "" {
+		return
+	}
+	for _, id := range deploymentIDs {
+		switch id {
+		case gatewayChildDeploymentID:
+			if c, ok := firstChildOf.Load(gw); ok {
+				gatewayTargets.LoadOrStore(deviceID+" "+id, c.(string))
+			}
+		case gatewayAnyChildDeploymentID:
+			gatewayTargets.LoadOrStore(deviceID+" "+id, gw+"/*")
+		}
+	}
+}
+
+// deploymentDeviceID is the deviceId a deployment of the client whose device
+// is deviceID is assigned to.
+func deploymentDeviceID(deviceID, deploymentID string) string {
+	if t, ok := gatewayTargets.Load(deviceID + " " + deploymentID); ok {
+		return t.(string)
+	}
+	if deploymentID == gatewayAnyChildDeploymentID {
+		return deviceID + "/*"
+	}
+	return deviceID
+}
+
+// clientDeviceID is the device the client's deployments are assigned to.
+func clientDeviceID(client string) string {
+	miafClientsMu.RLock()
+	defer miafClientsMu.RUnlock()
+	return miafClients[client].DeviceID
+}
+
+// childPlacementVerdicts judges a status for one of the deployments aimed at
+// a child device; ok is false when the status is not for one of them or does
+// not decide yet (pending, no error, no child named).
+func childPlacementVerdicts(client, deploymentID string, body map[string]interface{}, codes []string) (field, verdict string, ok bool) {
+	if deploymentID != gatewayChildDeploymentID && deploymentID != gatewayAnyChildDeploymentID {
+		return "", "", false
+	}
+	target := deploymentDeviceID(clientDeviceID(client), deploymentID)
+	dev, _ := body["deviceId"].(string)
+	state := ""
+	if st, ok := body["status"].(map[string]interface{}); ok {
+		state, _ = st["state"].(string)
+	}
+	if deploymentID == gatewayChildDeploymentID {
+		if !strings.Contains(target, "/") {
+			return "", "", false // no child device known: the deployment went to the gateway itself
+		}
+		switch {
+		case dev == target:
+			return "child", "pass", true
+		case dev == "":
+			return "child", fmt.Sprintf("the status for deployment %s, assigned to the child device %s, has no deviceId; it must include deviceId with the full device hierarchy (%s)", deploymentID, target, target), true
+		case dev == target[strings.LastIndex(target, "/")+1:]:
+			return "child", fmt.Sprintf("the status for deployment %s has deviceId %q, the child device without its full hierarchy (%s)", deploymentID, dev, target), true
+		default:
+			return "child", fmt.Sprintf("the status for deployment %s, assigned to the child device %s, has deviceId %q; it must be %s", deploymentID, target, dev, target), true
+		}
+	}
+	gw := strings.TrimSuffix(target, "/*")
+	placed := strings.HasPrefix(dev, gw+"/") && !strings.Contains(dev, "*")
+	for _, c := range codes {
+		if c == "103" {
+			return "any", "pass", true
+		}
+	}
+	if placed {
+		return "any", "pass", true
+	}
+	if state == "pending" && len(codes) == 0 {
+		return "", "", false // the gateway may still be choosing the child device
+	}
+	errs := "no error"
+	if len(codes) > 0 {
+		errs = "error code " + strings.Join(codes, ", ")
+	}
+	return "any", fmt.Sprintf("deployment %s is assigned to %s (any child device): the gateway must place it on a child device (status deviceId %s/<child>) or send error 103 Autonomous placement not supported; the status has state %q, deviceId %q and %s", deploymentID, target, gw, state, dev, errs), true
 }
