@@ -23,11 +23,14 @@
       "MARGO-DEV-MGMT-023",
       "MARGO-DEV-MGMT-024",
       "MARGO-DEV-MGMT-025",
+      "MARGO-DEV-MGMT-026",
       "MARGO-DEV-MGMT-027",
       "MARGO-DEV-MGMT-029",
       "MARGO-DEV-MGMT-030",
       "MARGO-DEV-MGMT-031",
       "MARGO-DEV-MGMT-032",
+      "MARGO-DEV-MGMT-033",
+      "MARGO-DEV-MGMT-034",
       "MARGO-DEV-MGMT-035",
       "MARGO-DEV-MGMT-036"
     ],
@@ -158,7 +161,19 @@
               "operation": "equals",
               "value": "pass"
             }
-          ]
+          ],
+          "where": [
+            {
+              "field": "gateway.role",
+              "operation": "one_of",
+              "value": [
+                "device",
+                "hosting"
+              ]
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "no capabilities report from a device that hosts workloads: the device is a see-thru gateway that hosts no workloads (this rule applies to workload-hosting devices only), or it sent no capabilities report in this run (a device reports them when it starts)"
         }
       },
       {
@@ -183,7 +198,19 @@
               "operation": "equals",
               "value": "pass"
             }
-          ]
+          ],
+          "where": [
+            {
+              "field": "gateway.role",
+              "operation": "one_of",
+              "value": [
+                "device",
+                "hosting"
+              ]
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "no capabilities report from a device that hosts workloads: the device is a see-thru gateway that hosts no workloads (this rule applies to workload-hosting devices only), or it sent no capabilities report in this run (a device reports them when it starts)"
         }
       },
       {
@@ -297,7 +324,19 @@
               "operation": "equals",
               "value": "pass"
             }
-          ]
+          ],
+          "where": [
+            {
+              "field": "gateway.role",
+              "operation": "one_of",
+              "value": [
+                "device",
+                "hosting"
+              ]
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "no capabilities report from a device that hosts workloads: the device is a see-thru gateway that hosts no workloads (MGMT-026 applies instead), or it sent no capabilities report in this run (a device reports them when it starts)"
         }
       },
       {
@@ -385,7 +424,19 @@
               "operation": "equals",
               "value": "pass"
             }
-          ]
+          ],
+          "where": [
+            {
+              "field": "gateway.role",
+              "operation": "one_of",
+              "value": [
+                "device",
+                "hosting"
+              ]
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "no capabilities report from a device that hosts workloads: the device is a see-thru gateway that hosts no workloads (this rule applies to workload-hosting devices only), or it sent no capabilities report in this run (a device reports them when it starts)"
         }
       },
       {
@@ -697,6 +748,105 @@
           "if_absent": "skip",
           "skip_reason": "the device reports no child device (it is not a see-thru gateway)"
         }
+      },
+      {
+        "id": "rd-02-capabilities-gateway-omits",
+        "name": "See-thru gateway that hosts no workloads: it omits the workload-hosting fields and otelCollector",
+        "crIds": [
+          "MARGO-DEV-MGMT-026"
+        ],
+        "observe": {
+          "method": "PUT",
+          "path_regex": "^/api/v1/capabilities/.+$",
+          "status": [
+            200,
+            201,
+            422
+          ],
+          "within_seconds": 5,
+          "check": [
+            {
+              "field": "gateway.omits_workload_fields",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ],
+          "where": [
+            {
+              "field": "gateway.role",
+              "operation": "equals",
+              "value": "non-hosting"
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "the device is not a see-thru gateway that hosts no workloads (no child device reported, or it reports workload-hosting fields)"
+        }
+      },
+      {
+        "id": "rd-02-capabilities-gateway-identity-only",
+        "name": "See-thru gateway that hosts no workloads: it reports only the required identity fields",
+        "crIds": [
+          "MARGO-DEV-MGMT-033"
+        ],
+        "observe": {
+          "method": "PUT",
+          "path_regex": "^/api/v1/capabilities/.+$",
+          "status": [
+            200,
+            201,
+            422
+          ],
+          "within_seconds": 5,
+          "check": [
+            {
+              "field": "gateway.only_identity_fields",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ],
+          "where": [
+            {
+              "field": "gateway.role",
+              "operation": "equals",
+              "value": "non-hosting"
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "the device is not a see-thru gateway that hosts no workloads (no child device reported, or it reports workload-hosting fields)"
+        }
+      },
+      {
+        "id": "rd-02-capabilities-gateway-hosting",
+        "name": "See-thru gateway that hosts workloads: it reports all workload-hosting fields, with at least one supported runtime and deployment type",
+        "crIds": [
+          "MARGO-DEV-MGMT-034"
+        ],
+        "observe": {
+          "method": "PUT",
+          "path_regex": "^/api/v1/capabilities/.+$",
+          "status": [
+            200,
+            201,
+            422
+          ],
+          "within_seconds": 5,
+          "check": [
+            {
+              "field": "gateway.hosting_complete",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ],
+          "where": [
+            {
+              "field": "gateway.role",
+              "operation": "equals",
+              "value": "hosting"
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "the device is not a see-thru gateway that reports workload-hosting fields (no child device reported, or it reports none)"
+        }
       }
     ]
   },
@@ -722,8 +872,10 @@
       "MARGO-DEV-MGMT-078",
       "MARGO-DEV-MGMT-079",
       "MARGO-DEV-MGMT-080",
+      "MARGO-DEV-MGMT-081",
       "MARGO-DEV-MGMT-082",
       "MARGO-DEV-MGMT-083",
+      "MARGO-DEV-MGMT-084",
       "MARGO-DEV-MGMT-086"
     ],
     "steps": [
@@ -1252,6 +1404,70 @@
           ],
           "if_absent": "skip",
           "skip_reason": "the device reported no component error (or only gateway errors 101-103)"
+        }
+      },
+      {
+        "id": "rd-03-desired-state-gateway-error-source",
+        "name": "See-thru gateway: an error that names a gateway as its source names it with its full hierarchy",
+        "crIds": [
+          "MARGO-DEV-MGMT-081"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/api/v1/deployments/[^/]+/status$",
+          "status": [
+            200,
+            201,
+            422
+          ],
+          "within_seconds": 60,
+          "check": [
+            {
+              "field": "gateway_status.error_source",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ],
+          "where": [
+            {
+              "field": "gateway_status.error_source",
+              "operation": "exists"
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "no error that names a see-thru gateway as its source was reported (the device reports no child device, or its errors name the deployment, a component or a child device)"
+        }
+      },
+      {
+        "id": "rd-03-desired-state-gateway-reserved-source",
+        "name": "See-thru gateway: an error with a reserved gateway code (101, 102, 103) names the gateway id with its full hierarchy as its source",
+        "crIds": [
+          "MARGO-DEV-MGMT-084"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/api/v1/deployments/[^/]+/status$",
+          "status": [
+            200,
+            201,
+            422
+          ],
+          "within_seconds": 60,
+          "check": [
+            {
+              "field": "gateway_status.reserved_source",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ],
+          "where": [
+            {
+              "field": "gateway_status.reserved_source",
+              "operation": "exists"
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "no error with a reserved gateway code (101, 102, 103) was reported by a see-thru gateway"
         }
       },
       {

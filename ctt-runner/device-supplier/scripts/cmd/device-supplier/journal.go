@@ -71,6 +71,12 @@ type JournalEntry struct {
 	// LabelsStable (PUT /capabilities): "yes" when the label names equal those
 	// of the device's previous report, what changed otherwise (MARGO-DEV-MGMT-038).
 	LabelsStable string `json:"labels_stable,omitempty"`
+	// Gateway (PUT /capabilities): the device's role and, for a see-thru
+	// gateway, the verdicts of the gateway rules (gateway.go).
+	Gateway *JournalGateway `json:"gateway,omitempty"`
+	// GatewayStatus (POST .../status): verdicts on the errors of a status
+	// report from a see-thru gateway (gateway.go).
+	GatewayStatus *JournalGatewayStatus `json:"gateway_status,omitempty"`
 	// ConnOutlivedSVID / ResumptionOutlivedSVID: set when the request came over
 	// a connection, or a resumed session, whose authenticating WFM SVID had
 	// expired by then. ShortLivedExpired: the armed short-lived SVID has expired.
@@ -249,6 +255,7 @@ func journaled(next http.Handler) http.Handler {
 				Key: key, KeyType: keyType, KeyBits: bits, SigAlg: leaf.SignatureAlgorithm.String(), ChainLen: len(r.TLS.PeerCertificates)}
 		}
 		var expectations map[string]string
+		var gwStatus *JournalGatewayStatus
 		now := float64(time.Now().UnixNano()) / 1e9
 		if obj, ok := jsonOrNil(reqBody).(map[string]interface{}); ok {
 			switch {
@@ -266,6 +273,7 @@ func journaled(next http.Handler) http.Handler {
 				}
 				servedVersionFacts(client, deploymentID, facts)
 				expectations = evaluateExpectations("POST_status", obj, facts)
+				gwStatus = gatewayStatusVerdicts(client, obj)
 				recordProbeFacts(deploymentID, "", obj, now)
 			}
 		}
@@ -291,6 +299,12 @@ func journaled(next http.Handler) http.Handler {
 			changed = capabilitiesChanged(client, strings.TrimPrefix(path, "/api/v1/capabilities/"), now, reqBody)
 			labels = labelsStable(client, strings.TrimPrefix(path, "/api/v1/capabilities/"), reqBody)
 		}
+		var gateway *JournalGateway
+		capsDevice := ""
+		if r.Method == "PUT" && strings.HasPrefix(path, "/api/v1/capabilities/") {
+			capsDevice = strings.TrimPrefix(path, "/api/v1/capabilities/")
+			gateway = gatewayOfReport(client, capsDevice, jsonOrNil(reqBody))
+		}
 		var retry map[string]string
 		if !probe {
 			retry = judgeRetry(client, r.Method, path, now, reqBody, rec.status, rec.Header(), jsonOrNil(rec.body.Bytes()))
@@ -301,6 +315,8 @@ func journaled(next http.Handler) http.Handler {
 			Polling:                polling,
 			CapabilitiesChanged:    changed,
 			LabelsStable:           labels,
+			Gateway:                gateway,
+			GatewayStatus:          gwStatus,
 			ConnOutlivedSVID:       outlived,
 			ResumptionOutlivedSVID: resumedOutlived,
 			ShortLivedExpired:      slExpired,
@@ -325,6 +341,12 @@ func journaled(next http.Handler) http.Handler {
 			Response:        jsonOrNil(rec.body.Bytes()),
 		}
 		appendJournal(entry)
+		if capsDevice != "" {
+			// A device that reports a child is a gateway, whether or not the
+			// WFM accepted the reports (a rejected gateway report makes the
+			// child 404, and the gateway rules must still be judged).
+			noteChildReport(client, capsDevice)
+		}
 	})
 }
 
