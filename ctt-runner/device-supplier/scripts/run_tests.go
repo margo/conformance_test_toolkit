@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -136,6 +137,10 @@ type TestStep struct {
 	// Operator: the person running the CTT changes a device setting the
 	// device does not report, and confirms it (see operator_prompt.go).
 	Operator *OperatorSpec `json:"operator,omitempty"`
+	// SkipScenarioOnStatus: when the answer has one of these status codes
+	// (e.g. "409"), the rest of the scenario is NOT RUN with the given reason
+	// (a test-control step that finds the mock cannot do what the scenario needs).
+	SkipScenarioOnStatus map[string]string `json:"skip_scenario_on_status,omitempty"`
 	// Poll retries this step until all Until conditions are met or TimeoutSeconds
 	// elapses. Mirrors the wfm-supplier JS runner's poll field.
 	Poll *PollConfig `json:"poll,omitempty"`
@@ -472,7 +477,12 @@ func runStep(step TestStep, ctx *TestContext) TestResult {
 		defer markJournal(ctx)
 	}
 	if step.Poll == nil {
-		return executeStep(step, ctx)
+		result := executeStep(step, ctx)
+		if reason, ok := step.SkipScenarioOnStatus[strconv.Itoa(result.StatusCode)]; ok {
+			ctx.Data[skipScenarioKey] = reason
+			result.Status, result.Reason = "skip", "not applicable: "+reason
+		}
+		return result
 	}
 
 	interval := time.Duration(step.Poll.IntervalSeconds) * time.Second

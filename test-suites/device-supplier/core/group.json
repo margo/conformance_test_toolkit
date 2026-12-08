@@ -305,6 +305,12 @@
     "rd-38-wfm-allow-list-polling",
     "rd-38-wfm-allow-list-refused",
     "rd-38-wfm-allow-list-removed",
-    "rd-38-wfm-allow-list-restored"
+    "rd-38-wfm-allow-list-restored",
+    "rd-39-port-443",
+    "rd-39-port-443-configured",
+    "rd-39-port-443-connected",
+    "rd-39-port-443-listening",
+    "rd-39-port-443-restored",
+    "rd-39-port-443-used"
   ]
 }

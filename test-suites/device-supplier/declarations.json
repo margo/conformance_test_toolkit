@@ -468,14 +468,6 @@
       "evidence": ""
     },
     {
-      "id": "MARGO-DEV-MGMT-003",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "The WFM Client MUST use port 443 for Management Interface traffic.",
-      "check": "The mock WFM listens on port 443 for the run (privileged port, operator choice); the device must connect on 443.",
-      "needs": "Mock WFM on port 443"
-    },
-    {
       "id": "MARGO-DEV-MGMT-004",
       "strength": "MUST",
       "kind": "declared",

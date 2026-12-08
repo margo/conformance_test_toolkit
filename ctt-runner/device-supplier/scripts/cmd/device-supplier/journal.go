@@ -93,10 +93,13 @@ type JournalEntry struct {
 	// Telemetry (/ctt/otlp/v1/<signal>): the observability-content verdicts per
 	// group after this push (telemetry.go).
 	Telemetry map[string]string `json:"telemetry,omitempty"`
-	Method    string            `json:"method"`
-	Path      string            `json:"path"` // without the /v1alpha2/margo prefix
-	Status    int               `json:"status"`
-	Headers   map[string]string `json:"headers"`
+	// Port: the mock WFM port the request arrived on (3003, or 443 when the
+	// mock also listens there; MARGO-DEV-MGMT-003).
+	Port    int               `json:"port,omitempty"`
+	Method  string            `json:"method"`
+	Path    string            `json:"path"` // without the /v1alpha2/margo prefix
+	Status  int               `json:"status"`
+	Headers map[string]string `json:"headers"`
 	// ContentEncoding: the Content-Encoding the answer was sent with (e.g. gzip).
 	ContentEncoding string      `json:"content_encoding,omitempty"`
 	Body            interface{} `json:"body,omitempty"`     // request body (JSON when it parses)
@@ -241,6 +244,12 @@ func journaled(next http.Handler) http.Handler {
 			}
 		}
 		remote, _, _ := net.SplitHostPort(r.RemoteAddr)
+		localPort := 0
+		if a, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr); ok {
+			if _, p, err := net.SplitHostPort(a.String()); err == nil {
+				localPort, _ = strconv.Atoi(p)
+			}
+		}
 		serverIdentity := "svid"
 		if v, ok := connIdentity.Load(r.RemoteAddr); ok {
 			serverIdentity = v.(string)
@@ -334,6 +343,7 @@ func journaled(next http.Handler) http.Handler {
 			Time:                   time.Now().UTC().Format(time.RFC3339),
 			Client:                 client,
 			Remote:                 remote,
+			Port:                   localPort,
 			Cert:                   cert,
 			ServerIdentity:         serverIdentity,
 			Proto:                  r.Proto,

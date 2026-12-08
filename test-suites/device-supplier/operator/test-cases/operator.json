@@ -479,5 +479,121 @@
         }
       }
     ]
+  },
+  {
+    "id": "rd-39-port-443",
+    "name": "Real device \u2014 the device uses port 443 for the Management Interface",
+    "description": "The mock WFM also serves the Management Interface on port 443 (when it may bind that port: root, CAP_NET_BIND_SERVICE or net.ipv4.ip_unprivileged_port_start at most 443). Port 443 on the CTT host must reach the mock WFM, not another service (for example a Kubernetes ingress that takes port 443 through iptables). The operator points the device at port 443 and restarts it; its Management Interface requests must then arrive on port 443. The operator then points it back at port 3003. If the operator reports that the device cannot be pointed at port 443, the check FAILs. NOT RUN when the mock does not listen on port 443 or the operator does not answer.",
+    "crIds": [
+      "MARGO-DEV-MGMT-003"
+    ],
+    "steps": [
+      {
+        "id": "rd-39-port-443-connected",
+        "name": "The device is connected to the mock WFM",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304,
+            400,
+            403,
+            404,
+            406,
+            422
+          ],
+          "within_seconds": 120
+        },
+        "extract_context": {
+          "deviceClient": "client",
+          "deviceCert": "cert.sha256"
+        }
+      },
+      {
+        "id": "rd-39-port-443-listening",
+        "name": "Mock WFM: the Management Interface is also served on port 443",
+        "method": "GET",
+        "endpoint": "/api/v1/test/port-443",
+        "mtls": true,
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "listening",
+            "operation": "equals",
+            "value": true
+          }
+        ],
+        "skip_scenario_on_status": {
+          "409": "the mock WFM does not listen on port 443 (it needs root, CAP_NET_BIND_SERVICE or net.ipv4.ip_unprivileged_port_start at most 443; see the mock WFM log)"
+        }
+      },
+      {
+        "id": "rd-39-port-443-configured",
+        "name": "The operator points the device at port 443 and restarts it",
+        "operator": {
+          "instruct": "Point the device at the mock WFM on port 443 (Management Interface URL https://<CTT host>:443/v1alpha2/margo) and restart the device.",
+          "setting": "setting for the WFM port",
+          "if_missing": "fail",
+          "missing_reason": "the operator reports that the device cannot be pointed at port 443; the WFM Client must use port 443 for Management Interface traffic"
+        }
+      },
+      {
+        "id": "rd-39-port-443-used",
+        "name": "The device sends its Management Interface requests to port 443",
+        "crIds": [
+          "MARGO-DEV-MGMT-003"
+        ],
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304,
+            400,
+            404,
+            422
+          ],
+          "within_seconds": 240,
+          "where": [
+            {
+              "field": "port",
+              "operation": "equals",
+              "value": 443
+            }
+          ]
+        }
+      },
+      {
+        "id": "rd-39-port-443-restored",
+        "name": "The operator points the device back at port 3003 (it connects there again)",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304,
+            400,
+            404,
+            422
+          ],
+          "within_seconds": 300,
+          "where": [
+            {
+              "field": "port",
+              "operation": "equals",
+              "value": 3003
+            }
+          ],
+          "instruct": "Point the device back at the mock WFM on port 3003 and restart it.",
+          "if_absent": "skip",
+          "skip_reason": "the device did not connect on port 3003 again"
+        }
+      }
+    ]
   }
 ]

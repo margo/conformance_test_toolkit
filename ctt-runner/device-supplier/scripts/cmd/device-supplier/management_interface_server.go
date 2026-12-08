@@ -717,6 +717,7 @@ func startMIAFServer(router *mux.Router) {
 	router.HandleFunc("/v1alpha2/margo/api/v1/test/server-identity", requireSVID(handleTestServerIdentity)).Methods("PUT")
 	router.HandleFunc("/v1alpha2/margo/api/v1/test/fault", requireSVID(handleTestFault)).Methods("PUT")
 	router.HandleFunc("/v1alpha2/margo/api/v1/test/poll-rate", requireSVID(handleTestPollRate)).Methods("PUT")
+	router.HandleFunc("/v1alpha2/margo/api/v1/test/port-443", requireSVID(handleTestPort443)).Methods("GET")
 
 	certFile := os.Getenv("MIAF_SERVER_CERT")
 	keyFile := os.Getenv("MIAF_SERVER_KEY")
@@ -833,4 +834,49 @@ func startMIAFServer(router *mux.Router) {
 			log.Fatalf("[MIAF] listener stopped: %v", err)
 		}
 	}()
+	if port != ":443" {
+		go servePort443(server, certFile, keyFile)
+	}
+}
+
+// MARGO-DEV-MGMT-003: the WFM Client uses port 443 for Management Interface
+// traffic. The mock serves the Management Interface on port 443 as well when
+// it may bind that port (root, CAP_NET_BIND_SERVICE, or
+// net.ipv4.ip_unprivileged_port_start at most 443); the journal records the
+// port of every request.
+var (
+	port443Mu  sync.Mutex
+	port443Err = "not started"
+)
+
+func servePort443(server *http.Server, certFile, keyFile string) {
+	ln, err := net.Listen("tcp", ":443")
+	port443Mu.Lock()
+	if err != nil {
+		port443Err = err.Error()
+	} else {
+		port443Err = ""
+	}
+	port443Mu.Unlock()
+	if err != nil {
+		log.Printf("[MIAF] no listener on port 443 (the port-443 scenario will be NOT RUN): %v", err)
+		return
+	}
+	log.Printf("🔐 MIAF (mTLS) listener also on https://localhost:443")
+	if err := server.ServeTLS(capturingListener{ln}, certFile, keyFile); err != nil && err != http.ErrServerClosed {
+		log.Printf("[MIAF] port 443 listener stopped: %v", err)
+	}
+}
+
+// GET /v1alpha2/margo/api/v1/test/port-443 — NOT part of the Margo spec:
+// 200 when the mock serves the Management Interface on port 443, else 409.
+func handleTestPort443(w http.ResponseWriter, r *http.Request) {
+	port443Mu.Lock()
+	reason := port443Err
+	port443Mu.Unlock()
+	if reason != "" {
+		respondProblem(w, r, 409, "", "Conflict", "The mock WFM does not listen on port 443: "+reason)
+		return
+	}
+	respondJSON(w, 200, map[string]interface{}{"port": 443, "listening": true})
 }
