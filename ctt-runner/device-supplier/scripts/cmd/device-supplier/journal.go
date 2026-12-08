@@ -83,6 +83,13 @@ type JournalEntry struct {
 	ConnOutlivedSVID       string `json:"conn_outlived_svid,omitempty"`
 	ResumptionOutlivedSVID string `json:"resumption_outlived_svid,omitempty"`
 	ShortLivedExpired      bool   `json:"short_lived_expired,omitempty"`
+	// ConnBeyondLimit: the connection (or resumed session) was authenticated
+	// by the short-lived SVID and is still in service later after its expiry
+	// than the connection-lifetime limit allows (see beyondLifetimeLimit).
+	ConnBeyondLimit string `json:"conn_beyond_limit,omitempty"`
+	// PastLifetimeLimit: the request came after that limit had passed for the
+	// short-lived SVID, so a connection it authenticated would be beyond it.
+	PastLifetimeLimit bool `json:"past_lifetime_limit,omitempty"`
 	// Telemetry (/ctt/otlp/v1/<signal>): the observability-content verdicts per
 	// group after this push (telemetry.go).
 	Telemetry map[string]string `json:"telemetry,omitempty"`
@@ -277,9 +284,10 @@ func journaled(next http.Handler) http.Handler {
 				recordProbeFacts(deploymentID, "", obj, now)
 			}
 		}
-		var outlived, resumedOutlived string
+		var outlived, resumedOutlived, beyondLimit string
 		if v, ok := authNotAfter.Load(r.RemoteAddr); ok && r.TLS != nil {
 			if na := v.(time.Time); time.Now().After(na) {
+				beyondLimit = beyondLifetimeLimit(na)
 				detail := fmt.Sprintf("sent %.0f s after the WFM SVID that authenticated this connection expired (%s)", time.Since(na).Seconds(), na.UTC().Format(time.RFC3339))
 				if r.TLS.DidResume {
 					resumedOutlived = "resumed a session whose original handshake was authenticated by an expired WFM SVID: " + detail
@@ -290,6 +298,7 @@ func journaled(next http.Handler) http.Handler {
 		}
 		untrustedMu.Lock()
 		slExpired := !shortLivedExpires.IsZero() && time.Now().After(shortLivedExpires)
+		pastLimit := shortLivedLifetime > 0 && time.Now().After(shortLivedExpires.Add(shortLivedLifetime/4))
 		untrustedMu.Unlock()
 		var polling, changed, labels string
 		switch {
@@ -320,6 +329,8 @@ func journaled(next http.Handler) http.Handler {
 			ConnOutlivedSVID:       outlived,
 			ResumptionOutlivedSVID: resumedOutlived,
 			ShortLivedExpired:      slExpired,
+			ConnBeyondLimit:        beyondLimit,
+			PastLifetimeLimit:      pastLimit,
 			Time:                   time.Now().UTC().Format(time.RFC3339),
 			Client:                 client,
 			Remote:                 remote,
@@ -511,7 +522,7 @@ var svidWindows = []*svidWindow{
 	// An SVID with the mock WFM's own SPIFFE ID that the operator minted just
 	// before the run with a short TTL: presented until it expires, so the
 	// device holds connections (and session tickets) authenticated by an SVID
-	// that then expires. MARGO-DEV-IDENT-041/042/072/084.
+	// that then expires. MARGO-DEV-IDENT-041/042/043/072/084.
 	{name: "short-lived", key: "shortLivedSeconds", certFile: "short-lived-wfm-server-svid-cert.pem", keyFile: "short-lived-wfm-server-svid-key.pem"},
 }
 
@@ -523,9 +534,31 @@ const shortLivedMaxTTL = 20 * time.Minute
 // full handshake. A resumed session carries the value of its original
 // handshake in its session ticket (see sessionHooks).
 var (
-	authNotAfter      sync.Map  // remote addr -> time.Time
-	shortLivedExpires time.Time // notAfter of the armed short-lived SVID
+	authNotAfter       sync.Map      // remote addr -> time.Time
+	shortLivedExpires  time.Time     // notAfter of the armed short-lived SVID
+	shortLivedLifetime time.Duration // its lifetime (notAfter - notBefore)
 )
+
+// beyondLifetimeLimit judges a request over a connection whose authenticating
+// WFM SVID expired at notAfter (MARGO-DEV-IDENT-042/043/072/084): the time a
+// connection stays in service after that SVID expired must be limited, and the
+// limit short relative to the SVID lifetime. rc.3 gives no number; the CTT
+// allows a quarter of the lifetime. Judged only for the short-lived SVID,
+// whose lifetime is known; "" when within the limit.
+func beyondLifetimeLimit(notAfter time.Time) string {
+	untrustedMu.Lock()
+	expires, lifetime := shortLivedExpires, shortLivedLifetime
+	untrustedMu.Unlock()
+	if lifetime <= 0 || !notAfter.Equal(expires) {
+		return ""
+	}
+	late, limit := time.Since(notAfter), lifetime/4
+	if late <= limit {
+		return ""
+	}
+	return fmt.Sprintf("in service %.0f s after the WFM SVID that authenticated it expired (%s); the limit must be short relative to that SVID's lifetime of %.0f s: at most a quarter of it, %.0f s",
+		late.Seconds(), notAfter.UTC().Format(time.RFC3339), lifetime.Seconds(), limit.Seconds())
+}
 
 // activeSVIDWindow returns the SVID window open now, if any.
 func activeSVIDWindow() *svidWindow {
@@ -633,6 +666,7 @@ func handleTestServerIdentity(w http.ResponseWriter, r *http.Request) {
 				}
 				untrustedMu.Lock()
 				shortLivedExpires = pair.Leaf.NotAfter
+				shortLivedLifetime = pair.Leaf.NotAfter.Sub(pair.Leaf.NotBefore)
 				untrustedMu.Unlock()
 				defer closeIdleMIAFConnections()
 			}

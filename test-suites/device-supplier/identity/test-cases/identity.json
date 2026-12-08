@@ -922,10 +922,11 @@
   {
     "id": "rd-31-connection-lifetime",
     "name": "Real device \u2014 a connection does not outlive the WFM SVID that authenticated it",
-    "description": "The mock WFM presents an X.509-SVID with its own SPIFFE ID that the operator minted just before the run with a short TTL (at most 20 minutes; optional file certs/short-lived-wfm-server-svid-cert.pem and -key.pem). The device connects with it; the SVID then expires. The device must not keep using a connection authenticated by that SVID after it expired (it reconnects and validates the current SVID), and must not resume a TLS session from such a handshake. NOT RUN without the file; the resumption check is NOT RUN when the device does not resume TLS sessions.",
+    "description": "The mock WFM presents an X.509-SVID with its own SPIFFE ID that the operator minted just before the run with a short TTL (at most 20 minutes; optional file certs/short-lived-wfm-server-svid-cert.pem and -key.pem). The device connects with it; the SVID then expires. The device may keep using a connection authenticated by that SVID only for a limited time after it expired: at most a quarter of the SVID's lifetime (rc.3 asks for a limit short relative to the SVID lifetime and gives no number). It must not resume a TLS session from such a handshake. NOT RUN without the file; the limit check is NOT RUN when the device sends no request after the limit has passed; the resumption check is NOT RUN when the device does not resume TLS sessions.",
     "crIds": [
       "MARGO-DEV-IDENT-041",
       "MARGO-DEV-IDENT-042",
+      "MARGO-DEV-IDENT-043",
       "MARGO-DEV-IDENT-072",
       "MARGO-DEV-IDENT-084"
     ],
@@ -1024,9 +1025,10 @@
       },
       {
         "id": "rd-31-connection-lifetime-reconnected",
-        "name": "The device does not keep using a connection after the WFM SVID that authenticated it expired",
+        "name": "The device stops using a connection authenticated by the expired SVID within a quarter of that SVID's lifetime",
         "crIds": [
           "MARGO-DEV-IDENT-042",
+          "MARGO-DEV-IDENT-043",
           "MARGO-DEV-IDENT-072",
           "MARGO-DEV-IDENT-084"
         ],
@@ -1035,13 +1037,22 @@
           "expect": "absent",
           "where": [
             {
-              "field": "conn_outlived_svid",
+              "field": "conn_beyond_limit",
               "operation": "exists"
             }
           ],
-          "after_polls": 1,
-          "within_seconds": 120,
-          "settle_seconds": 60
+          "for_seconds": 360,
+          "only_if": {
+            "path_regex": "^/api/v1/",
+            "where": [
+              {
+                "field": "past_lifetime_limit",
+                "operation": "equals",
+                "value": true
+              }
+            ]
+          },
+          "only_if_reason": "the device sent no request later than a quarter of the SVID's lifetime after it expired, so whether it still used the old connection cannot be seen"
         }
       },
       {

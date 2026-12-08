@@ -245,14 +245,6 @@
       "needs": "CTT mock MIS"
     },
     {
-      "id": "MARGO-DEV-IDENT-043",
-      "strength": "SHOULD",
-      "kind": "planned",
-      "requirement": "The connection-lifetime limit SHOULD be short relative to the SVID lifetimes in use.",
-      "check": "Connection age compared with the SVID lifetime, using the short-lived mock WFM SVID (item 9 infrastructure).",
-      "needs": "Short-lived SVID on an open connection"
-    },
-    {
       "id": "MARGO-DEV-IDENT-046",
       "strength": "MAY",
       "kind": "optional",
