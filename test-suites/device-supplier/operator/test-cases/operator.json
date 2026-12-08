@@ -173,5 +173,311 @@
         ]
       }
     ]
+  },
+  {
+    "id": "rd-36-downtime",
+    "name": "Real device \u2014 a configured downtime window is honoured",
+    "description": "The operator configures a downtime window on the device that starts now and lasts 3 minutes. Meanwhile the mock WFM answers every manifest request 503, as a WFM that is down would. During the window the device must not contact the mock WFM. After it, the device must request its manifest again: errors during the window are not acted on. If the operator reports that the device has no downtime setting, the checks FAIL: rc.3 requires the Management Interface to let the end user configure one. NOT RUN when the operator does not answer.",
+    "crIds": [
+      "MARGO-DEV-MGMT-008",
+      "MARGO-DEV-MGMT-009",
+      "MARGO-DEV-MGMT-010"
+    ],
+    "steps": [
+      {
+        "id": "rd-36-downtime-connected",
+        "name": "The device is connected to the mock WFM",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304,
+            400,
+            403,
+            404,
+            406,
+            422
+          ],
+          "within_seconds": 120
+        },
+        "extract_context": {
+          "deviceClient": "client",
+          "deviceCert": "cert.sha256"
+        }
+      },
+      {
+        "id": "rd-36-downtime-polling",
+        "name": "The device requests its manifest (it is polling the mock WFM)",
+        "observe": {
+          "method": "GET",
+          "path_regex": "^/api/v1/deployments$",
+          "status": [
+            200,
+            304
+          ],
+          "within_seconds": 180,
+          "since": "now",
+          "if_absent": "skip_scenario",
+          "skip_reason": "the device is not polling the mock WFM, so a pause in its requests would show nothing"
+        }
+      },
+      {
+        "id": "rd-36-downtime-configured",
+        "name": "The operator configures a 3-minute downtime window on the device",
+        "operator": {
+          "instruct": "Configure a downtime window on the device that starts now and lasts 3 minutes.",
+          "setting": "downtime setting",
+          "if_missing": "fail",
+          "missing_reason": "the operator reports that the device has no downtime setting; rc.3 requires the Management Interface to let the end user configure a downtime window"
+        }
+      },
+      {
+        "id": "rd-36-downtime-wfm-down",
+        "name": "Mock WFM: answer every manifest request 503 during the downtime window",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/fault?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "route": "deployments",
+          "status": 503,
+          "count": 1000
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "count",
+            "operation": "is_number"
+          }
+        ]
+      },
+      {
+        "id": "rd-36-downtime-quiet",
+        "name": "The device does not contact the mock WFM during the downtime window",
+        "crIds": [
+          "MARGO-DEV-MGMT-008",
+          "MARGO-DEV-MGMT-009"
+        ],
+        "observe": {
+          "expect": "absent",
+          "path_regex": "^/api/v1/",
+          "for_seconds": 120
+        }
+      },
+      {
+        "id": "rd-36-downtime-wfm-up",
+        "name": "Mock WFM: answer manifest requests normally again",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/fault?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "route": "deployments",
+          "status": 503,
+          "count": 0
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "count",
+            "operation": "is_number"
+          }
+        ]
+      },
+      {
+        "id": "rd-36-downtime-resumed",
+        "name": "After the downtime window, the device requests its manifest again (errors during the window are not acted on)",
+        "crIds": [
+          "MARGO-DEV-MGMT-010"
+        ],
+        "observe": {
+          "method": "GET",
+          "path_regex": "^/api/v1/deployments$",
+          "status": [
+            200,
+            304
+          ],
+          "within_seconds": 240
+        }
+      }
+    ]
+  },
+  {
+    "id": "rd-37-polling-period",
+    "name": "Real device \u2014 the configured polling interval period is honoured",
+    "description": "The operator sets the device's polling interval period so that the current hour is outside it. For 3 minutes the device must not request its manifest. The operator then sets the period back. If the operator reports that the device has no polling interval period setting, the check FAILs: rc.3 requires the Management Interface to let the end user configure one. NOT RUN when the operator does not answer.",
+    "crIds": [
+      "MARGO-DEV-MGMT-011"
+    ],
+    "steps": [
+      {
+        "id": "rd-37-polling-period-connected",
+        "name": "The device is connected to the mock WFM",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304,
+            400,
+            403,
+            404,
+            406,
+            422
+          ],
+          "within_seconds": 120
+        },
+        "extract_context": {
+          "deviceClient": "client",
+          "deviceCert": "cert.sha256"
+        }
+      },
+      {
+        "id": "rd-37-polling-period-polling",
+        "name": "The device requests its manifest (it is polling the mock WFM)",
+        "observe": {
+          "method": "GET",
+          "path_regex": "^/api/v1/deployments$",
+          "status": [
+            200,
+            304
+          ],
+          "within_seconds": 180,
+          "since": "now",
+          "if_absent": "skip_scenario",
+          "skip_reason": "the device is not polling the mock WFM, so a pause in its requests would show nothing"
+        }
+      },
+      {
+        "id": "rd-37-polling-period-configured",
+        "name": "The operator sets a polling interval period that excludes the current hour",
+        "operator": {
+          "instruct": "Set the device's polling interval period so that the current hour is outside it (for example, a period that starts at the next hour).",
+          "setting": "polling interval period setting",
+          "if_missing": "fail",
+          "missing_reason": "the operator reports that the device has no polling interval period setting; rc.3 requires the Management Interface to let the end user configure the hours in which the device checks for updates"
+        }
+      },
+      {
+        "id": "rd-37-polling-period-outside",
+        "name": "The device does not request its manifest outside its polling interval period",
+        "crIds": [
+          "MARGO-DEV-MGMT-011"
+        ],
+        "observe": {
+          "expect": "absent",
+          "method": "GET",
+          "path_regex": "^/api/v1/deployments$",
+          "for_seconds": 180
+        }
+      },
+      {
+        "id": "rd-37-polling-period-restored",
+        "name": "The operator sets the polling interval period back (the device requests its manifest again)",
+        "observe": {
+          "method": "GET",
+          "path_regex": "^/api/v1/deployments$",
+          "status": [
+            200,
+            304
+          ],
+          "within_seconds": 300,
+          "instruct": "Set the device's polling interval period back so that it includes the current hour.",
+          "if_absent": "skip",
+          "skip_reason": "the device did not request its manifest again after the polling interval period was set back"
+        }
+      }
+    ]
+  },
+  {
+    "id": "rd-38-wfm-allow-list",
+    "name": "Real device \u2014 removing the WFM from the device's authorized WFMs takes effect on the next request",
+    "description": "The operator removes the mock WFM's SPIFFE ID from the device's list of authorized WFMs without restarting the device. A device that re-evaluates its authorization policy on each request stops sending requests at once, also on a connection it already holds. The operator then adds the mock WFM back. NOT RUN when the device keeps no list of authorized WFMs or the operator does not answer.",
+    "crIds": [
+      "MARGO-DEV-IDENT-044"
+    ],
+    "steps": [
+      {
+        "id": "rd-38-wfm-allow-list-connected",
+        "name": "The device is connected to the mock WFM",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304,
+            400,
+            403,
+            404,
+            406,
+            422
+          ],
+          "within_seconds": 120
+        },
+        "extract_context": {
+          "deviceClient": "client",
+          "deviceCert": "cert.sha256"
+        }
+      },
+      {
+        "id": "rd-38-wfm-allow-list-polling",
+        "name": "The device requests its manifest (it is polling the mock WFM)",
+        "observe": {
+          "method": "GET",
+          "path_regex": "^/api/v1/deployments$",
+          "status": [
+            200,
+            304
+          ],
+          "within_seconds": 180,
+          "since": "now",
+          "if_absent": "skip_scenario",
+          "skip_reason": "the device is not polling the mock WFM, so a pause in its requests would show nothing"
+        }
+      },
+      {
+        "id": "rd-38-wfm-allow-list-removed",
+        "name": "The operator removes the mock WFM from the device's authorized WFMs, without restarting the device",
+        "operator": {
+          "instruct": "Remove the mock WFM's SPIFFE ID from the device's list of authorized WFMs, without restarting the device.",
+          "setting": "list of authorized WFMs",
+          "if_missing": "skip",
+          "missing_reason": "the device keeps no list of authorized WFMs, so there is no local authorization policy to re-evaluate"
+        }
+      },
+      {
+        "id": "rd-38-wfm-allow-list-refused",
+        "name": "No request reaches the mock WFM once it is no longer authorized (the policy is re-evaluated on each request)",
+        "crIds": [
+          "MARGO-DEV-IDENT-044"
+        ],
+        "observe": {
+          "expect": "absent",
+          "path_regex": "^/api/v1/",
+          "for_seconds": 120
+        }
+      },
+      {
+        "id": "rd-38-wfm-allow-list-restored",
+        "name": "The operator adds the mock WFM back (the device contacts it again)",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304
+          ],
+          "within_seconds": 300,
+          "instruct": "Add the mock WFM's SPIFFE ID back to the device's list of authorized WFMs.",
+          "if_absent": "skip",
+          "skip_reason": "the device did not contact the mock WFM again after it was added back"
+        }
+      }
+    ]
   }
 ]

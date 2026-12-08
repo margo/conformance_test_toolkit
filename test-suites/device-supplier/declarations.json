@@ -253,14 +253,6 @@
       "needs": "Short-lived SVID on an open connection"
     },
     {
-      "id": "MARGO-DEV-IDENT-044",
-      "strength": "SHOULD",
-      "kind": "planned",
-      "requirement": "A verifier SHOULD re-evaluate its local authorization policy for the peer SPIFFE ID on each request.",
-      "check": "The operator removes the mock WFM from the device's allow list while the device keeps a connection open; the next request must not be accepted.",
-      "needs": "Operator step"
-    },
-    {
       "id": "MARGO-DEV-IDENT-046",
       "strength": "MAY",
       "kind": "optional",
@@ -499,38 +491,6 @@
       "note": "How the device uses the problem type internally (programmatic handling, opaque string); no behaviour on the wire tells it apart.",
       "answer": "",
       "evidence": ""
-    },
-    {
-      "id": "MARGO-DEV-MGMT-008",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "The WFM Client interface patterns MUST support extended device communication downtime.",
-      "check": "The operator configures a downtime window or polling period on the device; the mock checks there are no requests (or errors acted on) inside it.",
-      "needs": "Operator step"
-    },
-    {
-      "id": "MARGO-DEV-MGMT-009",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "The device's management client MUST honor an end-user-configurable downtime configuration so that it does not retry communication during a known downtime.",
-      "check": "The operator configures a downtime window or polling period on the device; the mock checks there are no requests (or errors acted on) inside it.",
-      "needs": "Operator step"
-    },
-    {
-      "id": "MARGO-DEV-MGMT-010",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "The device's management client MUST ignore communication errors during the configured downtime period.",
-      "check": "The operator configures a downtime window or polling period on the device; the mock checks there are no requests (or errors acted on) inside it.",
-      "needs": "Operator step"
-    },
-    {
-      "id": "MARGO-DEV-MGMT-011",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "The device's management client MUST honor an end-user-configurable Polling Interval Period defining the hours in which it checks for desired-state updates.",
-      "check": "The operator configures a downtime window or polling period on the device; the mock checks there are no requests (or errors acted on) inside it.",
-      "needs": "Operator step"
     },
     {
       "id": "MARGO-DEV-MGMT-014",

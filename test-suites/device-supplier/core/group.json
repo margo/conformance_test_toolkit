@@ -285,6 +285,26 @@
     "rd-35-gateway-placement-child-device-id",
     "rd-35-gateway-placement-connected",
     "rd-35-gateway-placement-gateway",
-    "rd-35-gateway-placement-restore"
+    "rd-35-gateway-placement-restore",
+    "rd-36-downtime",
+    "rd-36-downtime-configured",
+    "rd-36-downtime-connected",
+    "rd-36-downtime-polling",
+    "rd-36-downtime-quiet",
+    "rd-36-downtime-resumed",
+    "rd-36-downtime-wfm-down",
+    "rd-36-downtime-wfm-up",
+    "rd-37-polling-period",
+    "rd-37-polling-period-configured",
+    "rd-37-polling-period-connected",
+    "rd-37-polling-period-outside",
+    "rd-37-polling-period-polling",
+    "rd-37-polling-period-restored",
+    "rd-38-wfm-allow-list",
+    "rd-38-wfm-allow-list-connected",
+    "rd-38-wfm-allow-list-polling",
+    "rd-38-wfm-allow-list-refused",
+    "rd-38-wfm-allow-list-removed",
+    "rd-38-wfm-allow-list-restored"
   ]
 }

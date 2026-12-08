@@ -25,6 +25,26 @@
     "rd-30-polling-rate-connected",
     "rd-30-polling-rate-rate",
     "rd-30-polling-rate-restarted",
-    "rd-30-polling-rate-stop"
+    "rd-30-polling-rate-stop",
+    "rd-36-downtime",
+    "rd-36-downtime-configured",
+    "rd-36-downtime-connected",
+    "rd-36-downtime-polling",
+    "rd-36-downtime-quiet",
+    "rd-36-downtime-resumed",
+    "rd-36-downtime-wfm-down",
+    "rd-36-downtime-wfm-up",
+    "rd-37-polling-period",
+    "rd-37-polling-period-configured",
+    "rd-37-polling-period-connected",
+    "rd-37-polling-period-outside",
+    "rd-37-polling-period-polling",
+    "rd-37-polling-period-restored",
+    "rd-38-wfm-allow-list",
+    "rd-38-wfm-allow-list-connected",
+    "rd-38-wfm-allow-list-polling",
+    "rd-38-wfm-allow-list-refused",
+    "rd-38-wfm-allow-list-removed",
+    "rd-38-wfm-allow-list-restored"
   ]
 }

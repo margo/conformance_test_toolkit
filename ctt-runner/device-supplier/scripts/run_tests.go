@@ -133,6 +133,9 @@ type TestStep struct {
 	// Observe: instead of sending a request, judge what a real device sent to
 	// the mock WFM (see observe.go).
 	Observe *ObserveSpec `json:"observe,omitempty"`
+	// Operator: the person running the CTT changes a device setting the
+	// device does not report, and confirms it (see operator_prompt.go).
+	Operator *OperatorSpec `json:"operator,omitempty"`
 	// Poll retries this step until all Until conditions are met or TimeoutSeconds
 	// elapses. Mirrors the wfm-supplier JS runner's poll field.
 	Poll *PollConfig `json:"poll,omitempty"`
@@ -356,7 +359,7 @@ func runScenarioSteps(scenario TestScenario, ctx *TestContext, stepFilter string
 			}
 		}
 
-		if result.Status == "pass" && step.Observe != nil {
+		if result.Status == "pass" && (step.Observe != nil || step.Operator != nil) {
 			fmt.Printf("    ✅ PASS - %s\n", result.Reason)
 			pass++
 		} else if result.Status == "pass" {
@@ -448,6 +451,12 @@ func runFlexibleOrder(scenarios []TestScenario, scenarioFilter, stepFilter strin
 // runStep wraps executeStep with optional poll/retry logic (step.Poll).
 // When Poll is nil it behaves identically to a direct executeStep call.
 func runStep(step TestStep, ctx *TestContext) TestResult {
+	if r, failed := failedScenario(step, ctx); failed {
+		return r
+	}
+	if step.Operator != nil {
+		return runOperator(step, ctx)
+	}
 	if step.Observe != nil {
 		return runObserve(step, ctx)
 	}
