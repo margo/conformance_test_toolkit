@@ -112,6 +112,11 @@ ValidateHelmChartAPIVersion(
     report,
 )
 
+ValidateHelmExcludedFunctions(
+    app,
+    report,
+)
+
     return nil
 }
 
@@ -1594,6 +1599,195 @@ func ValidateHelmChartAPIVersion(
     report *ValidationReport,
 ) {
 
+    ForEachHelmComponent(
+        app,
+        report,
+        "CAND-APP-DEVREQ-001",
+        func(c Component) string {
+            return fmt.Sprintf(
+                "Chart.yaml apiVersion (%s)",
+                c.Name,
+            )
+        },
+        func(
+            dir string,
+            component Component,
+            report *ValidationReport,
+        ) error {
+
+            var chartYaml string
+
+            err := filepath.Walk(
+                dir,
+                func(path string, info os.FileInfo, err error) error {
+
+                    if err != nil || info.IsDir() {
+                        return nil
+                    }
+
+                    if info.Name() == "Chart.yaml" {
+                        chartYaml = path
+                    }
+
+                    return nil
+                },
+            )
+
+            if err != nil {
+                return err
+            }
+
+            if chartYaml == "" {
+                return fmt.Errorf(
+                    "Chart.yaml not found",
+                )
+            }
+
+            data, err := os.ReadFile(chartYaml)
+            if err != nil {
+                return err
+            }
+
+            var chart struct {
+                APIVersion string `yaml:"apiVersion"`
+            }
+
+            if err := yaml.Unmarshal(
+                data,
+                &chart,
+            ); err != nil {
+                return err
+            }
+
+            if chart.APIVersion != "v2" {
+
+                report.Fail(
+                    chart.APIVersion,
+                    "Helm chart MUST use apiVersion v2.",
+                )
+
+                return nil
+            }
+
+            report.Pass(
+                "v2",
+                "Helm chart uses apiVersion v2.",
+            )
+
+            return nil
+        },
+    )
+}
+func ValidateHelmExcludedFunctions(
+    app *ApplicationDescription,
+    report *ValidationReport,
+) {
+
+    ForEachHelmComponent(
+        app,
+        report,
+        "CAND-APP-DEVREQ-002",
+        func(c Component) string {
+            return fmt.Sprintf(
+                "Excluded Helm functionality (%s)",
+                c.Name,
+            )
+        },
+        func(
+            dir string,
+            component Component,
+            report *ValidationReport,
+        ) error {
+
+            var findings []string
+
+            _ = filepath.Walk(
+                dir,
+                func(path string, info os.FileInfo, err error) error {
+
+                    if err != nil || info.IsDir() {
+                        return nil
+                    }
+
+                    data, err := os.ReadFile(path)
+                    if err != nil {
+                        return nil
+                    }
+
+                    content := string(data)
+
+                    if strings.Contains(
+                        content,
+                        "{{ lookup",
+                    ) {
+
+                        findings = append(
+                            findings,
+                            "lookup function",
+                        )
+                    }
+
+                    if strings.Contains(
+                        content,
+                        "helm.sh/hook",
+                    ) {
+
+                        findings = append(
+                            findings,
+                            "helm hook",
+                        )
+                    }
+
+                    return nil
+                },
+            )
+
+            crdsDir := filepath.Join(
+                dir,
+                "crds",
+            )
+
+            if stat, err := os.Stat(crdsDir); err == nil &&
+                stat.IsDir() {
+
+                findings = append(
+                    findings,
+                    "crds directory",
+                )
+            }
+
+            if len(findings) > 0 {
+
+                report.Fail(
+                    strings.Join(findings, ", "),
+                    "Helm chart uses functionality excluded by Margo.",
+                )
+
+                return nil
+            }
+
+            report.Pass(
+                "none",
+                "No excluded Helm functionality found.",
+            )
+
+            return nil
+        },
+    )
+}
+
+func ForEachHelmComponent(
+    app *ApplicationDescription,
+    report *ValidationReport,
+    crid string,
+    title func(Component) string,
+    validator func(
+        dir string,
+        component Component,
+        report *ValidationReport,
+    ) error,
+) {
+
     for _, profile := range app.DeploymentProfile {
 
         if profile.Type != "helm" {
@@ -1606,10 +1800,10 @@ func ValidateHelmChartAPIVersion(
             revision, _ := component.Properties["revision"].(string)
 
             report.Check(
-                "CAND-APP-DEVREQ-001",
-                fmt.Sprintf("Chart.yaml apiVersion (%s)", component.Name),
+                crid,
+                title(component),
                 "helm",
-                "v2",
+                "",
             )
 
             if repository == "" || revision == "" {
@@ -1626,94 +1820,16 @@ func ValidateHelmChartAPIVersion(
             ref := strings.TrimPrefix(
                 repository,
                 schemeOCI,
-            )
-
-            if revision != "" {
-                ref += ":" + revision
-            }
+            ) + ":" + revision
 
             err := WithPulledArtifact(
                 ref,
                 func(dir string) error {
-
-                    var chartYaml string
-
-                    err := filepath.Walk(
+                    return validator(
                         dir,
-                        func(path string, info os.FileInfo, err error) error {
-
-                            if err != nil {
-                                return nil
-                            }
-
-                            if info.IsDir() {
-                                return nil
-                            }
-
-                            if info.Name() == "Chart.yaml" {
-                                chartYaml = path
-                            }
-
-                            return nil
-                        },
+                        component,
+                        report,
                     )
-
-                    if err != nil {
-                        return err
-                    }
-
-                    filepath.Walk(
-    dir,
-    func(path string, info os.FileInfo, err error) error {
-
-        if err == nil {
-            fmt.Println("FILE:", path)
-        }
-
-        return nil
-    },
-)
-                    if chartYaml == "" {
-                        return fmt.Errorf(
-                            "Chart.yaml not found",
-                        )
-                    }
-
-                    data, err := os.ReadFile(
-                        chartYaml,
-                    )
-
-                    if err != nil {
-                        return err
-                    }
-
-                    var chart struct {
-                        APIVersion string `yaml:"apiVersion"`
-                    }
-
-                    if err := yaml.Unmarshal(
-                        data,
-                        &chart,
-                    ); err != nil {
-                        return err
-                    }
-
-                    if chart.APIVersion != "v2" {
-
-                        report.Fail(
-                            chart.APIVersion,
-                            "Helm chart MUST use apiVersion v2.",
-                        )
-
-                        return nil
-                    }
-
-                    report.Pass(
-                        "v2",
-                        "Helm chart uses apiVersion v2.",
-                    )
-
-                    return nil
                 },
             )
 
