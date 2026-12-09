@@ -7,6 +7,7 @@ import (
     "regexp"
     "strconv"
     "strings"
+    "path/filepath"
 
     "gopkg.in/yaml.v3"
 )
@@ -101,8 +102,20 @@ ValidateReleaseNotesFile(
     report,
     messages,
 )
+ValidateSelectSchemaOptions(
+    raw,
+    report,
+    messages,
+)
+ValidateHelmChartAPIVersion(
+    app,
+    report,
+)
+
     return nil
 }
+
+
 func typeClass(v any) string {
 
     switch v.(type) {
@@ -1518,6 +1531,200 @@ func ValidateReleaseNotesFile(
                 name,
                 msg.Fail.Invalid,
             )
+        }
+    }
+}
+
+func ValidateSelectSchemaOptions(
+    raw map[string]any,
+    report *ValidationReport,
+    messages map[string]ValidationMessage,
+) {
+    msg := messages["configuration.schema.options"]
+
+    schemas := GetValues(
+        raw,
+        "configuration.schema",
+    )
+
+    for _, s := range schemas {
+
+        schema, ok := s.(map[string]any)
+        if !ok {
+            continue
+        }
+
+        validationType, _ := schema["validationType"].(string)
+
+        if validationType != "select" {
+            continue
+        }
+
+        check(
+            report,
+            msg.CRID,
+            "configuration.schema.options",
+            msg.Check.Datatype,
+            msg.Check.Expected,
+        )
+
+        options, ok := schema["options"].([]any)
+
+        if !ok || len(options) == 0 {
+
+            fail(
+                report,
+                "(missing)",
+                msg.Fail.Missing,
+            )
+
+            continue
+        }
+
+        pass(
+            report,
+            fmt.Sprintf("%d option(s)", len(options)),
+            msg.Pass.Description,
+        )
+    }
+}
+
+func ValidateHelmChartAPIVersion(
+    app *ApplicationDescription,
+    report *ValidationReport,
+) {
+
+    for _, profile := range app.DeploymentProfile {
+
+        if profile.Type != "helm" {
+            continue
+        }
+
+        for _, component := range profile.Components {
+
+            repository, _ := component.Properties["repository"].(string)
+            revision, _ := component.Properties["revision"].(string)
+
+            report.Check(
+                "CAND-APP-DEVREQ-001",
+                fmt.Sprintf("Chart.yaml apiVersion (%s)", component.Name),
+                "helm",
+                "v2",
+            )
+
+            if repository == "" || revision == "" {
+
+                report.Mark(
+                    "NOT RUN",
+                    "-",
+                    "Repository or revision missing.",
+                )
+
+                continue
+            }
+
+            ref := strings.TrimPrefix(
+                repository,
+                schemeOCI,
+            )
+
+            if revision != "" {
+                ref += ":" + revision
+            }
+
+            err := WithPulledArtifact(
+                ref,
+                func(dir string) error {
+
+                    var chartYaml string
+
+                    err := filepath.Walk(
+                        dir,
+                        func(path string, info os.FileInfo, err error) error {
+
+                            if err != nil {
+                                return nil
+                            }
+
+                            if info.IsDir() {
+                                return nil
+                            }
+
+                            if info.Name() == "Chart.yaml" {
+                                chartYaml = path
+                            }
+
+                            return nil
+                        },
+                    )
+
+                    if err != nil {
+                        return err
+                    }
+
+                    filepath.Walk(
+    dir,
+    func(path string, info os.FileInfo, err error) error {
+
+        if err == nil {
+            fmt.Println("FILE:", path)
+        }
+
+        return nil
+    },
+)
+                    if chartYaml == "" {
+                        return fmt.Errorf(
+                            "Chart.yaml not found",
+                        )
+                    }
+
+                    data, err := os.ReadFile(
+                        chartYaml,
+                    )
+
+                    if err != nil {
+                        return err
+                    }
+
+                    var chart struct {
+                        APIVersion string `yaml:"apiVersion"`
+                    }
+
+                    if err := yaml.Unmarshal(
+                        data,
+                        &chart,
+                    ); err != nil {
+                        return err
+                    }
+
+                    if chart.APIVersion != "v2" {
+
+                        report.Fail(
+                            chart.APIVersion,
+                            "Helm chart MUST use apiVersion v2.",
+                        )
+
+                        return nil
+                    }
+
+                    report.Pass(
+                        "v2",
+                        "Helm chart uses apiVersion v2.",
+                    )
+
+                    return nil
+                },
+            )
+
+            if err != nil {
+
+                report.Mark(
+                    "NOT RUN",
+                    "-",
+                    err.Error(),
+                )
+            }
         }
     }
 }

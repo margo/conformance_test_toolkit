@@ -85,6 +85,24 @@ func IsOCIReference(input string) bool {
     return strings.Contains(input, "/") &&
         (strings.Contains(input, ":") || strings.Contains(input, "@"))
 }
+func WithPulledArtifact(
+    ref string,
+    fn func(dir string) error,
+) error {
+
+    dir, err := os.MkdirTemp("", "artifact-*")
+    if err != nil {
+        return err
+    }
+
+    defer os.RemoveAll(dir)
+
+    if err := PullApplicationPackage(ref, dir); err != nil {
+        return err
+    }
+
+    return fn(dir)
+}
 
 // PullApplicationPackage downloads the Application Package with ORAS into dir:
 // every layer with a file name (title annotation) becomes a file in dir.

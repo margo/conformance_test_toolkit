@@ -557,3 +557,16 @@ metadata.catalog.application.releaseNotes:
 
   fail:
     invalid: Release notes should use .md, .markdown or .pdf.
+
+configuration.schema.options:
+  crId: MARGO-APP-APPDESC-042
+
+  check:
+    datatype: array
+    expected: SelectValidationSchema must define one or more options
+
+  pass:
+    description: SelectValidationSchema defines options.
+
+  fail:
+    missing: SelectValidationSchema must define options.

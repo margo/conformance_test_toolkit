@@ -143,7 +143,7 @@ func validateOTLP(
 ) {
 
     report.Check(
-        "MARGO-APP-OBS-001, CAND-APP-OBS-004",
+        "MARGO-APP-OBS-001, CAND-APP-OBS-003, CAND-APP-OBS-004",
         fmt.Sprintf("OpenTelemetry export of component '%s'", name),
         "observability",
         "Metrics, traces and logs for OpenTelemetry are sent to the collector using OTLP",
