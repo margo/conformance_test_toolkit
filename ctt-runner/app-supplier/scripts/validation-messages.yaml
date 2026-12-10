@@ -12,7 +12,7 @@ apiVersion:
     invalid: API version MUST be v1.
 
 id:
-  crId: MARGO-APP-APPDESC-002, MARGO-APP-APPDESC-048, MARGO-APP-APPDESC-049, CAND-APP-APPDESC-002
+  crId: MARGO-APP-APPDESC-002, MARGO-APP-APPDESC-048, MARGO-APP-APPDESC-049, CAND-APP-APPDESC-002, MARGO-APP-APPDESC-055
   check:
     datatype: string
     expected: lowercase letters, numbers and dashes only, max length=200
@@ -87,10 +87,10 @@ deploymentProfiles:
     missing: At least one deployment profile is required.
 
 deploymentProfiles.type:
-  crId: MARGO-APP-APPDESC-010
+  crId: MARGO-APP-APPDESC-010, MARGO-APP-APPDESC-043
   check:
     datatype: string
-    expected: helm | compose
+    expected: helm | compose | custom
 
   pass:
     description: Deployment profile type conforms to the supported deployment specifications.
@@ -124,7 +124,7 @@ deploymentProfiles.components:
     missing: Deployment profile does not contain any component definitions.
 
 deploymentProfiles.components.name:
-  crId: MARGO-APP-APPDESC-030,MARGO-APP-APPDESC-053, CAND-APP-APPDESC-010
+  crId: MARGO-APP-APPDESC-030,MARGO-APP-APPDESC-053, CAND-APP-APPDESC-010, MARGO-APP-APPDESC-058
   check:
     datatype: string
     expected: Required (non-empty)

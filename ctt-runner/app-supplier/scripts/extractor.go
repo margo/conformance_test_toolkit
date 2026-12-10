@@ -4,9 +4,11 @@ import (
     "archive/tar"
     "archive/zip"
     "compress/gzip"
+    "fmt"
     "io"
     "os"
     "path/filepath"
+    "strings"
 )
 
 // ExtractZip extracts all files and directories from a ZIP archive into the specified destination.
@@ -48,15 +50,20 @@ func ExtractTarGz(src, dest string) error {
     if err != nil {
         return err
     }
+    defer file.Close()
 
     gzr, err := gzip.NewReader(file)
     if err != nil {
         return err
     }
+    defer gzr.Close()
 
     tr := tar.NewReader(gzr)
 
+    cleanDest := filepath.Clean(dest)
+
     for {
+
         header, err := tr.Next()
 
         if err == io.EOF {
@@ -67,19 +74,63 @@ func ExtractTarGz(src, dest string) error {
             return err
         }
 
-        target := filepath.Join(dest, header.Name)
+        target := filepath.Join(
+            cleanDest,
+            header.Name,
+        )
+
+        cleanTarget := filepath.Clean(target)
+
+        if cleanTarget != cleanDest &&
+            !strings.HasPrefix(
+                cleanTarget,
+                cleanDest+string(os.PathSeparator),
+            ) {
+
+            return fmt.Errorf(
+                "illegal archive path: %s",
+                header.Name,
+            )
+        }
 
         switch header.Typeflag {
 
         case tar.TypeDir:
-            os.MkdirAll(target, 0755)
+
+            if err := os.MkdirAll(
+                cleanTarget,
+                0755,
+            ); err != nil {
+
+                return err
+            }
 
         case tar.TypeReg:
-            os.MkdirAll(filepath.Dir(target), 0755)
 
-            f, _ := os.Create(target)
+            if err := os.MkdirAll(
+                filepath.Dir(cleanTarget),
+                0755,
+            ); err != nil {
 
-            io.Copy(f, tr)
+                return err
+            }
+
+            f, err := os.Create(
+                cleanTarget,
+            )
+
+            if err != nil {
+                return err
+            }
+
+            if _, err := io.Copy(
+                f,
+                tr,
+            ); err != nil {
+
+                f.Close()
+                return err
+            }
 
             f.Close()
         }

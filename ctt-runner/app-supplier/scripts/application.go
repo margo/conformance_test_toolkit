@@ -7,7 +7,7 @@ import (
     "regexp"
     "strconv"
     "strings"
-    "path/filepath"
+    // "path/filepath"
 
     "gopkg.in/yaml.v3"
 )
@@ -107,15 +107,23 @@ ValidateSelectSchemaOptions(
     report,
     messages,
 )
-ValidateHelmChartAPIVersion(
+ValidateCustomProfiles(
     app,
     report,
 )
+ValidateExtensionPlacement(
+    raw,
+    report,
+)
+// ValidateHelmChartAPIVersion(
+//     app,
+//     report,
+// )
 
-ValidateHelmExcludedFunctions(
-    app,
-    report,
-)
+// ValidateHelmExcludedFunctions(
+//     app,
+//     report,
+// )
 
     return nil
 }
@@ -1024,7 +1032,20 @@ func validateContainsOperator(
         msg028.Check.Expected,
     )
 
-    itemSelector, ok := expr["itemSelector"].(map[string]any)
+ itemSelector, ok := expr["itemSelector"].(map[string]any)
+
+if !ok {
+
+    fail(
+        report,
+        "(missing)",
+        msg028.Fail.Missing,
+    )
+
+} else {
+
+    matchExpr, ok :=
+        itemSelector["matchExpressions"].([]any)
 
     if !ok {
 
@@ -1034,33 +1055,29 @@ func validateContainsOperator(
             msg028.Fail.Missing,
         )
 
+    } else if len(matchExpr) == 0 {
+
+        fail(
+            report,
+            "0 expressions",
+            msg028.Fail.Missing,
+        )
+
     } else {
 
-        matchExpr, ok :=
-            itemSelector["matchExpressions"].([]any)
+        pass(
+            report,
+            fmt.Sprintf("%d item(s)", len(matchExpr)),
+            msg028.Pass.Description,
+        )
 
-        if !ok || len(matchExpr) == 0 {
-
-            fail(
-                report,
-                "(missing)",
-                msg028.Fail.Missing,
-            )
-
-        } else {
-
-            pass(
-                report,
-                fmt.Sprintf("%d item(s)", len(matchExpr)),
-                msg028.Pass.Description,
-            )
-            validateExpressionList(
-    matchExpr,
-    report,
-    messages,
-)
-        }
+        validateExpressionList(
+            matchExpr,
+            report,
+            messages,
+        )
     }
+}
 
     msg029 := messages["matchExpressions.contains.values"]
 
@@ -1222,7 +1239,7 @@ func ValidateExtensions(
 ) {
 
     extensionRegex := regexp.MustCompile(
-        `^x-[a-z][a-z0-9-]*$`,
+        `^x-[a-z][a-z0-9-]*-extensions$`,
     )
 
     var walkExtensions func(any)
@@ -1236,75 +1253,72 @@ func ValidateExtensions(
 
         for key, value := range m {
 
-            if strings.HasPrefix(
-                key,
-                "x-",
-            ) {
+            if strings.HasPrefix(key, "x-") {
+
                 msgName := messages["extensions.name"]
 
-check(
-    report,
-    msgName.CRID,
-    key,
-    msgName.Check.Datatype,
-    msgName.Check.Expected,
-)
-
-                if !extensionRegex.MatchString(
+                check(
+                    report,
+                    msgName.CRID,
                     key,
-                ) {
+                    msgName.Check.Datatype,
+                    msgName.Check.Expected,
+                )
 
-                   fail(
-    report,
-    key,
-    msgName.Fail.Invalid,
-)
+                if !extensionRegex.MatchString(key) {
 
-                } else {
-                    pass(
-    report,
-    key,
-    msgName.Pass.Description,
-)
-
-                   
-                }
-                msgValue := messages["extensions.value"]
-
-                    check(
+                    fail(
                         report,
-                        msgValue.CRID,
                         key,
-                        msgValue.Check.Datatype,
-                        msgValue.Check.Expected,
+                        msgName.Fail.Invalid,
                     )
 
+                } else {
+
+                    pass(
+                        report,
+                        key,
+                        msgName.Pass.Description,
+                    )
+                }
+
+                msgValue := messages["extensions.value"]
+
+                check(
+                    report,
+                    msgValue.CRID,
+                    key,
+                    msgValue.Check.Datatype,
+                    msgValue.Check.Expected,
+                )
+
                 if _, ok := value.(map[string]any); !ok {
+
                     fail(
-    report,
-    fmt.Sprintf("%T", value),
-    msgValue.Fail.Invalid,
-)
+                        report,
+                        fmt.Sprintf("%T", value),
+                        msgValue.Fail.Invalid,
+                    )
 
                 } else {
 
                     pass(
-    report,
-    "object",
-    msgValue.Pass.Description,
-)
+                        report,
+                        "object",
+                        msgValue.Pass.Description,
+                    )
                 }
+
+                // Extension content is free-form.
+                // Do NOT recurse into it.
+                continue
             }
 
-            walkExtensions(
-                value,
-            )
+            walkExtensions(value)
         }
     }
 
-    walkExtensions(
-        raw,
-    )
+    walkExtensions(raw)
 }
 
 func ValidateSchemaOptionsDataType(
@@ -1558,12 +1572,12 @@ func ValidateSelectSchemaOptions(
         if !ok {
             continue
         }
+        _, hasOptions := schema["options"]
+_, hasMultiselect := schema["multiselect"]
 
-        validationType, _ := schema["validationType"].(string)
-
-        if validationType != "select" {
-            continue
-        }
+if !hasOptions && !hasMultiselect {
+    continue
+}
 
         check(
             report,
@@ -1594,253 +1608,574 @@ func ValidateSelectSchemaOptions(
     }
 }
 
-func ValidateHelmChartAPIVersion(
+func ValidateCustomProfiles(
     app *ApplicationDescription,
     report *ValidationReport,
-) {
-
-    ForEachHelmComponent(
-        app,
-        report,
-        "CAND-APP-DEVREQ-001",
-        func(c Component) string {
-            return fmt.Sprintf(
-                "Chart.yaml apiVersion (%s)",
-                c.Name,
-            )
-        },
-        func(
-            dir string,
-            component Component,
-            report *ValidationReport,
-        ) error {
-
-            var chartYaml string
-
-            err := filepath.Walk(
-                dir,
-                func(path string, info os.FileInfo, err error) error {
-
-                    if err != nil || info.IsDir() {
-                        return nil
-                    }
-
-                    if info.Name() == "Chart.yaml" {
-                        chartYaml = path
-                    }
-
-                    return nil
-                },
-            )
-
-            if err != nil {
-                return err
-            }
-
-            if chartYaml == "" {
-                return fmt.Errorf(
-                    "Chart.yaml not found",
-                )
-            }
-
-            data, err := os.ReadFile(chartYaml)
-            if err != nil {
-                return err
-            }
-
-            var chart struct {
-                APIVersion string `yaml:"apiVersion"`
-            }
-
-            if err := yaml.Unmarshal(
-                data,
-                &chart,
-            ); err != nil {
-                return err
-            }
-
-            if chart.APIVersion != "v2" {
-
-                report.Fail(
-                    chart.APIVersion,
-                    "Helm chart MUST use apiVersion v2.",
-                )
-
-                return nil
-            }
-
-            report.Pass(
-                "v2",
-                "Helm chart uses apiVersion v2.",
-            )
-
-            return nil
-        },
-    )
-}
-func ValidateHelmExcludedFunctions(
-    app *ApplicationDescription,
-    report *ValidationReport,
-) {
-
-    ForEachHelmComponent(
-        app,
-        report,
-        "CAND-APP-DEVREQ-002",
-        func(c Component) string {
-            return fmt.Sprintf(
-                "Excluded Helm functionality (%s)",
-                c.Name,
-            )
-        },
-        func(
-            dir string,
-            component Component,
-            report *ValidationReport,
-        ) error {
-
-            var findings []string
-
-            _ = filepath.Walk(
-                dir,
-                func(path string, info os.FileInfo, err error) error {
-
-                    if err != nil || info.IsDir() {
-                        return nil
-                    }
-
-                    data, err := os.ReadFile(path)
-                    if err != nil {
-                        return nil
-                    }
-
-                    content := string(data)
-
-                    if strings.Contains(
-                        content,
-                        "{{ lookup",
-                    ) {
-
-                        findings = append(
-                            findings,
-                            "lookup function",
-                        )
-                    }
-
-                    if strings.Contains(
-                        content,
-                        "helm.sh/hook",
-                    ) {
-
-                        findings = append(
-                            findings,
-                            "helm hook",
-                        )
-                    }
-
-                    return nil
-                },
-            )
-
-            crdsDir := filepath.Join(
-                dir,
-                "crds",
-            )
-
-            if stat, err := os.Stat(crdsDir); err == nil &&
-                stat.IsDir() {
-
-                findings = append(
-                    findings,
-                    "crds directory",
-                )
-            }
-
-            if len(findings) > 0 {
-
-                report.Fail(
-                    strings.Join(findings, ", "),
-                    "Helm chart uses functionality excluded by Margo.",
-                )
-
-                return nil
-            }
-
-            report.Pass(
-                "none",
-                "No excluded Helm functionality found.",
-            )
-
-            return nil
-        },
-    )
-}
-
-func ForEachHelmComponent(
-    app *ApplicationDescription,
-    report *ValidationReport,
-    crid string,
-    title func(Component) string,
-    validator func(
-        dir string,
-        component Component,
-        report *ValidationReport,
-    ) error,
 ) {
 
     for _, profile := range app.DeploymentProfile {
 
-        if profile.Type != "helm" {
+        if profile.Type != "custom" {
             continue
+        }
+
+                //--------------------------------------------------
+        // APPDESC-044
+        //--------------------------------------------------
+
+        report.Check(
+            "MARGO-APP-APPDESC-044",
+            profile.ID,
+            "custom deployment",
+            "Custom profiles must define non-empty labelSelector matchExpressions in every eligibility rule",
+        )
+
+        rules := profile.DeviceConstraints.EligibilityRules
+
+        if len(rules) == 0 {
+
+            report.Fail(
+                "0 rules",
+                "Custom profiles MUST define at least one eligibility rule.",
+            )
+
+        } else {
+
+            valid := true
+
+            for idx, rule := range rules {
+
+                if rule.LabelSelector == nil {
+
+                    report.Fail(
+                        fmt.Sprintf("rule %d", idx),
+                        "Every eligibility rule MUST contain a labelSelector.",
+                    )
+
+                    valid = false
+                    break
+                }
+
+                if len(rule.LabelSelector.MatchExpressions) == 0 {
+
+                    report.Fail(
+                        fmt.Sprintf("rule %d", idx),
+                        "labelSelector MUST contain at least one matchExpression.",
+                    )
+
+                    valid = false
+                    break
+                }
+            }
+
+            if valid {
+
+                report.Pass(
+                    fmt.Sprintf("%d rule(s)", len(rules)),
+                    "Every eligibility rule defines a label selector.",
+                )
+            }
         }
 
         for _, component := range profile.Components {
 
-            repository, _ := component.Properties["repository"].(string)
-            revision, _ := component.Properties["revision"].(string)
-
             report.Check(
-                crid,
-                title(component),
-                "helm",
-                "",
+                "MARGO-APP-APPDESC-045, MARGO-APP-EXT-001",
+                fmt.Sprintf(
+                    "Custom component '%s'",
+                    component.Name,
+                ),
+                "custom deployment",
+                "Resolvable OCI artifact with at least one layer",
             )
 
-            if repository == "" || revision == "" {
+            if err := ValidateOCIComponent(component); err != nil {
 
-                report.Mark(
-                    "NOT RUN",
-                    "-",
-                    "Repository or revision missing.",
+                report.Fail(
+                    component.Name,
+                    err.Error(),
                 )
 
                 continue
             }
 
-            ref := strings.TrimPrefix(
-                repository,
-                schemeOCI,
-            ) + ":" + revision
+            repository, _ :=
+                component.Properties["repository"].(string)
 
-            err := WithPulledArtifact(
-                ref,
-                func(dir string) error {
-                    return validator(
-                        dir,
-                        component,
-                        report,
-                    )
-                },
+            revision, _ :=
+                component.Properties["revision"].(string)
+
+            repo, err := newRepository(
+                strings.TrimPrefix(
+                    repository,
+                    schemeOCI,
+                ) + ":" + revision,
             )
 
             if err != nil {
 
-                report.Mark(
-                    "NOT RUN",
-                    "-",
+                report.Fail(
+                    component.Name,
                     err.Error(),
+                )
+
+                continue
+            }
+
+            body, err := fetchManifest(repo)
+
+            if err != nil {
+
+                report.Fail(
+                    component.Name,
+                    err.Error(),
+                )
+
+                continue
+            }
+
+            var manifest Manifest
+
+            if err := json.Unmarshal(
+                body,
+                &manifest,
+            ); err != nil {
+
+                report.Fail(
+                    component.Name,
+                    err.Error(),
+                )
+
+                continue
+            }
+
+            if len(manifest.Layers) == 0 {
+
+                report.Fail(
+                    "0 layers",
+                    "Custom deployment artifacts MUST contain at least one OCI layer.",
+                )
+
+                continue
+            }
+
+            report.Pass(
+                fmt.Sprintf(
+                    "%d layers",
+                    len(manifest.Layers),
+                ),
+                "Custom deployment artifact resolved successfully.",
+            )
+        }
+    }
+}
+
+func ValidateExtensionPlacement(
+    raw map[string]any,
+    report *ValidationReport,
+) {
+
+    report.Check(
+        "MARGO-APP-APPDESC-046",
+        "Extension placement",
+        "extensions",
+        "Root, deployment profile root, or component root",
+    )
+
+    found := false
+    var invalid []string
+
+    var walk func(
+        node any,
+        path string,
+        extensionAllowed bool,
+    )
+
+    walk = func(
+        node any,
+        path string,
+        extensionAllowed bool,
+    ) {
+
+        switch v := node.(type) {
+
+        case map[string]any:
+
+            for k, child := range v {
+
+                if strings.HasPrefix(
+                    k,
+                    "x-",
+                ) {
+
+                    found = true
+
+                    if !extensionAllowed {
+
+                        invalid = append(
+                            invalid,
+                            path+"."+k,
+                        )
+                    }
+
+                    continue
+                }
+
+                walk(
+                    child,
+                    path+"."+k,
+                    false,
+                )
+            }
+
+        case []any:
+
+            for _, child := range v {
+
+                walk(
+                    child,
+                    path,
+                    false,
                 )
             }
         }
     }
+
+    //--------------------------------------------------
+    // root extensions allowed
+    //--------------------------------------------------
+
+    for k, v := range raw {
+
+        if strings.HasPrefix(
+            k,
+            "x-",
+        ) {
+
+            found = true
+            continue
+        }
+
+        walk(
+            v,
+            k,
+            false,
+        )
+    }
+
+    //--------------------------------------------------
+    // deployment profile root allowed
+    //--------------------------------------------------
+
+    profiles, ok := raw["deploymentProfiles"].([]any)
+
+    if ok {
+
+        for _, p := range profiles {
+
+            profile, ok := p.(map[string]any)
+
+            if !ok {
+                continue
+            }
+
+            for k, v := range profile {
+
+                if strings.HasPrefix(
+                    k,
+                    "x-",
+                ) {
+
+                    found = true
+                    continue
+                }
+
+                walk(
+                    v,
+                    "deploymentProfiles",
+                    false,
+                )
+            }
+        }
+    }
+
+    if !found {
+
+        report.Mark(
+            "N/A",
+            "-",
+            "No extensions defined.",
+        )
+
+        return
+    }
+
+    if len(invalid) > 0 {
+
+        report.Fail(
+            strings.Join(
+                invalid,
+                ", ",
+            ),
+            "WFM extensions MUST be at the root; device extensions at deployment profile or component root.",
+        )
+
+        return
+    }
+
+    report.Pass(
+        "valid placement",
+        "Extensions are declared only in allowed locations.",
+    )
 }
+
+// func ValidateHelmChartAPIVersion(
+//     app *ApplicationDescription,
+//     report *ValidationReport,
+// ) {
+
+//     ForEachHelmComponent(
+//         app,
+//         report,
+//         "CAND-APP-DEVREQ-001",
+//         func(c Component) string {
+//             return fmt.Sprintf(
+//                 "Chart.yaml apiVersion (%s)",
+//                 c.Name,
+//             )
+//         },
+//         func(
+//             dir string,
+//             component Component,
+//             report *ValidationReport,
+//         ) error {
+
+//             var chartYaml string
+
+//             err := filepath.Walk(
+//                 dir,
+//                 func(path string, info os.FileInfo, err error) error {
+
+//                     if err != nil || info.IsDir() {
+//                         return nil
+//                     }
+
+//                     if info.Name() == "Chart.yaml" {
+//                         chartYaml = path
+//                     }
+
+//                     return nil
+//                 },
+//             )
+
+//             if err != nil {
+//                 return err
+//             }
+
+//             if chartYaml == "" {
+//                 return fmt.Errorf(
+//                     "Chart.yaml not found",
+//                 )
+//             }
+
+//             data, err := os.ReadFile(chartYaml)
+//             if err != nil {
+//                 return err
+//             }
+
+//             var chart struct {
+//                 APIVersion string `yaml:"apiVersion"`
+//             }
+
+//             if err := yaml.Unmarshal(
+//                 data,
+//                 &chart,
+//             ); err != nil {
+//                 return err
+//             }
+
+//             if chart.APIVersion != "v2" {
+
+//                 report.Fail(
+//                     chart.APIVersion,
+//                     "Helm chart MUST use apiVersion v2.",
+//                 )
+
+//                 return nil
+//             }
+
+//             report.Pass(
+//                 "v2",
+//                 "Helm chart uses apiVersion v2.",
+//             )
+
+//             return nil
+//         },
+//     )
+// }
+// func ValidateHelmExcludedFunctions(
+//     app *ApplicationDescription,
+//     report *ValidationReport,
+// ) {
+
+//     ForEachHelmComponent(
+//         app,
+//         report,
+//         "CAND-APP-DEVREQ-002",
+//         func(c Component) string {
+//             return fmt.Sprintf(
+//                 "Excluded Helm functionality (%s)",
+//                 c.Name,
+//             )
+//         },
+//         func(
+//             dir string,
+//             component Component,
+//             report *ValidationReport,
+//         ) error {
+
+//             var findings []string
+
+//             _ = filepath.Walk(
+//                 dir,
+//                 func(path string, info os.FileInfo, err error) error {
+
+//                     if err != nil || info.IsDir() {
+//                         return nil
+//                     }
+
+//                     data, err := os.ReadFile(path)
+//                     if err != nil {
+//                         return nil
+//                     }
+
+//                     content := string(data)
+
+//                     if strings.Contains(
+//                         content,
+//                         "{{ lookup",
+//                     ) {
+
+//                         findings = append(
+//                             findings,
+//                             "lookup function",
+//                         )
+//                     }
+
+//                     if strings.Contains(
+//                         content,
+//                         "helm.sh/hook",
+//                     ) {
+
+//                         findings = append(
+//                             findings,
+//                             "helm hook",
+//                         )
+//                     }
+
+//                     return nil
+//                 },
+//             )
+
+//             crdsDir := filepath.Join(
+//                 dir,
+//                 "crds",
+//             )
+
+//             if stat, err := os.Stat(crdsDir); err == nil &&
+//                 stat.IsDir() {
+
+//                 findings = append(
+//                     findings,
+//                     "crds directory",
+//                 )
+//             }
+
+//             if len(findings) > 0 {
+
+//                 report.Fail(
+//                     strings.Join(findings, ", "),
+//                     "Helm chart uses functionality excluded by Margo.",
+//                 )
+
+//                 return nil
+//             }
+
+//             report.Pass(
+//                 "none",
+//                 "No excluded Helm functionality found.",
+//             )
+
+//             return nil
+//         },
+//     )
+// }
+
+// func ForEachHelmComponent(
+//     app *ApplicationDescription,
+//     report *ValidationReport,
+//     crid string,
+//     title func(Component) string,
+//     validator func(
+//         dir string,
+//         component Component,
+//         report *ValidationReport,
+//     ) error,
+// ) {
+
+//     for _, profile := range app.DeploymentProfile {
+
+//         if profile.Type != "helm" {
+//             continue
+//         }
+
+//         for _, component := range profile.Components {
+
+//             repository, _ := component.Properties["repository"].(string)
+//             revision, _ := component.Properties["revision"].(string)
+
+//             report.Check(
+//                 crid,
+//                 title(component),
+//                 "helm",
+//                 "",
+//             )
+
+//             if repository == "" || revision == "" {
+
+//                 report.Mark(
+//                     "NOT RUN",
+//                     "-",
+//                     "Repository or revision missing.",
+//                 )
+
+//                 continue
+//             }
+
+//             ref := strings.TrimPrefix(
+//                 repository,
+//                 schemeOCI,
+//             ) + ":" + revision
+
+//             err := WithPulledArtifact(
+//                 ref,
+//                 func(dir string) error {
+//                     return validator(
+//                         dir,
+//                         component,
+//                         report,
+//                     )
+//                 },
+//             )
+
+//             if err != nil {
+
+//                 report.Mark(
+//                     "NOT RUN",
+//                     "-",
+//                     err.Error(),
+//                 )
+//             }
+//         }
+//     }
+// }
