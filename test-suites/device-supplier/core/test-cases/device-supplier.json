@@ -6890,5 +6890,127 @@
         }
       }
     ]
+  },
+  {
+    "id": "rd-40-registry-digest",
+    "name": "Real device \u2014 a Compose Archive blob that does not match its OCI digest is not extracted",
+    "description": "The mock WFM assigns two deployments whose Compose components it serves from its own OCI registry (oci://<ctt-host>:3001/ctt): a valid CTT probe (the guard), and a component whose manifest names the digest of the archive as published while the registry serves a different archive (a probe service \"tampered\") under that digest; the size matches, only the digest does not. The device must verify the OCI digest of the blob before extracting it, so the tampered probe never runs. NOT RUN when the guard does not report (the device must reach the CTT on port 3001 and accept its TLS certificate for registry pulls) or when the device did not download the tampered blob.",
+    "crIds": [
+      "MARGO-DEV-REG-002"
+    ],
+    "steps": [
+      {
+        "id": "rd-40-registry-digest-connected",
+        "name": "The device is connected to the mock WFM",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304,
+            400,
+            403,
+            404,
+            406,
+            422
+          ],
+          "within_seconds": 120
+        },
+        "extract_context": {
+          "deviceClient": "client",
+          "deviceCert": "cert.sha256"
+        }
+      },
+      {
+        "id": "rd-40-registry-digest-arm",
+        "name": "Mock WFM: assign deployments 5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e1a (guard) and 5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e1b (blob that does not match its digest), both pulled from the CTT registry",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/deployments?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "deploymentIds": [
+            "a3e2f5dc-912e-494f-8395-52cf3769bc06",
+            "5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e1a",
+            "5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e1b"
+          ]
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "manifestVersion",
+            "operation": "is_number"
+          }
+        ],
+        "extract_context": {
+          "newVersion": "manifestVersion"
+        }
+      },
+      {
+        "id": "rd-40-registry-digest-guard-reported",
+        "name": "The guard component pulled from the CTT registry runs on the device and reports to the CTT",
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/ctt/probe/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e1a/guard$",
+          "status": [
+            200
+          ],
+          "within_seconds": 300,
+          "if_absent": "skip_scenario",
+          "skip_reason": "the guard probe from the CTT registry did not report: the device could not pull from oci://<ctt-host>:3001/ctt (it must reach the CTT on port 3001 and accept its TLS certificate) or could not start the probe"
+        }
+      },
+      {
+        "id": "rd-40-registry-digest-not-extracted",
+        "name": "A Compose Archive blob that does not match the digest in its manifest is not extracted or deployed",
+        "crIds": [
+          "MARGO-DEV-REG-002"
+        ],
+        "observe": {
+          "expect": "absent",
+          "method": "POST",
+          "path_regex": "^/ctt/probe/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e1b/tampered$",
+          "only_if": {
+            "method": "GET",
+            "path_regex": "^/v2/ctt/ctt-probe-reg-digest/blobs/",
+            "where": [
+              {
+                "field": "registry_blob",
+                "operation": "equals",
+                "value": "digest-mismatch"
+              }
+            ]
+          },
+          "only_if_reason": "the device did not download the blob of ctt-probe-reg-digest from the CTT registry, so there was no digest to verify",
+          "after_polls": 4,
+          "within_seconds": 400,
+          "settle_seconds": 40
+        }
+      },
+      {
+        "id": "rd-40-registry-digest-restore",
+        "name": "Mock WFM: restore the default desired state",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/deployments?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "deploymentIds": [
+            "a3e2f5dc-912e-494f-8395-52cf3769bc06"
+          ]
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "manifestVersion",
+            "operation": "is_number"
+          }
+        ],
+        "extract_context": {
+          "newVersion": "manifestVersion"
+        }
+      }
+    ]
   }
 ]

@@ -1232,6 +1232,7 @@ func buildDeploymentYAML(deviceID, deploymentID, baseURL string) []byte {
 		"{{repository}}", envOr("CTT_SAMPLE_REPOSITORY", defaultSampleRepository),
 		"{{revision}}", envOr("CTT_SAMPLE_REVISION", defaultSampleRevision),
 		"{{probeRegistry}}", strings.TrimSuffix(envOr("CTT_PROBE_REGISTRY", defaultProbeRegistry), "/"),
+		"{{cttRegistry}}", cttRegistryURL(),
 	).Replace(string(templateBytes)))
 }
 
@@ -2308,6 +2309,7 @@ func main() {
 	router.HandleFunc("/v1alpha2/margo/sample-apps/{app}/compose.yaml", handleSampleAppFile).Methods("GET")
 	router.HandleFunc("/v1alpha2/margo/ctt/probe/{deploymentId}/{service}", handleProbeReport).Methods("POST")
 	router.HandleFunc("/v1alpha2/margo/ctt/problem-types/{token}", handleProblemTypeFetch) // MGMT-088: must never be requested
+	registerCTTRegistry(router) // REG-002: Compose components served by the CTT itself (registry.go)
 
 	// Ensure TLS certificates are available
 	certFile, keyFile, err := ensureTLSCertificates()

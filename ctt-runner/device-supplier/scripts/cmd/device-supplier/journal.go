@@ -90,6 +90,9 @@ type JournalEntry struct {
 	// PastLifetimeLimit: the request came after that limit had passed for the
 	// short-lived SVID, so a connection it authenticated would be beyond it.
 	PastLifetimeLimit bool `json:"past_lifetime_limit,omitempty"`
+	// RegistryBlob: "digest-mismatch" when the CTT registry served a blob whose
+	// content does not match the digest it was requested by (registry.go).
+	RegistryBlob string `json:"registry_blob,omitempty"`
 	// Telemetry (/ctt/otlp/v1/<signal>): the observability-content verdicts per
 	// group after this push (telemetry.go).
 	Telemetry map[string]string `json:"telemetry,omitempty"`
@@ -218,7 +221,8 @@ func journaled(next http.Handler) http.Handler {
 		path := strings.TrimPrefix(r.URL.Path, miPathPrefix)
 		probe := strings.HasPrefix(path, probePathPrefix)
 		typeFetch := strings.HasPrefix(path, problemTypePathPrefix)
-		if (!strings.HasPrefix(path, "/api/v1/") && !probe && !typeFetch) || strings.HasPrefix(path, "/api/v1/test/") {
+		registry := strings.HasPrefix(path, cttRegistryPathPrefix)
+		if (!strings.HasPrefix(path, "/api/v1/") && !probe && !typeFetch && !registry) || strings.HasPrefix(path, "/api/v1/test/") {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -235,6 +239,11 @@ func journaled(next http.Handler) http.Handler {
 			// A probe workload has no SVID: its report belongs to the client
 			// whose desired state holds the deployment it runs under.
 			client = probeOwner(mux.Vars(r)["deploymentId"])
+		}
+		if registry {
+			// A pull from the CTT registry has no SVID either: it belongs to the
+			// client whose desired state holds the deployment of that component.
+			client = probeOwner(registryDeploymentID(mux.Vars(r)["name"]))
 		}
 		if typeFetch {
 			// A fetch of a vendor problem type URI belongs to the client it was
@@ -324,7 +333,7 @@ func journaled(next http.Handler) http.Handler {
 			gateway = gatewayOfReport(client, capsDevice, jsonOrNil(reqBody))
 		}
 		var retry map[string]string
-		if !probe {
+		if !probe && !registry {
 			retry = judgeRetry(client, r.Method, path, now, reqBody, rec.status, rec.Header(), jsonOrNil(rec.body.Bytes()))
 		}
 		entry := JournalEntry{
@@ -340,6 +349,7 @@ func journaled(next http.Handler) http.Handler {
 			ShortLivedExpired:      slExpired,
 			ConnBeyondLimit:        beyondLimit,
 			PastLifetimeLimit:      pastLimit,
+			RegistryBlob:           registryBlobVerdict(r, path, rec.status),
 			Time:                   time.Now().UTC().Format(time.RFC3339),
 			Client:                 client,
 			Remote:                 remote,

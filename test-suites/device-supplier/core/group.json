@@ -312,6 +312,12 @@
     "rd-39-port-443-connected",
     "rd-39-port-443-listening",
     "rd-39-port-443-restored",
-    "rd-39-port-443-used"
+    "rd-39-port-443-used",
+    "rd-40-registry-digest",
+    "rd-40-registry-digest-arm",
+    "rd-40-registry-digest-connected",
+    "rd-40-registry-digest-guard-reported",
+    "rd-40-registry-digest-not-extracted",
+    "rd-40-registry-digest-restore"
   ]
 }

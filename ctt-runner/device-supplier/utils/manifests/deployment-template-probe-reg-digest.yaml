@@ -1,0 +1,16 @@
+id: {{deploymentId}}
+metadata:
+  name: ctt-probe-reg-digest
+  namespace: margo-ctt
+  deviceId: {{deviceId}}
+spec:
+  applicationId: ctt-probe-reg-digest
+  deploymentProfile:
+    type: compose
+    components:
+      - name: ctt-probe-reg-digest
+        properties:
+          repository: {{cttRegistry}}/ctt-probe-reg-digest
+          revision: 1.0.0
+          wait: true
+  parameters: {}

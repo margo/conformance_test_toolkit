@@ -741,14 +741,6 @@
       "evidence": ""
     },
     {
-      "id": "MARGO-DEV-REG-002",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "Device implementations MUST verify the OCI digest of a pulled Compose Archive blob before extracting it.",
-      "check": "A registry serves a Compose Archive blob whose digest does not match; the device must not extract it.",
-      "needs": "CTT probe workload / registry"
-    },
-    {
       "id": "MARGO-DEV-VER-001",
       "strength": "MUST",
       "kind": "declared",

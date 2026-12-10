@@ -49,6 +49,12 @@
     "rd-25-archive-layout-normalized",
     "rd-25-archive-layout-reported",
     "rd-25-archive-layout-restore",
-    "rd-25-archive-layout-setuid"
+    "rd-25-archive-layout-setuid",
+    "rd-40-registry-digest",
+    "rd-40-registry-digest-arm",
+    "rd-40-registry-digest-connected",
+    "rd-40-registry-digest-guard-reported",
+    "rd-40-registry-digest-not-extracted",
+    "rd-40-registry-digest-restore"
   ]
 }

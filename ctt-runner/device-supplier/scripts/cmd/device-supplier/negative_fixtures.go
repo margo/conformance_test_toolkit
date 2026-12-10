@@ -124,6 +124,11 @@ var fixtureDeployments = map[string]string{
 	// Files archived with setuid/setgid bits and mode 0777, mounted into the
 	// probe as configs. MARGO-DEV-REG-006/007.
 	"5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e15": "manifests/deployment-template-probe-reg-perms.yaml",
+	// Pulled from the CTT's own registry (registry.go): an honest guard probe,
+	// and a component whose blob does not match the digest in its manifest.
+	// MARGO-DEV-REG-002.
+	regDigestGuardDeploymentID: "manifests/deployment-template-probe-reg-digest-guard.yaml",
+	regDigestDeploymentID:      "manifests/deployment-template-probe-reg-digest.yaml",
 }
 
 // acceptsGzip reports whether an Accept-Encoding header allows gzip (RFC 9110
