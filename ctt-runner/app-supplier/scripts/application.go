@@ -115,6 +115,10 @@ ValidateExtensionPlacement(
     raw,
     report,
 )
+ValidateCustomProfileEligibilityRules(
+    raw,
+    report,
+)
 // ValidateHelmChartAPIVersion(
 //     app,
 //     report,
@@ -1619,64 +1623,6 @@ func ValidateCustomProfiles(
             continue
         }
 
-                //--------------------------------------------------
-        // APPDESC-044
-        //--------------------------------------------------
-
-        report.Check(
-            "MARGO-APP-APPDESC-044",
-            profile.ID,
-            "custom deployment",
-            "Custom profiles must define non-empty labelSelector matchExpressions in every eligibility rule",
-        )
-
-        rules := profile.DeviceConstraints.EligibilityRules
-
-        if len(rules) == 0 {
-
-            report.Fail(
-                "0 rules",
-                "Custom profiles MUST define at least one eligibility rule.",
-            )
-
-        } else {
-
-            valid := true
-
-            for idx, rule := range rules {
-
-                if rule.LabelSelector == nil {
-
-                    report.Fail(
-                        fmt.Sprintf("rule %d", idx),
-                        "Every eligibility rule MUST contain a labelSelector.",
-                    )
-
-                    valid = false
-                    break
-                }
-
-                if len(rule.LabelSelector.MatchExpressions) == 0 {
-
-                    report.Fail(
-                        fmt.Sprintf("rule %d", idx),
-                        "labelSelector MUST contain at least one matchExpression.",
-                    )
-
-                    valid = false
-                    break
-                }
-            }
-
-            if valid {
-
-                report.Pass(
-                    fmt.Sprintf("%d rule(s)", len(rules)),
-                    "Every eligibility rule defines a label selector.",
-                )
-            }
-        }
-
         for _, component := range profile.Components {
 
             report.Check(
@@ -2179,3 +2125,119 @@ func ValidateExtensionPlacement(
 //         }
 //     }
 // }
+
+func ValidateCustomProfileEligibilityRules(
+    raw map[string]any,
+    report *ValidationReport,
+) {
+
+    profiles, ok := raw["deploymentProfiles"].([]any)
+    if !ok {
+        return
+    }
+
+    for _, p := range profiles {
+
+        profile, ok := p.(map[string]any)
+        if !ok {
+            continue
+        }
+
+        profileType, _ := profile["type"].(string)
+
+        if profileType != "custom" {
+            continue
+        }
+
+        profileID, _ := profile["id"].(string)
+
+        report.Check(
+            "MARGO-APP-APPDESC-044",
+            profileID,
+            "custom deployment",
+            "Custom profiles must define eligibility rules with label selectors",
+        )
+
+        deviceConstraints, ok :=
+            profile["deviceConstraints"].(map[string]any)
+
+        if !ok {
+
+            report.Fail(
+                "(missing)",
+                "deviceConstraints is required for custom deployment profiles.",
+            )
+
+            continue
+        }
+
+        rules, ok :=
+            deviceConstraints["eligibilityRules"].([]any)
+
+        if !ok || len(rules) == 0 {
+
+            report.Fail(
+                "0 rules",
+                "Custom deployment profiles MUST define at least one eligibility rule.",
+            )
+
+            continue
+        }
+
+        valid := true
+
+        for idx, ruleRaw := range rules {
+
+            rule, ok := ruleRaw.(map[string]any)
+
+            if !ok {
+                valid = false
+
+                report.Fail(
+                    fmt.Sprintf("rule %d", idx),
+                    "Invalid eligibility rule.",
+                )
+
+                break
+            }
+
+            labelSelector, ok :=
+                rule["labelSelector"].(map[string]any)
+
+            if !ok {
+
+                valid = false
+
+                report.Fail(
+                    fmt.Sprintf("rule %d", idx),
+                    "Every eligibility rule MUST contain a labelSelector.",
+                )
+
+                break
+            }
+
+            expressions, ok :=
+                labelSelector["matchExpressions"].([]any)
+
+            if !ok || len(expressions) == 0 {
+
+                valid = false
+
+                report.Fail(
+                    fmt.Sprintf("rule %d", idx),
+                    "labelSelector.matchExpressions MUST contain one or more expressions.",
+                )
+
+                break
+            }
+        }
+
+        if valid {
+
+            report.Pass(
+                fmt.Sprintf("%d rule(s)", len(rules)),
+                "Every eligibility rule defines a valid label selector.",
+            )
+        }
+    }
+}
