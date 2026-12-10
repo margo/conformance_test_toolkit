@@ -924,6 +924,22 @@
           "required": true
         },
         "description": "The device normalizes the permissions of a Compose Archive entry archived with mode 0777 (no longer group or other writable)"
+      },
+      {
+        "rule_id": "probe-no-auto-instrumentation",
+        "field": "instrumentation.signs",
+        "type": "string",
+        "required": true,
+        "enum": [
+          "none"
+        ],
+        "appliesIf": {
+          "rule_id": "probe-has-instrumentation",
+          "field": "instrumentation",
+          "type": "object",
+          "required": true
+        },
+        "description": "The device does not inject auto-instrumentation into the workload (code-loading variables such as LD_PRELOAD, PYTHONPATH, JAVA_TOOL_OPTIONS -javaagent or NODE_OPTIONS --require, a preload file, instrumentation modules, mounts or processes)"
       }
     ]
   },

@@ -642,14 +642,6 @@
       "evidence": ""
     },
     {
-      "id": "MARGO-DEV-OBS-027",
-      "strength": "MUST NOT",
-      "kind": "planned",
-      "requirement": "The device owner MUST NOT attempt to inject auto-instrumentation into any Margo-conformant workloads on the device that the device owner does not own.",
-      "check": "The probe workload reports signs of injected auto-instrumentation (agent environment variables, preloaded libraries).",
-      "needs": "CTT probe workload / registry"
-    },
-    {
       "id": "MARGO-DEV-OBS-028",
       "strength": "MAY",
       "kind": "optional",

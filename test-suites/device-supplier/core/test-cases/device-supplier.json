@@ -3250,11 +3250,12 @@
   {
     "id": "rd-20-workload-probe",
     "name": "Real device \u2014 a deployed workload gets what the device must provide",
-    "description": "The mock WFM assigns a deployment whose component is the CTT probe workload, a Margo Compose component pulled from the registry named by CTT_PROBE_REGISTRY (sample-apps/probe/push-probes.sh puts it there). Once running, the probe reports to the CTT what the device gave its container: the injected OpenTelemetry variables, memory, CPU and storage; it also sends one OTLP/HTTP protobuf export to the injected collector URL. NOT RUN when the probe does not report.",
+    "description": "The mock WFM assigns a deployment whose component is the CTT probe workload, a Margo Compose component pulled from the registry named by CTT_PROBE_REGISTRY (sample-apps/probe/push-probes.sh puts it there). Once running, the probe reports to the CTT what the device gave its container: the injected OpenTelemetry variables, memory, CPU and storage, and any signs of injected auto-instrumentation; it also sends one OTLP/HTTP protobuf export to the injected collector URL. NOT RUN when the probe does not report.",
     "crIds": [
       "MARGO-DEV-OBS-017",
       "MARGO-DEV-OBS-018",
-      "MARGO-DEV-OBS-023"
+      "MARGO-DEV-OBS-023",
+      "MARGO-DEV-OBS-027"
     ],
     "steps": [
       {
@@ -3369,6 +3370,36 @@
           ],
           "if_absent": "skip",
           "skip_reason": "the device injected no HTTP_OTEL_EXPORTER_OTLP_ENDPOINT, so no collector could be tried"
+        }
+      },
+      {
+        "id": "rd-20-workload-probe-no-auto-instrumentation",
+        "name": "The device injects no auto-instrumentation into the workload",
+        "crIds": [
+          "MARGO-DEV-OBS-027"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/ctt/probe/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e0c/probe$",
+          "status": [
+            200
+          ],
+          "within_seconds": 30,
+          "where": [
+            {
+              "field": "expectations.probe-no-auto-instrumentation",
+              "operation": "exists"
+            }
+          ],
+          "check": [
+            {
+              "field": "expectations.probe-no-auto-instrumentation",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "the probe workload in the registry is an older build that does not report instrumentation. Push it again with sample-apps/probe/push-probes.sh"
         }
       },
       {

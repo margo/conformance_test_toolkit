@@ -14,6 +14,7 @@
     "rd-20-workload-probe",
     "rd-20-workload-probe-arm",
     "rd-20-workload-probe-connected",
+    "rd-20-workload-probe-no-auto-instrumentation",
     "rd-20-workload-probe-otlp-accepted",
     "rd-20-workload-probe-otlp-endpoint",
     "rd-20-workload-probe-reported",

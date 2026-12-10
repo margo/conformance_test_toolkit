@@ -1,7 +1,7 @@
 # CTT probe workload: reports to the CTT what the device gave this container,
 # every 30 seconds. build_archives.py puts it into each probe's compose.yaml
 # (configs.content), so a Compose Archive needs no other file.
-import json, os, ssl, struct, threading, time, urllib.request
+import json, os, ssl, struct, sys, threading, time, urllib.request
 
 def read(path):
     try:
@@ -79,6 +79,48 @@ def file_modes():
                                        "groupOrOtherWritable": "yes" if mode & 0o022 else "no"}
     return out
 
+# Variables that make a runtime load code the workload did not ship, as the
+# OpenTelemetry operator does when it injects auto-instrumentation. Neither the
+# probe's compose.yaml nor its image sets any of them. Each entry: the variable
+# and the words of its value that load code (None: any value does).
+LOADER_VARS = (
+    ("LD_PRELOAD", None), ("PYTHONPATH", None), ("PYTHONSTARTUP", None),
+    ("JAVA_TOOL_OPTIONS", ("-javaagent", "-agentpath", "-agentlib")),
+    ("JDK_JAVA_OPTIONS", ("-javaagent", "-agentpath", "-agentlib")),
+    ("_JAVA_OPTIONS", ("-javaagent", "-agentpath", "-agentlib")),
+    ("NODE_OPTIONS", ("--require", "-r ", "--import", "--loader", "--experimental-loader")),
+    ("DOTNET_STARTUP_HOOKS", None), ("DOTNET_ADDITIONAL_DEPS", None),
+    ("CORECLR_ENABLE_PROFILING", ("1",)), ("COR_ENABLE_PROFILING", ("1",)),
+    ("RUBYOPT", ("-r",)),
+)
+
+def instrumentation():
+    # Signs that something injected auto-instrumentation into this container:
+    # code-loading variables, a preload file, instrumentation modules loaded
+    # into this Python process, files mounted or mapped from an instrumentation
+    # agent, or an instrumentation process sharing this container's processes.
+    signs = []
+    for name, words in LOADER_VARS:
+        value = os.environ.get(name)
+        if value and (words is None or any(w in value for w in words)):
+            signs.append("%s=%s" % (name, value[:200]))
+    if read("/etc/ld.so.preload"):
+        signs.append("/etc/ld.so.preload lists " + read("/etc/ld.so.preload").replace("\n", " ")[:200])
+    loaded = sorted({m.split(".")[0] for m in sys.modules if m.split(".")[0] in ("opentelemetry", "sitecustomize", "usercustomize")})
+    signs += ["Python module %s loaded" % m for m in loaded]
+    marks = ("auto-instrumentation", "opentelemetry", "otel-instrumentation")
+    for line in (read("/proc/self/mountinfo") or "").splitlines():
+        point = line.split()[4] if len(line.split()) > 4 else ""
+        if any(m in point.lower() for m in marks):
+            signs.append("mounted " + point)
+    mapped = {l.split()[-1] for l in (read("/proc/self/maps") or "").splitlines() if l.split()[-1].startswith("/")}
+    signs += ["mapped " + p for p in sorted(mapped) if any(m in p.lower() for m in marks)]
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        cmd = (read("/proc/%s/cmdline" % pid) or "").replace("\0", " ").strip()
+        if pid != str(os.getpid()) and "instrumentation" in cmd.lower():
+            signs.append("process %s: %s" % (pid, cmd[:200]))
+    return {"signs": "; ".join(signs) or "none"}
+
 def facts():
     env = {k: os.environ.get(k) for k in ("HTTP_OTEL_EXPORTER_OTLP_ENDPOINT",
                                           "GRPC_OTEL_EXPORTER_OTLP_ENDPOINT",
@@ -95,6 +137,7 @@ def facts():
         "cpu": {"cgroupMax": read("/sys/fs/cgroup/cpu.max"), "count": os.cpu_count(),
                 "affinity": len(os.sched_getaffinity(0))},
         "storage": {"freeBytes": st.f_bavail * st.f_frsize},
+        "instrumentation": instrumentation(),
     }
     report["memory"]["effectiveBytes"] = effective_memory(report["memory"])
     report["cpu"]["effectiveCores"] = effective_cores(report["cpu"])
