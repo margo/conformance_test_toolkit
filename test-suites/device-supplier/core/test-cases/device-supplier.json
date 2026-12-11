@@ -7012,5 +7012,134 @@
         }
       }
     ]
+  },
+  {
+    "id": "rd-41-cpu-entries",
+    "name": "Real device \u2014 cores from separate cpus entries are not summed for a CPU requirement",
+    "description": "The mock WFM assigns two deployments whose capacityRequirements.cpu.cores is worked out from the cpus entries the device reported: one needs more cores than all entries together, the other more than the largest entry but no more than all entries together. A device that evaluates capacity rejects the first; it must also reject the second, because a single cpus entry must provide the cores (cores from separate entries are not summed). NOT RUN when the device reported fewer than two cpus entries, or when it leaves capacity to its runtime (it installs the first deployment; MARGO-DEV-MGMT-065 allows that).",
+    "crIds": [
+      "MARGO-DEV-MGMT-037"
+    ],
+    "steps": [
+      {
+        "id": "rd-41-cpu-entries-connected",
+        "name": "The device is connected to the mock WFM",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304,
+            400,
+            403,
+            404,
+            406,
+            422
+          ],
+          "within_seconds": 120
+        },
+        "extract_context": {
+          "deviceClient": "client",
+          "deviceCert": "cert.sha256"
+        }
+      },
+      {
+        "id": "rd-41-cpu-entries-arm",
+        "name": "Mock WFM: assign deployments 5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e1c (more cores than all cpus entries together) and 5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e1d (more cores than the largest cpus entry, no more than all together)",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/deployments?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "deploymentIds": [
+            "a3e2f5dc-912e-494f-8395-52cf3769bc06",
+            "5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e1c",
+            "5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e1d"
+          ]
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "manifestVersion",
+            "operation": "is_number"
+          }
+        ],
+        "extract_context": {
+          "newVersion": "manifestVersion"
+        },
+        "skip_scenario_on_status": {
+          "409": "the device reported fewer than two cpus entries in its capabilities, so cores from separate entries cannot be summed"
+        }
+      },
+      {
+        "id": "rd-41-cpu-entries-beyond-total-rejected",
+        "name": "The device rejects a CPU requirement beyond all its cpus entries together (it evaluates capacity)",
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/api/v1/deployments/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e1c/status$",
+          "where": [
+            {
+              "field": "body.status.state",
+              "operation": "equals",
+              "value": "failed"
+            }
+          ],
+          "within_seconds": 300,
+          "if_absent": "skip_scenario",
+          "skip_reason": "the device did not report the deployment failed: it leaves capacity constraints to its runtime (MARGO-DEV-MGMT-065), so whether it sums cpus entries cannot be seen"
+        }
+      },
+      {
+        "id": "rd-41-cpu-entries-not-summed",
+        "name": "A CPU requirement only met by summing separate cpus entries is not installed",
+        "crIds": [
+          "MARGO-DEV-MGMT-037"
+        ],
+        "observe": {
+          "expect": "absent",
+          "method": "POST",
+          "path_regex": "^/api/v1/deployments/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e1d/status$",
+          "where": [
+            {
+              "field": "body.status.state",
+              "operation": "equals",
+              "value": "installed"
+            }
+          ],
+          "only_if": {
+            "method": "POST",
+            "path_regex": "^/api/v1/deployments/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e1d/status$"
+          },
+          "only_if_reason": "the device sent no status for this deployment, so its decision cannot be seen",
+          "after_polls": 4,
+          "within_seconds": 400,
+          "settle_seconds": 40
+        }
+      },
+      {
+        "id": "rd-41-cpu-entries-restore",
+        "name": "Mock WFM: restore the default desired state",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/deployments?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "deploymentIds": [
+            "a3e2f5dc-912e-494f-8395-52cf3769bc06"
+          ]
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "manifestVersion",
+            "operation": "is_number"
+          }
+        ],
+        "extract_context": {
+          "newVersion": "manifestVersion"
+        }
+      }
+    ]
   }
 ]

@@ -1,0 +1,20 @@
+id: {{deploymentId}}
+metadata:
+  name: ctt-probe-cpu-summed
+  namespace: margo-ctt
+  deviceId: {{deviceId}}
+spec:
+  applicationId: ctt-probe-cpu-summed
+  deploymentProfile:
+    type: compose
+    components:
+      - name: ctt-probe-cpu-summed
+        properties:
+          repository: {{cttRegistry}}/ctt-probe-cpu-summed
+          revision: 1.0.0
+          wait: true
+    deviceConstraints:
+      capacityRequirements:
+        cpu:
+          cores: {{cpuCores}}
+  parameters: {}

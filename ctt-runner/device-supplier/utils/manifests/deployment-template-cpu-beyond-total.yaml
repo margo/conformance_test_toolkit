@@ -1,0 +1,20 @@
+id: {{deploymentId}}
+metadata:
+  name: ctt-probe-cpu-beyond-total
+  namespace: margo-ctt
+  deviceId: {{deviceId}}
+spec:
+  applicationId: ctt-probe-cpu-beyond-total
+  deploymentProfile:
+    type: compose
+    components:
+      - name: ctt-probe-cpu-beyond-total
+        properties:
+          repository: {{cttRegistry}}/ctt-probe-cpu-beyond-total
+          revision: 1.0.0
+          wait: true
+    deviceConstraints:
+      capacityRequirements:
+        cpu:
+          cores: {{cpuCores}}
+  parameters: {}

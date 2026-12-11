@@ -495,14 +495,6 @@
       "evidence": ""
     },
     {
-      "id": "MARGO-DEV-MGMT-037",
-      "strength": "MUST NOT",
-      "kind": "planned",
-      "requirement": "When evaluating an application's CPU requirement, the device MUST NOT sum cores from separate `cpus` entries.",
-      "check": "The capacity probe asks for more cores than one cpus entry has; a device that evaluates capacity (MGMT-065) must not add up entries.",
-      "needs": "CTT probe workload / registry"
-    },
-    {
       "id": "MARGO-DEV-MGMT-039",
       "strength": "MAY",
       "kind": "optional",

@@ -4,7 +4,8 @@ package main
 // for MARGO-DEV-REG-002: "Device implementations MUST verify the OCI digest of
 // a pulled Compose Archive blob before extracting it."
 //
-// It serves two Margo Compose components, each in its own deployment:
+// It serves Margo Compose components, each in its own deployment (the probes of
+// the MGMT-037 deployments too, see cpu_entries.go). For REG-002:
 //   - ctt-probe-reg-digest-guard (deployment 5e1a): an honest probe archive.
 //     When its probe reports, the device can pull from this registry.
 //   - ctt-probe-reg-digest (deployment 5e1b): the manifest names the digest of
@@ -238,6 +239,17 @@ func loadCTTRegistry() error {
 		}
 		if err == nil {
 			err = add("ctt-probe-reg-digest", regDigestDeploymentID, digestOf(published), tampered)
+		}
+		// Honest probes of the MGMT-037 deployments (cpu_entries.go): a device
+		// that finds their CPU requirement satisfied can pull and run them.
+		for name, id := range map[string]string{"ctt-probe-cpu-beyond-total": cpuBeyondTotalDeploymentID, "ctt-probe-cpu-summed": cpuSummedDeploymentID} {
+			if err != nil {
+				break
+			}
+			var archive []byte
+			if archive, err = build(name, id, "probe"); err == nil {
+				err = add(name, id, digestOf(archive), archive)
+			}
 		}
 		cttRegistryErr = err
 		if err == nil {

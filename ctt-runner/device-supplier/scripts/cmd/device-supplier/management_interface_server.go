@@ -591,6 +591,19 @@ func handleMIAFTestSetDeployments(w http.ResponseWriter, r *http.Request) {
 	if client.ID == "" {
 		client = newMIAFClient(spiffeID, "")
 	}
+	if needsCPUEntries(newIDs) {
+		var newly []string
+		for _, id := range newIDs {
+			if !containsString(client.DeploymentsData, id) || client.ManifestVersion == 0 || body.ResetManifestVersion {
+				newly = append(newly, id)
+			}
+		}
+		if !assignCPURequirements(client.DeviceID, client.Capabilities, newly) {
+			miafClientsMu.Unlock()
+			respondProblem(w, r, 409, "", "Conflict", "The device reported fewer than two cpus entries in its capabilities, so cores from separate entries cannot be summed (MARGO-DEV-MGMT-037 cannot be judged).")
+			return
+		}
+	}
 	if client.ManifestVersion == 0 || body.ResetManifestVersion {
 		// resetManifestVersion is not part of the Margo spec — it exists only
 		// so a scenario that (like the pre-MIAF flow's own dedicated onboarded

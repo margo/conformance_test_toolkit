@@ -1233,6 +1233,7 @@ func buildDeploymentYAML(deviceID, deploymentID, baseURL string) []byte {
 		"{{revision}}", envOr("CTT_SAMPLE_REVISION", defaultSampleRevision),
 		"{{probeRegistry}}", strings.TrimSuffix(envOr("CTT_PROBE_REGISTRY", defaultProbeRegistry), "/"),
 		"{{cttRegistry}}", cttRegistryURL(),
+		"{{cpuCores}}", deploymentCPUCores(deviceID, deploymentID),
 	).Replace(string(templateBytes)))
 }
 

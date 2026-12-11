@@ -129,6 +129,10 @@ var fixtureDeployments = map[string]string{
 	// MARGO-DEV-REG-002.
 	regDigestGuardDeploymentID: "manifests/deployment-template-probe-reg-digest-guard.yaml",
 	regDigestDeploymentID:      "manifests/deployment-template-probe-reg-digest.yaml",
+	// A CPU requirement beyond all the device's cpus entries together, and one
+	// only met by summing entries (cpu_entries.go). MARGO-DEV-MGMT-037.
+	cpuBeyondTotalDeploymentID: "manifests/deployment-template-cpu-beyond-total.yaml",
+	cpuSummedDeploymentID:      "manifests/deployment-template-cpu-summed.yaml",
 }
 
 // acceptsGzip reports whether an Accept-Encoding header allows gzip (RFC 9110

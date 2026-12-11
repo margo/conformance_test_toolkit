@@ -318,6 +318,12 @@
     "rd-40-registry-digest-connected",
     "rd-40-registry-digest-guard-reported",
     "rd-40-registry-digest-not-extracted",
-    "rd-40-registry-digest-restore"
+    "rd-40-registry-digest-restore",
+    "rd-41-cpu-entries",
+    "rd-41-cpu-entries-arm",
+    "rd-41-cpu-entries-beyond-total-rejected",
+    "rd-41-cpu-entries-connected",
+    "rd-41-cpu-entries-not-summed",
+    "rd-41-cpu-entries-restore"
   ]
 }
