@@ -540,14 +540,6 @@
       "evidence": ""
     },
     {
-      "id": "MARGO-DEV-MGMT-075",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "The overall `status.state` MUST reflect the most severe component state using the precedence failed > removing > installing > pending > removing > installed (as written in the spec).",
-      "check": "Overall state from component states; the precedence text in the spec lists removing twice, so the doc authors must fix it first.",
-      "needs": "Specification fix first"
-    },
-    {
       "id": "MARGO-DEV-MGMT-087",
       "strength": "MUST",
       "kind": "declared",

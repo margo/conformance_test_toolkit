@@ -190,6 +190,7 @@
     "rd-22-wait-installed-after-healthy",
     "rd-22-wait-installed-after-running",
     "rd-22-wait-order",
+    "rd-22-wait-overall-state",
     "rd-22-wait-reported",
     "rd-22-wait-restore",
     "rd-22-wait-supported",

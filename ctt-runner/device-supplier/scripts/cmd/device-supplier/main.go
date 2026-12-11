@@ -128,6 +128,11 @@ type ValidationRule struct {
 	ItemsEqual  []string            `json:"itemsEqual,omitempty"`
 	ItemsWhere  string              `json:"itemsWhere,omitempty"`
 	ItemsUnless map[string][]string `json:"itemsUnless,omitempty"`
+	// MostSevereOf (device_expectations only): the value at Field must be the
+	// most severe of the values at this path, by the order in Precedence (most
+	// severe first). No verdict when none of those values is in Precedence.
+	MostSevereOf string   `json:"mostSevereOf,omitempty"`
+	Precedence   []string `json:"precedence,omitempty"`
 	Description   string `json:"description"`
 }
 
@@ -286,6 +291,12 @@ func evaluateExpectations(endpointKey string, body map[string]interface{}, serve
 			}
 			continue
 		}
+		if rule.MostSevereOf != "" {
+			if verdict := mostSevereVerdict(rule, body); verdict != "" {
+				out[rule.RuleID] = verdict
+			}
+			continue
+		}
 		if len(rule.ItemsEqual) == 2 {
 			if verdict := itemsEqualVerdict(rule, body); verdict != "" {
 				out[rule.RuleID] = verdict
@@ -386,6 +397,31 @@ func servedDeploymentFacts(deploymentID string) map[string][]string {
 		}
 	}
 	return facts
+}
+
+// mostSevereVerdict: "pass" when the value at rule.Field is the most severe
+// of the values at rule.MostSevereOf (MGMT-075: the overall status.state of a
+// deployment against its components' states), what is wrong otherwise, or ""
+// when no value at rule.MostSevereOf is in rule.Precedence.
+func mostSevereVerdict(rule ValidationRule, body map[string]interface{}) string {
+	values, _ := getFieldValues(body, rule.MostSevereOf)
+	worst := -1
+	for _, v := range values {
+		for i, p := range rule.Precedence {
+			if fmt.Sprintf("%v", v) == p && (worst < 0 || i < worst) {
+				worst = i
+			}
+		}
+	}
+	if worst < 0 {
+		return ""
+	}
+	got, _ := getFieldValue(body, rule.Field)
+	if fmt.Sprintf("%v", got) == rule.Precedence[worst] {
+		return "pass"
+	}
+	return fmt.Sprintf("%s is %v, but the most severe of %s is %s (precedence: %s)",
+		rule.Field, got, rule.MostSevereOf, rule.Precedence[worst], strings.Join(rule.Precedence, " > "))
 }
 
 // itemsEqualVerdict: "pass", what differs, or "" when no item applies.

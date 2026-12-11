@@ -796,6 +796,20 @@
           ]
         },
         "description": "For removing or removed, adoptedManifestVersion is a manifest version the WFM served that no longer holds this deployment"
+      },
+      {
+        "rule_id": "status-overall-most-severe",
+        "field": "status.state",
+        "mostSevereOf": "components.*.state",
+        "precedence": [
+          "failed",
+          "removing",
+          "installing",
+          "pending",
+          "removed",
+          "installed"
+        ],
+        "description": "The overall status.state is the most severe of the components' states (failed > removing > installing > pending > removed > installed)"
       }
     ],
     "PROBE_report": [
