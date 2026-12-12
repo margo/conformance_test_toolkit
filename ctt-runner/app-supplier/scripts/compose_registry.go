@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"path"
 	"regexp"
 	"strings"
@@ -36,25 +37,37 @@ const (
 // It never extracts or executes archive content. Compose semantics and referenced
 // config/env/secret files are outside this structural check.
 func ValidateComposeRegistry(c Component, report *ValidationReport) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	validateComposeRegistry(ctx, c, report)
+}
+
+func validateComposeRegistry(ctx context.Context, c Component, report *ValidationReport) {
+	start := len(report.Entries)
+	defer func() {
+		for i := start; i < len(report.Entries); i++ {
+			if !strings.Contains(report.Entries[i].Field, "'"+c.Name+"'") {
+				report.Entries[i].Field = "Compose component '" + c.Name + "' " + report.Entries[i].Field
+			}
+		}
+	}()
 	repository, _ := c.Properties["repository"].(string)
 	revision, _ := c.Properties["revision"].(string)
 	ref := repository + ":" + revision
 	report.Check("MARGO-APP-REG-021", "Compose component '"+c.Name+"' manifest", "registry", composeArtifactType+" at "+ref)
 	repo, err := newRepository(ref)
 	if err != nil {
-		report.Fail(ref, err.Error())
+		composeReadError(report, ref, err)
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
 	desc, rc, err := repo.FetchReference(ctx, repo.Reference.Reference)
 	if err != nil {
-		report.Fail(ref, err.Error())
+		composeReadError(report, ref, err)
 		return
 	}
 	body, err := readComposeBounded(rc, 1<<20)
 	rc.Close()
-	if errors.Is(err, errComposeLimit) {
+	if composeIncomplete(err) {
 		report.Mark("NOT RUN", ref, err.Error())
 		return
 	}
@@ -71,7 +84,7 @@ func ValidateComposeRegistry(c Component, report *ValidationReport) {
 	if !ok {
 		return
 	}
-	report.Check("MARGO-APP-REG-025, MARGO-APP-REG-027, MARGO-APP-REG-029, MARGO-APP-REG-035, MARGO-APP-REG-036", "Compose component '"+c.Name+"' archive", "registry", "Digest-verified gzip tar with one top-level directory containing a regular compose.yaml; no absolute or traversal paths")
+	report.Check("", "Compose component '"+c.Name+"' archive", "registry", "Digest-verified gzip tar with one top-level directory containing a regular compose.yaml; no absolute or traversal paths")
 	dgst, err := digest.Parse(layer.Digest)
 	if layer.Size > maxComposeBlob {
 		report.Mark("NOT RUN", layer.Digest, "Archive exceeds the 32 MiB validation limit")
@@ -83,12 +96,12 @@ func ValidateComposeRegistry(c Component, report *ValidationReport) {
 	}
 	blob, err := repo.Blobs().Fetch(ctx, ocispec.Descriptor{MediaType: layer.MediaType, Digest: dgst, Size: layer.Size})
 	if err != nil {
-		report.Fail(ref, "Archive fetch failed: "+err.Error())
+		composeReadError(report, ref, err)
 		return
 	}
 	defer blob.Close()
 	data, err := readComposeBounded(blob, maxComposeBlob)
-	if errors.Is(err, errComposeLimit) {
+	if composeIncomplete(err) {
 		report.Mark("NOT RUN", layer.Digest, err.Error())
 		return
 	}
@@ -96,15 +109,30 @@ func ValidateComposeRegistry(c Component, report *ValidationReport) {
 		report.Fail(layer.Digest, fmt.Sprintf("Archive digest/size verification failed: %v", err))
 		return
 	}
-	if err := validateComposeArchive(data); err != nil {
-		if errors.Is(err, errComposeLimit) {
-			report.Mark("NOT RUN", layer.Digest, err.Error())
-			return
-		}
-		report.Fail(layer.Digest, err.Error())
+	facts, err := inspectComposeArchive(data)
+	if err != nil {
+		composeReadError(report, layer.Digest, err)
 		return
 	}
-	report.Pass(layer.Digest, "Verified archive layout and digest; Compose semantics and file-reference rules are not checked.")
+	report.Pass(layer.Digest, "Verified archive digest and gzip/tar integrity.")
+	for _, rule := range []struct {
+		id, title string
+		ok        bool
+	}{
+		{"025", "single top-level directory", facts.singleRoot},
+		{"027", "top-level regular compose.yaml", facts.compose},
+		{"029", "Compose filename is compose.yaml", facts.compose},
+		{"035", "no absolute entry paths", !facts.absolute},
+		{"036", "no traversal entry paths", !facts.traversal},
+	} {
+		report.Check("MARGO-APP-REG-"+rule.id, rule.title, "archive", rule.title)
+		if rule.ok {
+			report.Pass(layer.Digest, "Requirement satisfied.")
+		} else {
+			report.Fail(layer.Digest, "Requirement not satisfied.")
+		}
+	}
+
 }
 
 func validateComposeManifest(m *Manifest, revision string, report *ValidationReport) (Descriptor, bool) {
@@ -112,6 +140,18 @@ func validateComposeManifest(m *Manifest, revision string, report *ValidationRep
 		report.Fail(m.ArtifactType, "Expected OCI image manifest v2 with artifactType "+composeArtifactType+"; docker compose publish artifacts are incompatible.")
 	} else {
 		report.Pass(m.ArtifactType, "Margo Compose component artifact type.")
+	}
+	report.Check("MARGO-APP-REG-037", "Docker Compose publish format", "manifest", "No Docker Compose publish artifact")
+	legacy := m.ArtifactType == "application/vnd.docker.compose.project"
+	for _, layer := range m.Layers {
+		legacy = legacy || layer.MediaType == "application/vnd.docker.compose.file+yaml"
+	}
+	if legacy {
+		report.Fail(m.ArtifactType, "Docker Compose publish format is forbidden.")
+	} else if m.ArtifactType == composeArtifactType {
+		report.Pass(m.ArtifactType, "No forbidden format observed; publisher command history is not attested.")
+	} else {
+		report.Mark("NOT RUN", m.ArtifactType, "Unrecognized artifact format; publishing workflow cannot be determined.")
 	}
 	report.Check("MARGO-APP-REG-022", "Compose component layer", "manifest", "Exactly one layer of mediaType "+composeLayerType)
 	if len(m.Layers) != 1 {
@@ -125,11 +165,20 @@ func validateComposeManifest(m *Manifest, revision string, report *ValidationRep
 	}
 	report.Pass(layer.MediaType, "Single Compose Archive layer.")
 	a := layer.Annotations
-	report.Check("MARGO-APP-REG-023, MARGO-APP-REG-038, MARGO-APP-REG-039", "Compose layer annotations", "manifest", "org.margo.component.type=compose; org.margo.component.version matches revision "+revision)
-	if a["org.margo.component.type"] != "compose" || a["org.margo.component.version"] != revision || !isComposeSemver(revision) {
-		report.Fail(fmt.Sprint(a), "Required Compose type/version annotations must match the SemVer revision without a leading v.")
-	} else {
-		report.Pass(revision, "Required layer annotations match the component revision.")
+	for _, rule := range []struct {
+		id, title string
+		ok        bool
+	}{
+		{"023", "required layer annotations", a["org.margo.component.type"] != "" && a["org.margo.component.version"] != ""},
+		{"038", "component type annotation", a["org.margo.component.type"] == "compose"},
+		{"039", "component SemVer matches revision", a["org.margo.component.version"] == revision && isComposeSemver(revision)},
+	} {
+		report.Check("MARGO-APP-REG-"+rule.id, rule.title, "manifest", rule.title)
+		if rule.ok {
+			report.Pass(revision, "Requirement satisfied.")
+		} else {
+			report.Fail(fmt.Sprint(a), "Requirement not satisfied.")
+		}
 	}
 	report.Check("MARGO-APP-REG-024", "Optional OCI version annotation", "manifest", "org.opencontainers.image.version equals org.margo.component.version when present")
 	if v, exists := a["org.opencontainers.image.version"]; exists && v != a["org.margo.component.version"] {
@@ -148,63 +197,83 @@ func readComposeBounded(r io.Reader, limit int64) ([]byte, error) {
 	return b, err
 }
 
-func validateComposeArchive(data []byte) error {
+// Incomplete transport or bounded validation is not evidence of non-conformance.
+func composeIncomplete(err error) bool {
+	var timeout net.Error
+	return errors.Is(err, errComposeLimit) || errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &timeout) && timeout.Timeout())
+}
+func composeReadError(report *ValidationReport, actual string, err error) {
+	if composeIncomplete(err) {
+		report.Mark("NOT RUN", actual, err.Error())
+	} else {
+		report.Fail(actual, err.Error())
+	}
+}
+
+type composeArchiveFacts struct{ singleRoot, compose, absolute, traversal bool }
+
+func inspectComposeArchive(data []byte) (composeArchiveFacts, error) {
+	facts := composeArchiveFacts{singleRoot: true}
 	gz, err := gzip.NewReader(bytes.NewReader(data))
 	if err != nil {
-		return fmt.Errorf("not a gzip archive: %w", err)
+		return facts, fmt.Errorf("not a gzip archive: %w", err)
 	}
 	defer gz.Close()
 	limited := &io.LimitedReader{R: gz, N: maxComposeExpanded + 1}
 	tr := tar.NewReader(limited)
-	root := ""
-	found := false
+	roots := map[string]bool{}
 	for count := 0; ; count++ {
 		h, err := tr.Next()
 		if limited.N <= 0 {
-			return fmt.Errorf("%w: archive exceeds 256 MiB expanded", errComposeLimit)
+			return facts, fmt.Errorf("%w: archive exceeds 256 MiB expanded", errComposeLimit)
 		}
 		if err == io.EOF {
 			break
 		}
 		if err != nil {
-			return fmt.Errorf("invalid tar archive: %w", err)
+			return facts, fmt.Errorf("invalid tar archive: %w", err)
 		}
 		if count >= 10000 {
-			return fmt.Errorf("%w: archive exceeds 10000 entries", errComposeLimit)
+			return facts, fmt.Errorf("%w: archive exceeds 10000 entries", errComposeLimit)
+		}
+		// Global PAX records describe the archive; they are not filesystem entries.
+		if h.Typeflag == tar.TypeXGlobalHeader {
+			continue
 		}
 		name := strings.TrimSuffix(h.Name, "/")
-		if name == "" || path.IsAbs(name) || strings.Contains(name, "\\") {
-			return fmt.Errorf("invalid archive path %q", h.Name)
-		}
-		for _, part := range strings.Split(name, "/") {
+		facts.absolute = facts.absolute || path.IsAbs(name)
+		parts := strings.Split(name, "/")
+		for _, part := range parts {
 			if part == ".." {
-				return fmt.Errorf("traversal path %q", h.Name)
+				facts.traversal = true
 			}
 		}
-		name = path.Clean(name)
-		parts := strings.Split(name, "/")
-		if parts[0] == "." || (len(parts) == 1 && h.Typeflag != tar.TypeDir) {
-			return fmt.Errorf("entry %q is not inside a top-level directory", h.Name)
+		parts = strings.Split(path.Clean(name), "/")
+		if name == "" || strings.Contains(name, "\\") || parts[0] == "." || parts[0] == "" || (len(parts) == 1 && h.Typeflag != tar.TypeDir) {
+			facts.singleRoot = false
 		}
-		if root == "" {
-			root = parts[0]
-		}
-		if parts[0] != root {
-			return fmt.Errorf("archive has multiple top-level directories")
-		}
-		if name == root+"/compose.yaml" && h.Typeflag == tar.TypeReg {
-			found = true
+		roots[parts[0]] = true
+		if len(parts) == 2 && parts[1] == "compose.yaml" && h.Typeflag == tar.TypeReg {
+			facts.compose = true
 		}
 	}
-	// Consume the gzip trailer as well: tar EOF alone does not verify its checksum.
 	if _, err := io.Copy(io.Discard, limited); err != nil {
-		return fmt.Errorf("invalid gzip stream: %w", err)
+		return facts, fmt.Errorf("invalid gzip stream: %w", err)
 	}
 	if limited.N <= 0 {
-		return fmt.Errorf("%w: archive exceeds 256 MiB expanded", errComposeLimit)
+		return facts, fmt.Errorf("%w: archive exceeds 256 MiB expanded", errComposeLimit)
 	}
-	if !found {
-		return fmt.Errorf("single top-level directory must contain a regular compose.yaml")
+	facts.singleRoot = facts.singleRoot && len(roots) == 1
+	return facts, nil
+}
+
+func validateComposeArchive(data []byte) error {
+	facts, err := inspectComposeArchive(data)
+	if err != nil {
+		return err
+	}
+	if !facts.singleRoot || !facts.compose || facts.absolute || facts.traversal {
+		return errors.New("invalid Compose archive layout or entry path")
 	}
 	return nil
 }
