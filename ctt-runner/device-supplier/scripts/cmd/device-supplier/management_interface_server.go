@@ -731,6 +731,7 @@ func startMIAFServer(router *mux.Router) {
 	router.HandleFunc("/v1alpha2/margo/api/v1/test/fault", requireSVID(handleTestFault)).Methods("PUT")
 	router.HandleFunc("/v1alpha2/margo/api/v1/test/poll-rate", requireSVID(handleTestPollRate)).Methods("PUT")
 	router.HandleFunc("/v1alpha2/margo/api/v1/test/port-443", requireSVID(handleTestPort443)).Methods("GET")
+	router.HandleFunc("/v1alpha2/margo/api/v1/test/mis", requireSVID(handleTestMIS)).Methods("PUT")
 
 	certFile := os.Getenv("MIAF_SERVER_CERT")
 	keyFile := os.Getenv("MIAF_SERVER_KEY")
@@ -835,6 +836,7 @@ func startMIAFServer(router *mux.Router) {
 	server := &http.Server{Addr: port, Handler: router, TLSConfig: tlsConfig,
 		ErrorLog: log.New(handshakeErrorRecorder{}, "", log.LstdFlags)}
 	miafHTTPServer = server
+	startMockMIS(caPEM, id) // mock MIS for the device's trust material (mis.go)
 
 	go func() {
 		log.Printf("🔐 MIAF (mTLS) listener on https://localhost%s as %s", port, wfmSPIFFEID)

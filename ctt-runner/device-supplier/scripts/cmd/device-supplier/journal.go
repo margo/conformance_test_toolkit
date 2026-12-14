@@ -96,6 +96,8 @@ type JournalEntry struct {
 	// Telemetry (/ctt/otlp/v1/<signal>): the observability-content verdicts per
 	// group after this push (telemetry.go).
 	Telemetry map[string]string `json:"telemetry,omitempty"`
+	// mock MIS requests (mis.go): mode, refresh_gap, retry
+	MIS map[string]interface{} `json:"mis,omitempty"`
 	// Port: the mock WFM port the request arrived on (3003, or 443 when the
 	// mock also listens there; MARGO-DEV-MGMT-003).
 	Port    int               `json:"port,omitempty"`
