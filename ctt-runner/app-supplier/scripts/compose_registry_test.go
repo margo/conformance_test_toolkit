@@ -412,3 +412,71 @@ func TestComposeRegistryTimeoutsAreNotConformanceFailures(t *testing.T) {
 		})
 	}
 }
+
+// Digest-valid malformed layers must report the format violation and all
+// unavailable dependent checks, rather than silently omitting requirements.
+func TestComposeUnreadableArchiveReport(t *testing.T) {
+	for _, mode := range []string{"not-gzip", "not-tar", "bad-checksum"} {
+		t.Run(mode, func(t *testing.T) {
+			data := []byte("services: {}")
+			if mode == "not-tar" {
+				var buf bytes.Buffer
+				gz := gzip.NewWriter(&buf)
+				gz.Write(bytes.Repeat([]byte("x"), 1024))
+				gz.Close()
+				data = buf.Bytes()
+			}
+			if mode == "bad-checksum" {
+				data = composeTestArchive(t, "app/compose.yaml")
+				data[len(data)-8] ^= 0xff
+			}
+			body, err := json.Marshal(composeTestManifest(data))
+			if err != nil {
+				t.Fatal(err)
+			}
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.Contains(r.URL.Path, "/manifests/") {
+					w.Header().Set("Content-Type", mediaTypeOCIManifest)
+					w.Write(body)
+				} else {
+					w.Write(data)
+				}
+			}))
+			defer srv.Close()
+			report := NewValidationReport()
+			ValidateComposeRegistry(Component{Name: "unreadable", Properties: map[string]interface{}{"repository": "oci://" + strings.TrimPrefix(srv.URL, "http://") + "/component", "revision": "1.2.3"}}, report)
+			counts := map[string]int{}
+			archiveFail := 0
+			formatRows := 0
+			for _, entry := range report.Entries {
+				if !strings.Contains(entry.Field, "'unreadable'") {
+					t.Errorf("missing component: %+v", entry)
+				}
+				if entry.CRID == "MARGO-APP-REG-022" {
+					formatRows++
+				}
+				if entry.Status == "FAIL" {
+					if entry.CRID != "MARGO-APP-REG-022" {
+						t.Errorf("unexpected failure: %+v", entry)
+					}
+					archiveFail++
+				}
+				switch entry.CRID {
+				case "MARGO-APP-REG-025", "MARGO-APP-REG-027", "MARGO-APP-REG-029", "MARGO-APP-REG-035", "MARGO-APP-REG-036":
+					counts[entry.CRID]++
+					if entry.Status != "NOT RUN" {
+						t.Errorf("unavailable check: %+v", entry)
+					}
+				}
+			}
+			if report.Status != "FAILED" || archiveFail != 1 || formatRows != 1 {
+				t.Fatalf("missing REG-022 failure: %+v", report)
+			}
+			for _, id := range []string{"025", "027", "029", "035", "036"} {
+				if counts["MARGO-APP-REG-"+id] != 1 {
+					t.Errorf("missing or duplicate REG-%s: %+v", id, counts)
+				}
+			}
+		})
+	}
+}

@@ -84,7 +84,16 @@ func validateComposeRegistry(ctx context.Context, c Component, report *Validatio
 	if !ok {
 		return
 	}
-	report.Check("", "Compose component '"+c.Name+"' archive", "registry", "Digest-verified gzip tar with one top-level directory containing a regular compose.yaml; no absolute or traversal paths")
+	// REG-022 includes both layer media type and readable tar+gzip content.
+	// Replace the provisional manifest PASS with the archive result so the
+	// same requirement cannot appear as both PASS and FAIL.
+	for i, entry := range report.Entries[start:] {
+		if entry.CRID == "MARGO-APP-REG-022" {
+			report.Entries = append(report.Entries[:start+i], report.Entries[start+i+1:]...)
+			break
+		}
+	}
+	report.Check("MARGO-APP-REG-022", "Compose component '"+c.Name+"' archive", "registry", "Verified layer media type and digest; readable tar+gzip Compose Archive")
 	dgst, err := digest.Parse(layer.Digest)
 	if layer.Size > maxComposeBlob {
 		report.Mark("NOT RUN", layer.Digest, "Archive exceeds the 32 MiB validation limit")
@@ -112,6 +121,10 @@ func validateComposeRegistry(ctx context.Context, c Component, report *Validatio
 	facts, err := inspectComposeArchive(data)
 	if err != nil {
 		composeReadError(report, layer.Digest, err)
+		for _, id := range []string{"025", "027", "029", "035", "036"} {
+			report.Check("MARGO-APP-REG-"+id, "archive prerequisite unavailable", "archive", "Requires a readable tar+gzip Compose Archive")
+			report.Mark("NOT RUN", layer.Digest, "Archive could not be inspected; no layout or path conclusion is available.")
+		}
 		return
 	}
 	report.Pass(layer.Digest, "Verified archive digest and gzip/tar integrity.")

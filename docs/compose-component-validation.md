@@ -60,3 +60,22 @@ Local validation: Go 1.26.4 on macOS/arm64, `go test -race -count=5 ./...`
 and `go vet ./...` passed from `ctt-runner/app-supplier/scripts`. A separate
 JSON test run recorded 76 passing tests/subtests. These are local test results,
 not upstream CI or device acceptance.
+
+## Archive reporting follow-up — 2026-12-14
+
+REG-022 now carries the archive result after a valid layer media type, replacing
+its provisional manifest PASS. It therefore appears once, rather than as both
+PASS and FAIL, when verified content cannot be read as tar+gzip. Such content
+fails REG-022; REG-025/027/029/035/036 are explicitly NOT RUN. A registry timeout
+or validation resource limit remains NOT RUN, not evidence of a format violation.
+New local-registry regressions use digest-valid non-gzip data, gzip containing
+invalid tar data, and a damaged gzip checksum. Nothing is extracted or executed.
+
+Maintainer independently reported successful race/vet and released 0.33.0
+rejection / 0.34.0 acceptance in the PR review. That is maintainer evidence,
+not a new live-registry/device run by this follow-up.
+
+Follow-up validation on Linux/amd64, Go 1.25.10: `go test -race -count=5 ./...`
+and `go vet ./...` passed. JSON replay recorded 80 passing tests/subtests and
+zero failures. Tests used local HTTP registry fixtures; no upstream CI or new
+live package/device acceptance is claimed.
