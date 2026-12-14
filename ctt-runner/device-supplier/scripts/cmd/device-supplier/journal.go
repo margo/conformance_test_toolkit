@@ -535,6 +535,7 @@ type svidWindow struct {
 	keyFile  string
 	until    time.Time
 	cert     *tls.Certificate
+	gen      func() (*tls.Certificate, error) // instead of the files: made in memory (testca.go)
 }
 
 var svidWindows = []*svidWindow{
@@ -649,7 +650,7 @@ func untrustedServerCertificate(spiffeID string) (tls.Certificate, error) {
 // TLS 1.0/1.1, only TLS 1.2 with RC4 cipher suites, or one of the svidWindows
 // SVIDs (404 when that SVID is not installed in the certs folder).
 func handleTestServerIdentity(w http.ResponseWriter, r *http.Request) {
-	const usage = `expected one key: untrustedSeconds, legacyTLSSeconds, rc4Seconds, otherWfmSeconds, clientPathSeconds or expiredSeconds (0..600), or shortLivedSeconds (0..1200)`
+	const usage = `expected one key: untrustedSeconds, legacyTLSSeconds, rc4Seconds, otherWfmSeconds, clientPathSeconds, expiredSeconds or a test CA window of testca.go (0..600), or shortLivedSeconds (0..1200)`
 	var body map[string]int
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body) != 1 {
 		respondMalformedBody(w, r, usage)
@@ -671,6 +672,18 @@ func handleTestServerIdentity(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, sw := range svidWindows {
 			if sw.key != key {
+				continue
+			}
+			if sw.gen != nil {
+				made, err := sw.gen()
+				if err != nil {
+					respondProblem(w, r, 409, "", "Conflict", err.Error())
+					return
+				}
+				untrustedMu.Lock()
+				sw.cert = made
+				untrustedMu.Unlock()
+				defer closeIdleMIAFConnections() // the device must open a new connection
 				continue
 			}
 			dir := filepath.Dir(os.Getenv("MIAF_SERVER_CERT"))
@@ -697,6 +710,9 @@ func handleTestServerIdentity(w http.ResponseWriter, r *http.Request) {
 			untrustedMu.Unlock()
 		}
 		untrustedMu.Lock()
+		for _, other := range windows { // one window at a time: arming one ends the others
+			*other = time.Time{}
+		}
 		*target = time.Now().Add(time.Duration(seconds) * time.Second)
 		until := *target
 		untrustedMu.Unlock()

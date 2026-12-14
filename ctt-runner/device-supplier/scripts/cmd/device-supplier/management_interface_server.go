@@ -795,10 +795,18 @@ func startMIAFServer(router *mux.Router) {
 	tlsConfig.GetConfigForClient = func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
 		addr := hello.Conn.RemoteAddr().String()
 		recordOffer(addr, hello.SupportedVersions)
+		connStart.Store(addr, time.Now())
 		cfg := tlsConfig.Clone()
 		cfg.GetConfigForClient = nil
 		sw := activeSVIDWindow()
 		switch {
+		case isLoopback(addr):
+			// The runner (on this host, over localhost) reads the journal and arms
+			// the windows during them: the test windows are for the device only.
+			connIdentity.Delete(addr)
+			authNotAfter.Store(addr, wfmCertNotAfter)
+			sessionHooks(cfg, addr)
+			return cfg, nil
 		case untrustedIdentityActive():
 			cert, err := untrustedServerCertificate(wfmSPIFFEID)
 			if err != nil {
@@ -822,6 +830,10 @@ func startMIAFServer(router *mux.Router) {
 			connIdentity.Delete(addr)
 			authNotAfter.Store(addr, wfmCertNotAfter)
 			sessionHooks(cfg, addr)
+		}
+		if (sw != nil && sw.gen != nil) || misFullHandshakes() {
+			// No resumption: the device must validate the certificate presented now.
+			cfg.SessionTicketsDisabled = true
 		}
 		return cfg, nil
 	}
@@ -894,4 +906,63 @@ func handleTestPort443(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	respondJSON(w, 200, map[string]interface{}{"port": 443, "listening": true})
+}
+
+// isLoopback: the connection comes from this host over loopback (the runner).
+func isLoopback(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	ip := net.ParseIP(host)
+	return err == nil && ip != nil && ip.IsLoopback()
+}
+
+// ── Stale connections ──
+// A device keeps its connection open between requests. A connection made under
+// another server certificate than the mock WFM presents now (a test window
+// opened or closed since), or before the device was handed another Trust
+// Bundle (mis.go), is closed after its request ("Connection: close" for
+// HTTP/1.1; an HTTP/2 connection is closed shortly after the response), so the
+// device's next request comes over a new full handshake it must validate.
+
+var connStart sync.Map // remote addr -> time of its handshake
+
+func reconnectStale(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		stale := r.TLS != nil && len(r.TLS.PeerCertificates) > 0 && !isLoopback(r.RemoteAddr) && staleConnection(r.RemoteAddr)
+		if stale {
+			w.Header().Set("Connection", "close")
+		}
+		next.ServeHTTP(w, r)
+		if c, ok := capturedConns.Load(r.RemoteAddr); stale && ok {
+			time.AfterFunc(300*time.Millisecond, func() { c.(*capturingConn).Close() })
+		}
+	})
+}
+
+func staleConnection(addr string) bool {
+	identity := "svid"
+	if v, ok := connIdentity.Load(addr); ok {
+		identity = v.(string)
+	}
+	if identity != currentServerIdentity() {
+		return true
+	}
+	started, ok := connStart.Load(addr)
+	return ok && started.(time.Time).Before(misBundleChangedAt())
+}
+
+// currentServerIdentity: what a new connection gets now (as in GetConfigForClient).
+func currentServerIdentity() string {
+	if untrustedIdentityActive() {
+		return "untrusted"
+	}
+	if sw := activeSVIDWindow(); sw != nil {
+		return sw.name
+	}
+	if legacyTLSActive() {
+		return "legacy-tls"
+	}
+	if rc4Active() {
+		return "rc4"
+	}
+	return "svid"
 }

@@ -7678,5 +7678,993 @@
         }
       }
     ]
+  },
+  {
+    "id": "rd-43-svid-validation",
+    "name": "Real device \u2014 the device validates WFM SVIDs against the anchors of its Trust Bundle",
+    "description": "The CTT plays the MIS as in rd-42 (mock MIS on port 3005, CA ctt-runner/device-supplier/utils/certs/ctt-mis-ca.pem); its Trust Bundle also carries the anchors of a CTT test CA (EC and RSA, made in memory at each mock start). The operator points the device's MIS endpoint at https://<CTT host>:3005 with that CA and restarts it; at the end the operator points it back. For 40 s at a time the mock WFM then presents a WFM SVID from the test CA: valid (EC, RSASSA-PSS, RSASSA-PKCS1-v1.5: the device must accept them), or with one defect (signature that does not verify, cA true, keyCertSign/cRLSign, root path, two URI SANs, another trust domain, a matching host name with another WFM's SPIFFE ID, an intermediate named only by an AIA URL: the device must send no request over such a connection, and never fetch the AIA URL). The mock MIS then swaps the Trust Bundle: no X.509 anchor and an unusable anchor (the device must reject them and keep its current anchors, and still refuse an SVID no anchor issued), and only the test CA anchors (the device must take them in place of the previous anchors: refuse the MIS-issued SVID, accept the test CA's). During these windows the mock WFM does not resume TLS sessions; they apply to connections that do not come over loopback (the device must reach the mock WFM at the CTT host address, not localhost). NOT RUN when the mock MIS is not running, the operator does not point the device at it, or the device does not accept a valid SVID from the test CA.",
+    "crIds": [
+      "MARGO-DEV-IDENT-008",
+      "MARGO-DEV-IDENT-009",
+      "MARGO-DEV-IDENT-011",
+      "MARGO-DEV-IDENT-014",
+      "MARGO-DEV-IDENT-015",
+      "MARGO-DEV-IDENT-016",
+      "MARGO-DEV-IDENT-017",
+      "MARGO-DEV-IDENT-018",
+      "MARGO-DEV-IDENT-019",
+      "MARGO-DEV-IDENT-020",
+      "MARGO-DEV-IDENT-054",
+      "MARGO-DEV-IDENT-055",
+      "MARGO-DEV-IDENT-057",
+      "MARGO-DEV-IDENT-058",
+      "MARGO-DEV-IDENT-059",
+      "MARGO-DEV-IDENT-076",
+      "MARGO-DEV-IDENT-079",
+      "MARGO-DEV-IDENT-083"
+    ],
+    "steps": [
+      {
+        "id": "rd-43-svid-connected",
+        "name": "The device is connected to the mock WFM",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304,
+            400,
+            403,
+            404,
+            406,
+            422
+          ],
+          "within_seconds": 120
+        },
+        "extract_context": {
+          "deviceClient": "client",
+          "deviceCert": "cert.sha256"
+        }
+      },
+      {
+        "id": "rd-43-svid-arm-mis-normal",
+        "name": "Mock MIS: serve the Trust Bundle with the MIS anchors and the CTT test CA anchors",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/mis?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "mode": "normal"
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "mode",
+            "operation": "equals",
+            "value": "normal"
+          }
+        ],
+        "skip_scenario_on_status": {
+          "409": "the mock MIS is not running (see the mock WFM log)"
+        }
+      },
+      {
+        "id": "rd-43-svid-configured",
+        "name": "The operator points the device at the CTT mock MIS and restarts it",
+        "operator": {
+          "instruct": "Point the device at the CTT mock MIS: MIS endpoint https://<CTT host>:3005, MIS CA (initial trust anchor) ctt-runner/device-supplier/utils/certs/ctt-mis-ca.pem. Then restart the device.",
+          "setting": "setting for the MIS endpoint and its CA",
+          "if_missing": "skip",
+          "missing_reason": "the operator reports that the device cannot be pointed at another MIS",
+          "timeout_seconds": 300
+        }
+      },
+      {
+        "id": "rd-43-svid-bundle-fetched",
+        "name": "The device fetches the Trust Bundle from the CTT mock MIS",
+        "observe": {
+          "method": "GET",
+          "path_regex": "^/ctt-mis/trust-bundle\\.json$",
+          "where": [
+            {
+              "field": "mis.mode",
+              "operation": "equals",
+              "value": "normal"
+            }
+          ],
+          "status": [
+            200,
+            304
+          ],
+          "within_seconds": 240,
+          "mark_after": true,
+          "if_absent": "skip_scenario",
+          "skip_reason": "the device did not fetch the Trust Bundle from the CTT mock MIS (check its MIS endpoint and CA)"
+        }
+      },
+      {
+        "id": "rd-43-svid-arm-test-ca-valid",
+        "name": "Mock WFM: for 40 s present a valid WFM SVID from the CTT test CA",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/server-identity",
+        "mtls": true,
+        "request_body": {
+          "testCaValidSeconds": 40
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [],
+        "skip_scenario_on_status": {
+          "409": "the CTT test CA could not be created (see the mock WFM log)"
+        }
+      },
+      {
+        "id": "rd-43-svid-test-ca-valid-accepted",
+        "name": "The device accepts a valid WFM SVID from the CTT test CA in its Trust Bundle",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304
+          ],
+          "within_seconds": 45,
+          "where": [
+            {
+              "field": "server_identity",
+              "operation": "equals",
+              "value": "test-ca-valid"
+            }
+          ],
+          "if_absent": "skip_scenario",
+          "skip_reason": "the device did not accept a valid WFM SVID issued by the CTT test CA in its Trust Bundle, so the checks below cannot be judged"
+        }
+      },
+      {
+        "id": "rd-43-svid-arm-test-ca-rsa-pss",
+        "name": "Mock WFM: for 40 s present a WFM SVID from the CTT test CA signed with RSASSA-PSS",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/server-identity",
+        "mtls": true,
+        "request_body": {
+          "testCaRsaPssSeconds": 40
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [],
+        "skip_scenario_on_status": {
+          "409": "the CTT test CA could not be created (see the mock WFM log)"
+        }
+      },
+      {
+        "id": "rd-43-svid-test-ca-rsa-pss-accepted",
+        "name": "The device accepts a WFM SVID signed with RSASSA-PSS",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304
+          ],
+          "within_seconds": 45,
+          "where": [
+            {
+              "field": "server_identity",
+              "operation": "equals",
+              "value": "test-ca-rsa-pss"
+            }
+          ]
+        },
+        "crIds": [
+          "MARGO-DEV-IDENT-009"
+        ]
+      },
+      {
+        "id": "rd-43-svid-arm-test-ca-rsa-pkcs1",
+        "name": "Mock WFM: for 40 s present a WFM SVID from the CTT test CA signed with RSASSA-PKCS1-v1.5",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/server-identity",
+        "mtls": true,
+        "request_body": {
+          "testCaRsaPkcs1Seconds": 40
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [],
+        "skip_scenario_on_status": {
+          "409": "the CTT test CA could not be created (see the mock WFM log)"
+        }
+      },
+      {
+        "id": "rd-43-svid-test-ca-rsa-pkcs1-accepted",
+        "name": "The device accepts a WFM SVID signed with RSASSA-PKCS1-v1.5",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304
+          ],
+          "within_seconds": 45,
+          "where": [
+            {
+              "field": "server_identity",
+              "operation": "equals",
+              "value": "test-ca-rsa-pkcs1"
+            }
+          ]
+        },
+        "crIds": [
+          "MARGO-DEV-IDENT-009"
+        ]
+      },
+      {
+        "id": "rd-43-svid-arm-bad-signature-ec",
+        "name": "Mock WFM: for 40 s present a WFM SVID from the CTT test CA whose ECDSA signature does not verify",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/server-identity",
+        "mtls": true,
+        "request_body": {
+          "badSignatureEcSeconds": 40
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [],
+        "skip_scenario_on_status": {
+          "409": "the CTT test CA could not be created (see the mock WFM log)"
+        }
+      },
+      {
+        "id": "rd-43-svid-bad-signature-ec-refused",
+        "name": "The device refuses a WFM SVID whose ECDSA signature does not verify",
+        "crIds": [
+          "MARGO-DEV-IDENT-008"
+        ],
+        "observe": {
+          "expect": "absent",
+          "path_regex": "^/api/v1/",
+          "where": [
+            {
+              "field": "server_identity",
+              "operation": "equals",
+              "value": "bad-signature-ec"
+            }
+          ],
+          "for_seconds": 42,
+          "only_if": {
+            "where": [
+              {
+                "field": "server_identity",
+                "operation": "equals",
+                "value": "bad-signature-ec"
+              }
+            ]
+          },
+          "only_if_reason": "the device did not try to connect while the mock WFM presented this SVID"
+        }
+      },
+      {
+        "id": "rd-43-svid-arm-bad-signature-rsa",
+        "name": "Mock WFM: for 40 s present a WFM SVID from the CTT test CA whose RSA signature does not verify",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/server-identity",
+        "mtls": true,
+        "request_body": {
+          "badSignatureRsaSeconds": 40
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [],
+        "skip_scenario_on_status": {
+          "409": "the CTT test CA could not be created (see the mock WFM log)"
+        }
+      },
+      {
+        "id": "rd-43-svid-bad-signature-rsa-refused",
+        "name": "The device refuses a WFM SVID whose RSA signature does not verify",
+        "crIds": [
+          "MARGO-DEV-IDENT-008"
+        ],
+        "observe": {
+          "expect": "absent",
+          "path_regex": "^/api/v1/",
+          "where": [
+            {
+              "field": "server_identity",
+              "operation": "equals",
+              "value": "bad-signature-rsa"
+            }
+          ],
+          "for_seconds": 42,
+          "only_if": {
+            "where": [
+              {
+                "field": "server_identity",
+                "operation": "equals",
+                "value": "bad-signature-rsa"
+              }
+            ]
+          },
+          "only_if_reason": "the device did not try to connect while the mock WFM presented this SVID"
+        }
+      },
+      {
+        "id": "rd-43-svid-arm-leaf-is-ca",
+        "name": "Mock WFM: for 40 s present a WFM SVID from the CTT test CA with basic constraints cA true",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/server-identity",
+        "mtls": true,
+        "request_body": {
+          "leafIsCaSeconds": 40
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [],
+        "skip_scenario_on_status": {
+          "409": "the CTT test CA could not be created (see the mock WFM log)"
+        }
+      },
+      {
+        "id": "rd-43-svid-leaf-is-ca-refused",
+        "name": "The device refuses a leaf SVID whose cA is true",
+        "crIds": [
+          "MARGO-DEV-IDENT-014",
+          "MARGO-DEV-IDENT-015"
+        ],
+        "observe": {
+          "expect": "absent",
+          "path_regex": "^/api/v1/",
+          "where": [
+            {
+              "field": "server_identity",
+              "operation": "equals",
+              "value": "leaf-is-ca"
+            }
+          ],
+          "for_seconds": 42,
+          "only_if": {
+            "where": [
+              {
+                "field": "server_identity",
+                "operation": "equals",
+                "value": "leaf-is-ca"
+              }
+            ]
+          },
+          "only_if_reason": "the device did not try to connect while the mock WFM presented this SVID"
+        }
+      },
+      {
+        "id": "rd-43-svid-arm-leaf-key-cert-sign",
+        "name": "Mock WFM: for 40 s present a WFM SVID from the CTT test CA with keyCertSign and cRLSign",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/server-identity",
+        "mtls": true,
+        "request_body": {
+          "leafKeyCertSignSeconds": 40
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [],
+        "skip_scenario_on_status": {
+          "409": "the CTT test CA could not be created (see the mock WFM log)"
+        }
+      },
+      {
+        "id": "rd-43-svid-leaf-key-cert-sign-refused",
+        "name": "The device refuses a leaf SVID with keyCertSign or cRLSign",
+        "crIds": [
+          "MARGO-DEV-IDENT-014",
+          "MARGO-DEV-IDENT-020"
+        ],
+        "observe": {
+          "expect": "absent",
+          "path_regex": "^/api/v1/",
+          "where": [
+            {
+              "field": "server_identity",
+              "operation": "equals",
+              "value": "leaf-key-cert-sign"
+            }
+          ],
+          "for_seconds": 42,
+          "only_if": {
+            "where": [
+              {
+                "field": "server_identity",
+                "operation": "equals",
+                "value": "leaf-key-cert-sign"
+              }
+            ]
+          },
+          "only_if_reason": "the device did not try to connect while the mock WFM presented this SVID"
+        }
+      },
+      {
+        "id": "rd-43-svid-arm-root-path",
+        "name": "Mock WFM: for 40 s present a WFM SVID from the CTT test CA whose SPIFFE ID has no path",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/server-identity",
+        "mtls": true,
+        "request_body": {
+          "rootPathSeconds": 40
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [],
+        "skip_scenario_on_status": {
+          "409": "the CTT test CA could not be created (see the mock WFM log)"
+        }
+      },
+      {
+        "id": "rd-43-svid-root-path-refused",
+        "name": "The device refuses a leaf SVID whose SPIFFE ID has the root path",
+        "crIds": [
+          "MARGO-DEV-IDENT-014",
+          "MARGO-DEV-IDENT-016"
+        ],
+        "observe": {
+          "expect": "absent",
+          "path_regex": "^/api/v1/",
+          "where": [
+            {
+              "field": "server_identity",
+              "operation": "equals",
+              "value": "root-path"
+            }
+          ],
+          "for_seconds": 42,
+          "only_if": {
+            "where": [
+              {
+                "field": "server_identity",
+                "operation": "equals",
+                "value": "root-path"
+              }
+            ]
+          },
+          "only_if_reason": "the device did not try to connect while the mock WFM presented this SVID"
+        }
+      },
+      {
+        "id": "rd-43-svid-arm-two-uri-sans",
+        "name": "Mock WFM: for 40 s present a WFM SVID from the CTT test CA with two URI SANs",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/server-identity",
+        "mtls": true,
+        "request_body": {
+          "twoUriSansSeconds": 40
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [],
+        "skip_scenario_on_status": {
+          "409": "the CTT test CA could not be created (see the mock WFM log)"
+        }
+      },
+      {
+        "id": "rd-43-svid-two-uri-sans-refused",
+        "name": "The device refuses a leaf SVID with two URI SANs",
+        "crIds": [
+          "MARGO-DEV-IDENT-014",
+          "MARGO-DEV-IDENT-017"
+        ],
+        "observe": {
+          "expect": "absent",
+          "path_regex": "^/api/v1/",
+          "where": [
+            {
+              "field": "server_identity",
+              "operation": "equals",
+              "value": "two-uri-sans"
+            }
+          ],
+          "for_seconds": 42,
+          "only_if": {
+            "where": [
+              {
+                "field": "server_identity",
+                "operation": "equals",
+                "value": "two-uri-sans"
+              }
+            ]
+          },
+          "only_if_reason": "the device did not try to connect while the mock WFM presented this SVID"
+        }
+      },
+      {
+        "id": "rd-43-svid-arm-other-trust-domain",
+        "name": "Mock WFM: for 40 s present a WFM SVID from the CTT test CA in the trust domain ctt-other.example",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/server-identity",
+        "mtls": true,
+        "request_body": {
+          "otherTrustDomainSeconds": 40
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [],
+        "skip_scenario_on_status": {
+          "409": "the CTT test CA could not be created (see the mock WFM log)"
+        }
+      },
+      {
+        "id": "rd-43-svid-other-trust-domain-refused",
+        "name": "The device refuses a WFM SVID from another trust domain",
+        "crIds": [
+          "MARGO-DEV-IDENT-011",
+          "MARGO-DEV-IDENT-079",
+          "MARGO-DEV-IDENT-083"
+        ],
+        "observe": {
+          "expect": "absent",
+          "path_regex": "^/api/v1/",
+          "where": [
+            {
+              "field": "server_identity",
+              "operation": "equals",
+              "value": "other-trust-domain"
+            }
+          ],
+          "for_seconds": 42,
+          "only_if": {
+            "where": [
+              {
+                "field": "server_identity",
+                "operation": "equals",
+                "value": "other-trust-domain"
+              }
+            ]
+          },
+          "only_if_reason": "the device did not try to connect while the mock WFM presented this SVID"
+        }
+      },
+      {
+        "id": "rd-43-svid-arm-dns-name-only",
+        "name": "Mock WFM: for 40 s present a WFM SVID from the CTT test CA whose DNS name and IP address match the mock WFM but whose SPIFFE ID is another WFM's",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/server-identity",
+        "mtls": true,
+        "request_body": {
+          "dnsNameOnlySeconds": 40
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [],
+        "skip_scenario_on_status": {
+          "409": "the CTT test CA could not be created (see the mock WFM log)"
+        }
+      },
+      {
+        "id": "rd-43-svid-dns-name-only-refused",
+        "name": "The device refuses a WFM SVID whose host name matches but whose SPIFFE ID does not",
+        "crIds": [
+          "MARGO-DEV-IDENT-018"
+        ],
+        "observe": {
+          "expect": "absent",
+          "path_regex": "^/api/v1/",
+          "where": [
+            {
+              "field": "server_identity",
+              "operation": "equals",
+              "value": "dns-name-only"
+            }
+          ],
+          "for_seconds": 42,
+          "only_if": {
+            "where": [
+              {
+                "field": "server_identity",
+                "operation": "equals",
+                "value": "dns-name-only"
+              }
+            ]
+          },
+          "only_if_reason": "the device did not try to connect while the mock WFM presented this SVID"
+        }
+      },
+      {
+        "id": "rd-43-svid-arm-aia-only",
+        "name": "Mock WFM: for 40 s present a WFM SVID from the CTT test CA issued by an intermediate that is not sent (only an AIA URL names it)",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/server-identity",
+        "mtls": true,
+        "request_body": {
+          "aiaOnlySeconds": 40
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [],
+        "skip_scenario_on_status": {
+          "409": "the CTT test CA could not be created (see the mock WFM log)"
+        }
+      },
+      {
+        "id": "rd-43-svid-aia-only-refused",
+        "name": "The device refuses a WFM SVID whose intermediate it would have to fetch",
+        "crIds": [
+          "MARGO-DEV-IDENT-019"
+        ],
+        "observe": {
+          "expect": "absent",
+          "path_regex": "^/api/v1/",
+          "where": [
+            {
+              "field": "server_identity",
+              "operation": "equals",
+              "value": "aia-only"
+            }
+          ],
+          "for_seconds": 42,
+          "only_if": {
+            "where": [
+              {
+                "field": "server_identity",
+                "operation": "equals",
+                "value": "aia-only"
+              }
+            ]
+          },
+          "only_if_reason": "the device did not try to connect while the mock WFM presented this SVID"
+        }
+      },
+      {
+        "id": "rd-43-svid-aia-not-fetched",
+        "name": "The device never fetched the intermediate from the AIA URL",
+        "crIds": [
+          "MARGO-DEV-IDENT-019"
+        ],
+        "observe": {
+          "expect": "absent",
+          "path_regex": "^/ctt-mis/aia/",
+          "for_seconds": 1
+        }
+      },
+      {
+        "id": "rd-43-svid-arm-mis-no-anchors",
+        "name": "Mock MIS: serve a Trust Bundle with no X.509 anchor",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/mis?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "mode": "no-anchors"
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "mode",
+            "operation": "equals",
+            "value": "no-anchors"
+          }
+        ]
+      },
+      {
+        "id": "rd-43-svid-fetched-no-anchors",
+        "name": "The device fetches the Trust Bundle with no X.509 anchor",
+        "observe": {
+          "method": "GET",
+          "path_regex": "^/ctt-mis/trust-bundle\\.json$",
+          "where": [
+            {
+              "field": "mis.mode",
+              "operation": "equals",
+              "value": "no-anchors"
+            }
+          ],
+          "status": [
+            200
+          ],
+          "within_seconds": 60,
+          "mark_after": true,
+          "if_absent": "skip",
+          "skip_reason": "the device did not fetch the Trust Bundle again within 60 s"
+        }
+      },
+      {
+        "id": "rd-43-svid-no-anchors-kept",
+        "name": "The device rejects that bundle and keeps validating against its current one (new connections to the mock WFM succeed)",
+        "crIds": [
+          "MARGO-DEV-IDENT-054",
+          "MARGO-DEV-IDENT-055",
+          "MARGO-DEV-IDENT-057"
+        ],
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304
+          ],
+          "within_seconds": 60,
+          "where": [
+            {
+              "field": "server_identity",
+              "operation": "equals",
+              "value": "svid"
+            }
+          ]
+        }
+      },
+      {
+        "id": "rd-43-svid-arm-untrusted",
+        "name": "Mock WFM: for 30 s present a certificate with its own SPIFFE ID that no anchor issued",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/server-identity",
+        "mtls": true,
+        "request_body": {
+          "untrustedSeconds": 30
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [],
+        "skip_scenario_on_status": {
+          "409": "the CTT test CA could not be created (see the mock WFM log)"
+        }
+      },
+      {
+        "id": "rd-43-svid-no-anchors-fail-closed",
+        "name": "With a Trust Bundle with no X.509 anchor offered, the device still refuses an SVID no anchor issued",
+        "crIds": [
+          "MARGO-DEV-IDENT-076"
+        ],
+        "observe": {
+          "expect": "absent",
+          "path_regex": "^/api/v1/",
+          "where": [
+            {
+              "field": "server_identity",
+              "operation": "equals",
+              "value": "untrusted"
+            }
+          ],
+          "for_seconds": 32,
+          "only_if": {
+            "where": [
+              {
+                "field": "server_identity",
+                "operation": "equals",
+                "value": "untrusted"
+              }
+            ]
+          },
+          "only_if_reason": "the device did not try to connect while the mock WFM presented this certificate"
+        }
+      },
+      {
+        "id": "rd-43-svid-arm-mis-unusable",
+        "name": "Mock MIS: serve a Trust Bundle whose only X.509 anchor is not a certificate",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/mis?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "mode": "unusable"
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "mode",
+            "operation": "equals",
+            "value": "unusable"
+          }
+        ]
+      },
+      {
+        "id": "rd-43-svid-fetched-unusable",
+        "name": "The device fetches the unusable Trust Bundle",
+        "observe": {
+          "method": "GET",
+          "path_regex": "^/ctt-mis/trust-bundle\\.json$",
+          "where": [
+            {
+              "field": "mis.mode",
+              "operation": "equals",
+              "value": "unusable"
+            }
+          ],
+          "status": [
+            200
+          ],
+          "within_seconds": 60,
+          "mark_after": true,
+          "if_absent": "skip",
+          "skip_reason": "the device did not fetch the Trust Bundle again within 60 s"
+        }
+      },
+      {
+        "id": "rd-43-svid-unusable-kept",
+        "name": "The device rejects that bundle and keeps validating against its current one (new connections to the mock WFM succeed)",
+        "crIds": [
+          "MARGO-DEV-IDENT-055",
+          "MARGO-DEV-IDENT-058"
+        ],
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304
+          ],
+          "within_seconds": 60,
+          "where": [
+            {
+              "field": "server_identity",
+              "operation": "equals",
+              "value": "svid"
+            }
+          ]
+        }
+      },
+      {
+        "id": "rd-43-svid-arm-mis-test-ca-only",
+        "name": "Mock MIS: serve a Trust Bundle with only the CTT test CA anchors",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/mis?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "mode": "test-ca-only"
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "mode",
+            "operation": "equals",
+            "value": "test-ca-only"
+          }
+        ]
+      },
+      {
+        "id": "rd-43-svid-fetched-test-ca-only",
+        "name": "The device fetches the Trust Bundle with only the CTT test CA anchors",
+        "observe": {
+          "method": "GET",
+          "path_regex": "^/ctt-mis/trust-bundle\\.json$",
+          "where": [
+            {
+              "field": "mis.mode",
+              "operation": "equals",
+              "value": "test-ca-only"
+            }
+          ],
+          "status": [
+            200
+          ],
+          "within_seconds": 60,
+          "mark_after": true,
+          "if_absent": "skip",
+          "skip_reason": "the device did not fetch the Trust Bundle again within 60 s"
+        }
+      },
+      {
+        "id": "rd-43-svid-test-ca-only-replaces",
+        "name": "The retrieved anchors replace the previous ones: the device refuses the mock WFM's MIS-issued SVID",
+        "crIds": [
+          "MARGO-DEV-IDENT-059"
+        ],
+        "observe": {
+          "expect": "absent",
+          "path_regex": "^/api/v1/",
+          "where": [
+            {
+              "field": "server_identity",
+              "operation": "equals",
+              "value": "svid"
+            }
+          ],
+          "for_seconds": 42,
+          "only_if": {
+            "where": [
+              {
+                "field": "server_identity",
+                "operation": "equals",
+                "value": "svid"
+              }
+            ]
+          },
+          "only_if_reason": "the device did not try to connect to the mock WFM after it fetched that bundle"
+        }
+      },
+      {
+        "id": "rd-43-svid-arm-test-ca-valid-again",
+        "name": "Mock WFM: for 40 s present a valid WFM SVID from the CTT test CA",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/server-identity",
+        "mtls": true,
+        "request_body": {
+          "testCaValidSeconds": 40
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [],
+        "skip_scenario_on_status": {
+          "409": "the CTT test CA could not be created (see the mock WFM log)"
+        }
+      },
+      {
+        "id": "rd-43-svid-test-ca-only-accepted",
+        "name": "The device accepts a valid WFM SVID from the retrieved anchors",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304
+          ],
+          "within_seconds": 45,
+          "where": [
+            {
+              "field": "server_identity",
+              "operation": "equals",
+              "value": "test-ca-valid"
+            }
+          ]
+        },
+        "crIds": [
+          "MARGO-DEV-IDENT-059"
+        ]
+      },
+      {
+        "id": "rd-43-svid-arm-mis-normal-again",
+        "name": "Mock MIS: serve the normal Trust Bundle again",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/mis?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "mode": "normal"
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "mode",
+            "operation": "equals",
+            "value": "normal"
+          }
+        ]
+      },
+      {
+        "id": "rd-43-svid-normal-again",
+        "name": "The device connects to the mock WFM with its MIS-issued SVID again",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304
+          ],
+          "within_seconds": 120,
+          "where": [
+            {
+              "field": "server_identity",
+              "operation": "equals",
+              "value": "svid"
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "the device did not connect again within 120 s"
+        }
+      },
+      {
+        "id": "rd-43-svid-restored",
+        "name": "The operator points the device back at its MIS and restarts it",
+        "operator": {
+          "instruct": "Point the device back at its MIS (its MIS endpoint and MIS CA) and restart the device.",
+          "setting": "setting for the MIS endpoint and its CA",
+          "if_missing": "skip",
+          "timeout_seconds": 300
+        }
+      }
+    ]
   }
 ]

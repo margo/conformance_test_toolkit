@@ -2304,6 +2304,7 @@ func main() {
 	})
 	// Record every Management Interface request for the real-device report.
 	router.Use(journaled)
+	router.Use(reconnectStale) // a connection made under another server certificate is closed after its request
 
 	// Health check
 	router.HandleFunc("/health", handleHealth).Methods("GET")

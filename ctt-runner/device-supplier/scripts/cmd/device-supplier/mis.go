@@ -16,6 +16,14 @@ package main
 //	http-uri      the discovery trustBundleUri is http:// (port 3006, plain HTTP)
 //	retry-after   the bundle is answered 503 with Retry-After 45
 //	discovery-404 the discovery document is answered 404
+//	no-anchors    the bundle carries no X.509 anchor (only the jwt-svid key)
+//	unusable      the bundle's only X.509 anchor is not a certificate
+//	test-ca-only  the bundle carries only the CTT test CA anchors (testca.go)
+//
+// The normal bundle also carries the CTT test CA anchors. While the bundle
+// differs from the normal one, the mock WFM does not resume TLS sessions and
+// closes idle connections as the device fetches it, so the device's next
+// requests come over full handshakes validated against what it now trusts.
 //
 // Every request (and every failed TLS handshake) goes into the journal with
 // the device's client ID and a "mis" object: mode, refresh_gap (seconds since
@@ -55,7 +63,8 @@ const (
 	misRetryAfter   = 45
 )
 
-var misModes = map[string]bool{"normal": true, "untrusted-ca": true, "wrong-name": true, "http-uri": true, "retry-after": true, "discovery-404": true}
+var misModes = map[string]bool{"normal": true, "untrusted-ca": true, "wrong-name": true, "http-uri": true, "retry-after": true, "discovery-404": true,
+	"no-anchors": true, "unusable": true, "test-ca-only": true}
 
 var (
 	misMu         sync.Mutex
@@ -65,9 +74,10 @@ var (
 	misLast503    float64 // previous 503 (retry-after mode)
 	misCAFile     string
 	misCerts      map[string]*tls.Certificate // "good", "wrong-name", "untrusted-ca"
-	misBundle     []byte
-	misETag       string
+	misBundles    map[string][]byte // "normal" and the bundle swap modes
 	misDomain     string
+	misSwapped    bool      // a swap bundle was offered: from then on no TLS resumption (until the mock restarts)
+	misChangedAt  time.Time // a bundle was served since a swap: connections from before are closed after their request
 )
 
 // startMockMIS starts the mock MIS listeners; anchorsPEM are the MIS anchors
@@ -150,13 +160,34 @@ func misSetup(anchorsPEM []byte) error {
 	if len(keys) == 0 {
 		return fmt.Errorf("no MIS anchors in MIAF_TRUST_CA")
 	}
+	testKeys := []map[string]interface{}{}
+	for _, c := range testCAAnchors() {
+		jwk := jwkOf(c.PublicKey)
+		jwk["use"], jwk["x5c"] = "x509-svid", []string{base64.StdEncoding.EncodeToString(c.Raw)}
+		testKeys = append(testKeys, jwk)
+	}
+	if len(testKeys) == 0 {
+		return fmt.Errorf("the CTT test CA could not be created")
+	}
 	jwtKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	jwt := jwkOf(&jwtKey.PublicKey)
 	jwt["use"], jwt["kid"] = "jwt-svid", "ctt-jwt-authority"
-	misBundle, _ = json.Marshal(map[string]interface{}{"keys": append(keys, jwt), "spiffe_sequence": 1,
-		"spiffe_refresh_hint": misRefreshHint, "ctt_unknown_field": map[string]string{"note": "a client must ignore this field"}})
-	sum := sha256.Sum256(misBundle)
-	misETag = fmt.Sprintf("\"%x\"", sum[:8])
+	unusable := map[string]interface{}{}
+	for k, v := range keys[0] {
+		unusable[k] = v
+	}
+	unusable["x5c"] = []string{base64.StdEncoding.EncodeToString([]byte("not a certificate"))}
+	bundle := func(keys ...map[string]interface{}) []byte {
+		b, _ := json.Marshal(map[string]interface{}{"keys": keys, "spiffe_sequence": 1,
+			"spiffe_refresh_hint": misRefreshHint, "ctt_unknown_field": map[string]string{"note": "a client must ignore this field"}})
+		return b
+	}
+	misBundles = map[string][]byte{
+		"normal":       bundle(append(append(keys, testKeys...), jwt)...),
+		"no-anchors":   bundle(jwt),
+		"unusable":     bundle(unusable, jwt),
+		"test-ca-only": bundle(append(testKeys, jwt)...),
+	}
 	return nil
 }
 
@@ -186,6 +217,10 @@ func handleMIS(w http.ResponseWriter, r *http.Request) {
 		}
 		json.NewEncoder(w).Encode(map[string]interface{}{"trustDomain": misDomain, "trustBundleUri": uri,
 			"cttUnknownField": map[string]string{"note": "a client must ignore this field"}})
+	case r.URL.Path == testAIAPath:
+		// MARGO-DEV-IDENT-019: a verifier must not fetch this (AIA of the "aia-only" WFM SVID).
+		w.Header().Set("Content-Type", "application/pkix-cert")
+		w.Write(testAIAIntermediate.Raw)
 	case r.URL.Path == misBundlePath || r.URL.Path == misFallbackPath:
 		misMu.Lock()
 		if mode == "retry-after" {
@@ -212,14 +247,28 @@ func handleMIS(w http.ResponseWriter, r *http.Request) {
 			misLastBundle = now
 		}
 		misMu.Unlock()
-		w.Header().Set("ETag", misETag)
+		body := misBundles[mode]
+		if body == nil {
+			body = misBundles["normal"]
+		}
+		sum := sha256.Sum256(body)
+		etag := fmt.Sprintf("\"%x\"", sum[:8])
+		w.Header().Set("ETag", etag)
 		w.Header().Set("Cache-Control", "max-age=86400")
-		if r.Header.Get("If-None-Match") == misETag {
+		if r.Header.Get("If-None-Match") == etag {
 			status = 304
 			w.WriteHeader(status)
 			break
 		}
-		w.Write(misBundle)
+		w.Write(body)
+		misMu.Lock()
+		if misSwapped {
+			misChangedAt = time.Now() // the device may now trust other anchors
+		}
+		misMu.Unlock()
+		if misSwapped {
+			go closeIdleMIAFConnections()
+		}
 	default:
 		status = 404
 		w.WriteHeader(status)
@@ -230,6 +279,20 @@ func handleMIS(w http.ResponseWriter, r *http.Request) {
 	appendJournal(JournalEntry{Time: time.Now().UTC().Format(time.RFC3339), Client: owner, Remote: remote, Port: p,
 		Method: r.Method, Path: r.URL.Path, Status: status, MIS: facts,
 		Headers: map[string]string{"Accept": r.Header.Get("Accept"), "If-None-Match": r.Header.Get("If-None-Match")}})
+}
+
+// misFullHandshakes: once a bundle other than the normal one was offered, the
+// mock WFM does not resume TLS sessions (until it restarts).
+func misFullHandshakes() bool {
+	misMu.Lock()
+	defer misMu.Unlock()
+	return misSwapped
+}
+
+func misBundleChangedAt() time.Time {
+	misMu.Lock()
+	defer misMu.Unlock()
+	return misChangedAt
 }
 
 // misHandshakeRecorder journals a TLS handshake the device broke off.
@@ -260,7 +323,7 @@ func handleTestMIS(w http.ResponseWriter, r *http.Request) {
 		Mode string `json:"mode"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || !misModes[body.Mode] {
-		respondMalformedBody(w, r, "mode: one of normal, untrusted-ca, wrong-name, http-uri, retry-after, discovery-404")
+		respondMalformedBody(w, r, "mode: one of normal, untrusted-ca, wrong-name, http-uri, retry-after, discovery-404, no-anchors, unusable, test-ca-only")
 		return
 	}
 	if misCerts == nil {
@@ -271,6 +334,7 @@ func handleTestMIS(w http.ResponseWriter, r *http.Request) {
 	}
 	misMu.Lock()
 	misMode, misLastBundle, misLast503 = body.Mode, 0, 0
+	misSwapped = misSwapped || (misBundles[body.Mode] != nil && body.Mode != "normal")
 	if c := r.URL.Query().Get("client"); c != "" {
 		misOwner = c
 	}
