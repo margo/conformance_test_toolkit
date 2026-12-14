@@ -577,3 +577,54 @@ func collectComposeFacts(
         }
     }
 }
+
+func renderHelmChart(
+    chartDir string,
+    component string,
+    parameters map[string]Parameter,
+    includeCRDs bool,
+) ([]any, error) {
+
+    args := []string{
+        "template",
+        "ctt",
+        chartDir,
+    }
+
+    if includeCRDs {
+        args = append(args, "--include-crds")
+    }
+
+    for _, p := range parameters {
+        for _, t := range p.Targets {
+            for _, target := range t.Components {
+                if target == component &&
+                    t.Pointer != "" &&
+                    p.Value != nil {
+
+                    args = append(
+                        args,
+                        "--set",
+                        fmt.Sprintf("%s=%v", t.Pointer, p.Value),
+                    )
+                }
+            }
+        }
+    }
+
+    var stderr bytes.Buffer
+
+    cmd := exec.Command("helm", args...)
+    cmd.Stderr = &stderr
+
+    output, err := cmd.Output()
+    if err != nil {
+        return nil, fmt.Errorf(
+            "helm template failed: %v: %s",
+            err,
+            strings.TrimSpace(stderr.String()),
+        )
+    }
+
+    return decodeYAMLDocuments(output)
+}

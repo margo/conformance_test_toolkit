@@ -7,9 +7,14 @@ import (
     "regexp"
     "strconv"
     "strings"
-    // "path/filepath"
+    "path/filepath"
+    "os/exec"
 
     "gopkg.in/yaml.v3"
+    "archive/tar"
+"compress/gzip"
+"errors"
+"io"
 )
 
 // Rule defines the configurable constraints and report metadata for validating an application description field.
@@ -119,15 +124,10 @@ ValidateCustomProfileEligibilityRules(
     raw,
     report,
 )
-// ValidateHelmChartAPIVersion(
-//     app,
-//     report,
-// )
-
-// ValidateHelmExcludedFunctions(
-//     app,
-//     report,
-// )
+ValidateHelmComponents(
+    app,
+    report,
+)
 
     return nil
 }
@@ -1874,257 +1874,516 @@ func ValidateExtensionPlacement(
         "Extensions are declared only in allowed locations.",
     )
 }
+func WithPulledHelmChart(
+    repository string,
+    revision string,
+    fn func(chartDir string) error,
+) error {
 
-// func ValidateHelmChartAPIVersion(
-//     app *ApplicationDescription,
-//     report *ValidationReport,
-// ) {
+    if !strings.HasPrefix(repository, schemeOCI) {
+        return fmt.Errorf("Helm repository must start with oci://")
+    }
 
-//     ForEachHelmComponent(
-//         app,
-//         report,
-//         "CAND-APP-DEVREQ-001",
-//         func(c Component) string {
-//             return fmt.Sprintf(
-//                 "Chart.yaml apiVersion (%s)",
-//                 c.Name,
-//             )
-//         },
-//         func(
-//             dir string,
-//             component Component,
-//             report *ValidationReport,
-//         ) error {
+    if revision == "" {
+        return fmt.Errorf("Helm chart revision is missing")
+    }
 
-//             var chartYaml string
+    dir, err := os.MkdirTemp("", "helm-chart-*")
+    if err != nil {
+        return err
+    }
+    defer os.RemoveAll(dir)
 
-//             err := filepath.Walk(
-//                 dir,
-//                 func(path string, info os.FileInfo, err error) error {
+    cmd := exec.Command(
+        "helm",
+        "pull",
+        repository,
+        "--version",
+        revision,
+        "--untar",
+        "--untardir",
+        dir,
+    )
 
-//                     if err != nil || info.IsDir() {
-//                         return nil
-//                     }
+    output, err := cmd.CombinedOutput()
+    if err != nil {
+        return fmt.Errorf(
+            "helm pull failed: %v: %s",
+            err,
+            strings.TrimSpace(string(output)),
+        )
+    }
 
-//                     if info.Name() == "Chart.yaml" {
-//                         chartYaml = path
-//                     }
+    entries, err := os.ReadDir(dir)
+    if err != nil {
+        return err
+    }
 
-//                     return nil
-//                 },
-//             )
+    for _, entry := range entries {
+        if !entry.IsDir() {
+            continue
+        }
 
-//             if err != nil {
-//                 return err
-//             }
+        chartDir := filepath.Join(dir, entry.Name())
 
-//             if chartYaml == "" {
-//                 return fmt.Errorf(
-//                     "Chart.yaml not found",
-//                 )
-//             }
+        if _, err := os.Stat(filepath.Join(chartDir, "Chart.yaml")); err != nil {
+            continue
+        }
 
-//             data, err := os.ReadFile(chartYaml)
-//             if err != nil {
-//                 return err
-//             }
+        if err := unpackHelmSubcharts(chartDir); err != nil {
+            return err
+        }
 
-//             var chart struct {
-//                 APIVersion string `yaml:"apiVersion"`
-//             }
+        return fn(chartDir)
+    }
 
-//             if err := yaml.Unmarshal(
-//                 data,
-//                 &chart,
-//             ); err != nil {
-//                 return err
-//             }
+    return fmt.Errorf("Chart.yaml not found in pulled Helm chart")
+}
 
-//             if chart.APIVersion != "v2" {
+func unpackHelmSubcharts(chartDir string) error {
+    return filepath.Walk(chartDir, func(p string, info os.FileInfo, err error) error {
+        if err != nil {
+            return err
+        }
+        if info.IsDir() || !strings.HasSuffix(strings.ToLower(info.Name()), ".tgz") {
+            return nil
+        }
+        if filepath.Base(filepath.Dir(p)) != "charts" {
+            return nil
+        }
 
-//                 report.Fail(
-//                     chart.APIVersion,
-//                     "Helm chart MUST use apiVersion v2.",
-//                 )
+        f, err := os.Open(p)
+        if err != nil {
+            return err
+        }
+        defer f.Close()
 
-//                 return nil
-//             }
+        gz, err := gzip.NewReader(f)
+        if err != nil {
+            return err
+        }
+        defer gz.Close()
 
-//             report.Pass(
-//                 "v2",
-//                 "Helm chart uses apiVersion v2.",
-//             )
+        tr := tar.NewReader(gz)
+        dest := filepath.Dir(p)
 
-//             return nil
-//         },
-//     )
-// }
-// func ValidateHelmExcludedFunctions(
-//     app *ApplicationDescription,
-//     report *ValidationReport,
-// ) {
+        for {
+            h, err := tr.Next()
+            if errors.Is(err, io.EOF) {
+                break
+            }
+            if err != nil {
+                return err
+            }
 
-//     ForEachHelmComponent(
-//         app,
-//         report,
-//         "CAND-APP-DEVREQ-002",
-//         func(c Component) string {
-//             return fmt.Sprintf(
-//                 "Excluded Helm functionality (%s)",
-//                 c.Name,
-//             )
-//         },
-//         func(
-//             dir string,
-//             component Component,
-//             report *ValidationReport,
-//         ) error {
+            name := filepath.Clean(filepath.FromSlash(h.Name))
+            if filepath.IsAbs(name) || name == ".." ||
+                strings.HasPrefix(name, ".."+string(os.PathSeparator)) {
+                return fmt.Errorf("unsafe subchart entry: %s", h.Name)
+            }
 
-//             var findings []string
+            target := filepath.Join(dest, name)
 
-//             _ = filepath.Walk(
-//                 dir,
-//                 func(path string, info os.FileInfo, err error) error {
+            switch h.Typeflag {
+            case tar.TypeDir:
+                if err := os.MkdirAll(target, 0755); err != nil {
+                    return err
+                }
+            case tar.TypeReg, tar.TypeRegA:
+                if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
+                    return err
+                }
+                out, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
+                if err != nil {
+                    return err
+                }
+                _, copyErr := io.Copy(out, io.LimitReader(tr, 32<<20))
+                closeErr := out.Close()
+                if copyErr != nil {
+                    return copyErr
+                }
+                if closeErr != nil {
+                    return closeErr
+                }
+            case tar.TypeXHeader, tar.TypeXGlobalHeader:
+                continue
+            default:
+                return fmt.Errorf("unsupported subchart entry type: %s", h.Name)
+            }
+        }
+        return nil
+    })
+}
 
-//                     if err != nil || info.IsDir() {
-//                         return nil
-//                     }
+func ValidateHelmComponents(
+    app *ApplicationDescription,
+    report *ValidationReport,
+) {
+    for _, profile := range app.DeploymentProfile {
+        if profile.Type != "helm" {
+            continue
+        }
 
-//                     data, err := os.ReadFile(path)
-//                     if err != nil {
-//                         return nil
-//                     }
+        for _, component := range profile.Components {
+            repository, _ := component.Properties["repository"].(string)
+            revision, _ := component.Properties["revision"].(string)
 
-//                     content := string(data)
+            err := WithPulledHelmChart(
+                repository,
+                revision,
+                func(chartDir string) error {
+                    ValidateHelmChartAPIVersion(chartDir, component.Name, report)
+                    ValidateHelmLookup(chartDir, component.Name, report)
+                    // ValidateHelmHooks(chartDir, component.Name, report)
+                    // ValidateHelmCRDs(chartDir, component.Name, report)
+                    docs, renderErr := renderHelmChart(
+    chartDir,
+    component.Name,
+    app.Parameters,
+    true,
+)
 
-//                     if strings.Contains(
-//                         content,
-//                         "{{ lookup",
-//                     ) {
+ValidateHelmHooks(
+    chartDir,
+    component.Name,
+    docs,
+    renderErr,
+    report,
+)
 
-//                         findings = append(
-//                             findings,
-//                             "lookup function",
-//                         )
-//                     }
+ValidateHelmCRDs(
+    chartDir,
+    component.Name,
+    docs,
+    renderErr,
+    report,
+)
+                    
+                    return nil
+                },
+            )
 
-//                     if strings.Contains(
-//                         content,
-//                         "helm.sh/hook",
-//                     ) {
+            if err != nil {
+                for _, item := range []struct {
+                    id, name string
+                }{
+                    {"CAND-APP-DEVREQ-001", "Chart API version"},
+                    {"MARGO-APP-APPDESC-050", "Helm lookup"},
+                    {"MARGO-APP-APPDESC-051", "Helm hooks"},
+                    {"MARGO-APP-APPDESC-052", "Helm CRDs"},
+                } {
+                    report.Check(
+                        item.id,
+                        fmt.Sprintf("%s (%s)", item.name, component.Name),
+                        "helm",
+                        "Chart available for inspection",
+                    )
+                    report.Mark("NOT RUN", "-", err.Error())
+                }
+            }
+        }
+    }
+}
 
-//                         findings = append(
-//                             findings,
-//                             "helm hook",
-//                         )
-//                     }
+func ValidateHelmChartAPIVersion(
+    chartDir string,
+    componentName string,
+    report *ValidationReport,
+) {
+    report.Check(
+        "CAND-APP-DEVREQ-001",
+        "Chart.yaml apiVersion ("+componentName+")",
+        "helm",
+        "v2",
+    )
 
-//                     return nil
-//                 },
-//             )
+    data, err := os.ReadFile(filepath.Join(chartDir, "Chart.yaml"))
+    if err != nil {
+        report.Fail("(missing)", err.Error())
+        return
+    }
 
-//             crdsDir := filepath.Join(
-//                 dir,
-//                 "crds",
-//             )
+    var chart struct {
+        APIVersion string `yaml:"apiVersion"`
+    }
 
-//             if stat, err := os.Stat(crdsDir); err == nil &&
-//                 stat.IsDir() {
+    if err := yaml.Unmarshal(data, &chart); err != nil {
+        report.Fail("invalid YAML", err.Error())
+        return
+    }
 
-//                 findings = append(
-//                     findings,
-//                     "crds directory",
-//                 )
-//             }
+    if chart.APIVersion != "v2" {
+        report.Fail(
+            chart.APIVersion,
+            "Helm chart MUST use Chart API version v2.",
+        )
+        return
+    }
 
-//             if len(findings) > 0 {
+    report.Pass("v2", "Helm chart uses API version v2.")
+}
+func ValidateHelmLookup(
+    chartDir string,
+    componentName string,
+    report *ValidationReport,
+) {
+    report.Check(
+        "MARGO-APP-APPDESC-050",
+        "Helm lookup ("+componentName+")",
+        "helm",
+        "No Helm lookup template function",
+    )
 
-//                 report.Fail(
-//                     strings.Join(findings, ", "),
-//                     "Helm chart uses functionality excluded by Margo.",
-//                 )
+    actionRegex := regexp.MustCompile(`(?s)\{\{-?(.*?)-?\}\}`)
+    lookupRegex := regexp.MustCompile(`(^|[\s(])lookup([\s)])`)
 
-//                 return nil
-//             }
+    var findings []string
+    inspected := 0
 
-//             report.Pass(
-//                 "none",
-//                 "No excluded Helm functionality found.",
-//             )
+    err := filepath.Walk(chartDir, func(p string, info os.FileInfo, err error) error {
+        if err != nil {
+            return err
+        }
+        if info.IsDir() || !strings.Contains(filepath.ToSlash(p), "/templates/") {
+            return nil
+        }
 
-//             return nil
-//         },
-//     )
-// }
+        inspected++
 
-// func ForEachHelmComponent(
-//     app *ApplicationDescription,
-//     report *ValidationReport,
-//     crid string,
-//     title func(Component) string,
-//     validator func(
-//         dir string,
-//         component Component,
-//         report *ValidationReport,
-//     ) error,
-// ) {
+        data, err := os.ReadFile(p)
+        if err != nil {
+            return err
+        }
 
-//     for _, profile := range app.DeploymentProfile {
+        lines := strings.Split(string(data), "\n")
 
-//         if profile.Type != "helm" {
-//             continue
-//         }
+        for lineNo, line := range lines {
+            for _, action := range actionRegex.FindAllStringSubmatch(line, -1) {
+                body := strings.TrimSpace(strings.TrimSuffix(action[1], "-"))
 
-//         for _, component := range profile.Components {
+                if strings.HasPrefix(body, "/*") {
+                    continue
+                }
 
-//             repository, _ := component.Properties["repository"].(string)
-//             revision, _ := component.Properties["revision"].(string)
+                if lookupRegex.MatchString(body) {
+                    findings = append(
+                        findings,
+                        fmt.Sprintf("%s:%d", p, lineNo+1),
+                    )
+                }
+            }
+        }
 
-//             report.Check(
-//                 crid,
-//                 title(component),
-//                 "helm",
-//                 "",
-//             )
+        return nil
+    })
 
-//             if repository == "" || revision == "" {
+    if err != nil {
+        report.Mark("NOT RUN", "-", err.Error())
+        return
+    }
 
-//                 report.Mark(
-//                     "NOT RUN",
-//                     "-",
-//                     "Repository or revision missing.",
-//                 )
+    if inspected == 0 {
+        report.Mark("NOT RUN", "-", "No Helm template files were inspected.")
+        return
+    }
 
-//                 continue
-//             }
+    if len(findings) > 0 {
+        report.Fail(
+            strings.Join(findings, ", "),
+            "A Helm-based application MUST NOT rely on the Helm lookup template function.",
+        )
+        return
+    }
 
-//             ref := strings.TrimPrefix(
-//                 repository,
-//                 schemeOCI,
-//             ) + ":" + revision
+    report.Pass(
+        fmt.Sprintf("%d template file(s) inspected", inspected),
+        "No Helm lookup function found.",
+    )
+}
 
-//             err := WithPulledArtifact(
-//                 ref,
-//                 func(dir string) error {
-//                     return validator(
-//                         dir,
-//                         component,
-//                         report,
-//                     )
-//                 },
-//             )
+func ValidateHelmHooks(
+    chartDir string,
+    componentName string,
+    docs []any,
+    renderErr error,
+    report *ValidationReport,
+) {
 
-//             if err != nil {
+    report.Check(
+        "MARGO-APP-APPDESC-051",
+        "Helm hooks ("+componentName+")",
+        "helm",
+        "No Helm hooks in source or rendered manifests",
+    )
 
-//                 report.Mark(
-//                     "NOT RUN",
-//                     "-",
-//                     err.Error(),
-//                 )
-//             }
-//         }
-//     }
-// }
+    var findings []string
+
+    err := filepath.Walk(
+        chartDir,
+        func(p string, info os.FileInfo, err error) error {
+
+            if err != nil {
+                return err
+            }
+
+            if info.IsDir() ||
+                !strings.Contains(filepath.ToSlash(p), "/templates/") {
+                return nil
+            }
+
+            data, err := os.ReadFile(p)
+            if err != nil {
+                return err
+            }
+
+            if strings.Contains(string(data), "helm.sh/hook") {
+                findings = append(
+                    findings,
+                    "source: "+p,
+                )
+            }
+
+            return nil
+        },
+    )
+
+    if err != nil {
+        report.Mark("NOT RUN", "-", err.Error())
+        return
+    }
+
+    for _, doc := range docs {
+
+        obj, ok := doc.(map[string]any)
+        if !ok {
+            continue
+        }
+
+        metadata, _ := obj["metadata"].(map[string]any)
+        annotations, _ := metadata["annotations"].(map[string]any)
+
+        if hook, exists := annotations["helm.sh/hook"]; exists {
+
+            findings = append(
+                findings,
+                fmt.Sprintf(
+                    "rendered: %v/%v hook=%v",
+                    obj["kind"],
+                    metadata["name"],
+                    hook,
+                ),
+            )
+        }
+    }
+
+    if len(findings) > 0 {
+        report.Fail(
+            strings.Join(findings, "; "),
+            "A Helm-based application MUST NOT rely on Helm hooks.",
+        )
+        return
+    }
+
+    if renderErr != nil {
+        report.Mark(
+            "NOT RUN",
+            "-",
+            renderErr.Error(),
+        )
+        return
+    }
+
+    report.Pass(
+        "none",
+        "No Helm hooks found in source or rendered manifests.",
+    )
+}
+
+func ValidateHelmCRDs(
+    chartDir string,
+    componentName string,
+    docs []any,
+    renderErr error,
+    report *ValidationReport,
+) {
+
+    report.Check(
+        "MARGO-APP-APPDESC-052",
+        "Helm CRDs ("+componentName+")",
+        "helm",
+        "No CRD installation or management",
+    )
+
+    var findings []string
+
+    err := filepath.Walk(
+        chartDir,
+        func(p string, info os.FileInfo, err error) error {
+
+            if err != nil {
+                return err
+            }
+
+            if info.IsDir() && info.Name() == "crds" {
+                findings = append(
+                    findings,
+                    "CRD directory: "+p,
+                )
+            }
+
+            return nil
+        },
+    )
+
+    if err != nil {
+        report.Mark("NOT RUN", "-", err.Error())
+        return
+    }
+
+    for _, doc := range docs {
+
+        obj, ok := doc.(map[string]any)
+        if !ok {
+            continue
+        }
+
+        if obj["kind"] == "CustomResourceDefinition" {
+
+            metadata, _ := obj["metadata"].(map[string]any)
+
+            findings = append(
+                findings,
+                fmt.Sprintf(
+                    "rendered CRD: %v",
+                    metadata["name"],
+                ),
+            )
+        }
+    }
+
+    if len(findings) > 0 {
+        report.Fail(
+            strings.Join(findings, "; "),
+            "A Helm-based application MUST NOT install or manage CRDs through Helm.",
+        )
+        return
+    }
+
+    if renderErr != nil {
+        report.Mark(
+            "NOT RUN",
+            "-",
+            renderErr.Error(),
+        )
+        return
+    }
+
+    report.Pass(
+        "none",
+        "No Helm CRD installation or management detected.",
+    )
+}
+
 
 func ValidateCustomProfileEligibilityRules(
     raw map[string]any,
