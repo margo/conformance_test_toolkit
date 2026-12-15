@@ -54,6 +54,11 @@
     "wfm-mc-status-invalid-state-type",
     "wfm-mc-status-missing-status",
     "wfm-mc-status-pending",
-    "wfm-multi-component-deployment"
+    "wfm-multi-component-deployment",
+    "wfm-registry-blobs",
+    "wfm-registry-client",
+    "wfm-registry-manifest",
+    "wfm-registry-oci-endpoints",
+    "wfm-registry-onboarded"
   ]
 }

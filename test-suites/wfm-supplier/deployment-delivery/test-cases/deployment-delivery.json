@@ -1476,5 +1476,78 @@
         ]
       }
     ]
+  },
+  {
+    "id": "wfm-registry-client",
+    "name": "The WFM As An Application Registry Client",
+    "description": "Needs the CTT mock (ctt-runner/wfm-supplier/scripts/mock_mis.js), which also serves a read-only OCI registry with the CTT sample Application Package as <mock host:port>/ctt/margo-ctt-package:1.0 (same TLS certificate as the mock MIS: the WFM must trust the mock's tls-ca-cert.pem for this registry). When the first step asks, the operator onboards that package into the WFM with the WFM's own console or API (outside the Margo specification); the CTT waits up to 5 minutes for the WFM to pull its manifest, else the scenario is NOT RUN. From the registry's request journal the CTT then checks that the WFM used only the OCI Distribution pull endpoints, pulled the manifest with GET by tag or digest (an Accept header, when sent, must name application/vnd.oci.image.manifest.v1+json), and pulled every layer of the package with GET /v2/<name>/blobs/<digest>.",
+    "steps": [
+      {
+        "id": "wfm-registry-onboarded",
+        "name": "The WFM Pulls The CTT Sample Package From The CTT Registry",
+        "crIds": [],
+        "method": "GET",
+        "endpoint": "/v2/",
+        "registry": {
+          "check": "onboarded"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-registry-oci-endpoints",
+        "name": "The WFM Uses Only The OCI Distribution Endpoints",
+        "crIds": [
+          "MARGO-WFM-REG-001"
+        ],
+        "method": "GET",
+        "endpoint": "/v2/",
+        "registry": {
+          "check": "endpoints"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-registry-manifest",
+        "name": "The Package Manifest Is Pulled Per The OCI Pulling Manifests Workflow",
+        "crIds": [
+          "MARGO-WFM-REG-002",
+          "MARGO-WFM-REG-003"
+        ],
+        "method": "GET",
+        "endpoint": "/v2/",
+        "registry": {
+          "check": "manifest"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-registry-blobs",
+        "name": "Every Package Part Is Pulled Per The OCI Pulling Blobs Workflow",
+        "crIds": [
+          "MARGO-WFM-REG-003",
+          "MARGO-WFM-REG-004"
+        ],
+        "method": "GET",
+        "endpoint": "/v2/",
+        "registry": {
+          "check": "blobs"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      }
+    ],
+    "crIds": [
+      "MARGO-WFM-REG-001",
+      "MARGO-WFM-REG-002",
+      "MARGO-WFM-REG-003",
+      "MARGO-WFM-REG-004"
+    ]
   }
 ]

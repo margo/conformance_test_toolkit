@@ -693,38 +693,6 @@
       "evidence": ""
     },
     {
-      "id": "MARGO-WFM-REG-001",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "The WFM MUST use the OCI Distribution API endpoints to interact with the Application Registry: tags list, manifests, and blobs.",
-      "check": "The WFM's registry requests are visible in the CTT registry log when the operator onboards the sample package from it.",
-      "needs": "CTT registry"
-    },
-    {
-      "id": "MARGO-WFM-REG-002",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "The WFM MUST retrieve an Application Package Manifest following the OCI Distribution Pulling Manifests workflow.",
-      "check": "The WFM's registry requests are visible in the CTT registry log when the operator onboards the sample package from it.",
-      "needs": "CTT registry"
-    },
-    {
-      "id": "MARGO-WFM-REG-003",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "A WFM implementation that does not use OCI tools or libraries MUST rely on the OCI Distribution Specification to implement retrieval.",
-      "check": "The WFM's registry requests are visible in the CTT registry log when the operator onboards the sample package from it.",
-      "needs": "CTT registry"
-    },
-    {
-      "id": "MARGO-WFM-REG-004",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "The WFM MUST retrieve Application Package parts following the OCI Distribution Pulling Blobs workflow.",
-      "check": "The WFM's registry requests are visible in the CTT registry log when the operator onboards the sample package from it.",
-      "needs": "CTT registry"
-    },
-    {
       "id": "MARGO-WFM-REG-005",
       "strength": "MUST",
       "kind": "planned",

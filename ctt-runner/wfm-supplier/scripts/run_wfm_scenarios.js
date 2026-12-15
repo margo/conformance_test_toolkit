@@ -2207,6 +2207,63 @@ async function performTestCaStep(step) {
   return { method: 'GET', endpoint: '/api/v1/deployments', bodyText: '', response, responseSource: { _testca: verdict } };
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// step.registry = { check }: the WFM as an Application Registry client. The CTT
+// mock (mock_mis.js) also serves an OCI registry with the CTT sample package;
+// the operator onboards it into the WFM while the first step waits, and the
+// mock's journal shows the WFM's registry requests.
+//   check "onboarded"  precondition: the WFM pulls the package manifest within
+//                      5 minutes (else the scenario is NOT RUN)
+//   check "endpoints"  REG-001: only OCI Distribution endpoints, manifest + blobs used
+//   check "manifest"   REG-002/003: GET manifests/<tag|digest>, Accept (if sent)
+//                      names the OCI image manifest
+//   check "blobs"      REG-003/004: every layer pulled with GET blobs/<digest>
+// ─────────────────────────────────────────────────────────────────────────────
+let registryMark = null;
+async function performRegistryStep(step) {
+  const { check } = step.registry;
+  const info = mockMis() && await misCall('GET', '/ctt/registry');
+  let verdict;
+  if (!info || !info.reference) {
+    verdict = { notRun: 'the CTT registry is not running (start ctt-runner/wfm-supplier/scripts/mock_mis.js)', blockScenario: true };
+  } else if (check === 'onboarded') {
+    const j = await misCall('GET', '/ctt/journal?since=0');
+    registryMark = j ? j.last : 0;
+    console.log('');
+    console.log(`  [${step.id}]  ${step.name}`);
+    console.log(`    👉 Onboard the application package ${info.reference} into the WFM now (within 5 minutes).`);
+    console.log(`       The registry uses the CTT mock's TLS certificate: the WFM must trust ${info.ca}`);
+    const manifestPath = `/v2/${info.repo}/manifests/`;
+    const es = await misWait(300, (x) => x.some((e) => e.seq > registryMark && e.method === 'GET' && (e.path || '').startsWith(manifestPath) && e.status === 200));
+    verdict = es.some((e) => e.seq > registryMark && e.method === 'GET' && (e.path || '').startsWith(manifestPath) && e.status === 200) ? {}
+      : { notRun: `the WFM pulled no manifest of ${info.reference} in 5 minutes (onboard the package from the CTT registry)`, blockScenario: true };
+  } else {
+    const j = await misCall('GET', `/ctt/journal?since=${registryMark || 0}`);
+    const reg = (j ? j.requests : []).filter((e) => (e.path || '').startsWith('/v2'));
+    const pkg = reg.filter((e) => e.path.startsWith(`/v2/${info.repo}/`));
+    const manifests = pkg.filter((e) => /\/manifests\/[^/]+$/.test(e.path));
+    if (check === 'endpoints') {
+      const oci = /^\/v2\/?$|^\/v2\/.+\/(tags\/list|manifests\/[^/]+|blobs\/sha256:[0-9a-f]{64})$/;
+      const other = reg.filter((e) => !oci.test(e.path) || !['GET', 'HEAD'].includes(e.method));
+      verdict = other.length ? { failure: `registry requests outside the OCI Distribution pull endpoints: ${other.slice(0, 3).map((e) => `${e.method} ${e.path}`).join(', ')}` }
+        : !manifests.length || !pkg.some((e) => e.path.includes('/blobs/')) ? { failure: 'the WFM did not use both the manifests and the blobs endpoint' } : {};
+    } else if (check === 'manifest') {
+      const gets = manifests.filter((e) => e.method === 'GET' && e.status === 200);
+      const ok = (a) => !a || /application\/vnd\.oci\.image\.manifest\.v1\+json|\*\/\*/.test(a);
+      verdict = !gets.length ? { failure: `the WFM did not GET the manifest (${manifests.map((e) => e.method).join(', ') || 'no manifest request'})` }
+        : gets.every((e) => !ok(e.accept)) ? { failure: `the manifest request's Accept does not name application/vnd.oci.image.manifest.v1+json: "${gets[0].accept}"` } : {};
+    } else if (check === 'blobs') {
+      const got = new Set(pkg.filter((e) => e.method === 'GET' && e.status === 200 && e.path.includes('/blobs/')).map((e) => e.path.split('/blobs/')[1]));
+      const missing = info.layers.filter((d) => !got.has(d));
+      verdict = missing.length ? { failure: `${missing.length} of ${info.layers.length} package layers were not pulled with GET /v2/${info.repo}/blobs/<digest> (e.g. ${missing[0].slice(0, 19)}…)` } : {};
+    } else {
+      verdict = { failure: `unknown registry check ${check}` };
+    }
+  }
+  const response = { status: 200, headers: {}, body: '' };
+  return { method: 'GET', endpoint: '/v2/', bodyText: '', response, responseSource: { _registry: verdict } };
+}
+
 async function performConnectionStep(step) {
   const { kind } = step.connection;
   let verdict;
@@ -2510,7 +2567,7 @@ async function runStep(scenario, step) {
     // the WFM's HTTP API — see performOrasStep(). Everything else (poll,
     // validations, extract_context, reporting) is unchanged.
     const performStep = step.oras ? performOrasStep : step.connection ? performConnectionStep
-      : step.mis ? performMisStep : step.testca ? performTestCaStep : performHTTPStep;
+      : step.mis ? performMisStep : step.testca ? performTestCaStep : step.registry ? performRegistryStep : performHTTPStep;
 
     // step.poll = { interval_seconds, timeout_seconds, until: [validations] }
     // Re-issues this step's request on an interval until every validation in
@@ -2608,6 +2665,7 @@ async function runStep(scenario, step) {
       : step.connection ? responseSource._connection
       : step.mis ? responseSource._mis
       : step.testca ? responseSource._testca
+      : step.registry ? responseSource._registry
       : step.problem_types_seen ? vendorProblemTypes()
       : step.transient_seen ? transientResponses(step.transient_seen) : {};
     const notRunReason = history.notRun || (
