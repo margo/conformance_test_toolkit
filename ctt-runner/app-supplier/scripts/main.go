@@ -66,9 +66,9 @@ func main() {
 			os.Exit(1)
 		}
 
-	//--------------------------------------------------
-	// Folder
-	//--------------------------------------------------
+		//--------------------------------------------------
+		// Folder
+		//--------------------------------------------------
 
 	} else if info.IsDir() {
 
@@ -264,12 +264,12 @@ func main() {
 			filepath.Base(workDir)
 	}
 
-reportDir := filepath.Join(
-    "..",
-    "..",
-    "reports",
-    "application-supplier",
-)
+	reportDir := filepath.Join(
+		"..",
+		"..",
+		"reports",
+		"application-supplier",
+	)
 
 	_ = os.MkdirAll(
 		reportDir,
@@ -340,75 +340,74 @@ reportDir := filepath.Join(
 	// Deployment Profile Validation
 	//--------------------------------------------------
 
-for _, profile := range app.DeploymentProfile {
+	for _, profile := range app.DeploymentProfile {
 
-    fmt.Println(
-        "\nDeployment Type:",
-        profile.Type,
-    )
+		fmt.Println(
+			"\nDeployment Type:",
+			profile.Type,
+		)
 
-    switch profile.Type {
+		switch profile.Type {
 		case "helm", "compose":
 
-    for _, component :=
-        range profile.Components {
+			for _, component := range profile.Components {
 
-        report.Check(
-            "",
-            fmt.Sprintf(
-                "Validating %s component '%s'",
-                profile.Type,
-                component.Name,
-            ),
-            "network",
-            "OCI repository reachable",
-        )
+				report.Check(
+					"",
+					fmt.Sprintf(
+						"Validating %s component '%s'",
+						profile.Type,
+						component.Name,
+					),
+					"network",
+					"OCI repository reachable",
+				)
 
-        err :=
-            ValidateOCIComponent(
-                component,
-            )
+				err :=
+					ValidateOCIComponent(
+						component,
+					)
 
-        if err != nil {
+				if err != nil {
 
-            report.Fail(
-                "unreachable",
-                fmt.Sprintf(
-                    "OCI validation failed for component '%s' : %v",
-                    component.Name,
-                    err,
-                ),
-            )
+					report.Fail(
+						"unreachable",
+						fmt.Sprintf(
+							"OCI validation failed for component '%s' : %v",
+							component.Name,
+							err,
+						),
+					)
 
-            fmt.Println(
-                "FAIL:",
-                err,
-            )
+					fmt.Println(
+						"FAIL:",
+						err,
+					)
 
-            continue
-        }
+					continue
+				}
 
-        report.Pass(
-            "reachable",
-            fmt.Sprintf(
-                "OCI repository reachable for component '%s'",
-                component.Name,
-            ),
-        )
+				report.Pass(
+					"reachable",
+					fmt.Sprintf(
+						"OCI repository reachable for component '%s'",
+						component.Name,
+					),
+				)
 
-        fmt.Println(
-            "PASS: OCI Repository Reachable",
-        )
-    }
+				fmt.Println(
+					"PASS: OCI Repository Reachable",
+				)
+			}
 
-    default:
+		default:
 
-        fmt.Printf(
-            "Unsupported deployment type %s\n",
-            profile.Type,
-        )
-    }
-}
+			fmt.Printf(
+				"Unsupported deployment type %s\n",
+				profile.Type,
+			)
+		}
+	}
 
 	//--------------------------------------------------
 	// Package Signing
@@ -435,11 +434,11 @@ for _, profile := range app.DeploymentProfile {
 	} else {
 
 		report.Check(
-    "MARGO-APP-REG-001, MARGO-APP-REG-003, MARGO-APP-REG-005, MARGO-APP-REG-006, MARGO-APP-REG-007, MARGO-APP-REG-009, MARGO-APP-REG-010, MARGO-APP-REG-011, MARGO-APP-REG-012, MARGO-APP-REG-013, MARGO-APP-REG-014, MARGO-APP-REG-015, MARGO-APP-REG-016, MARGO-APP-REG-019",
-    "Application Registry checks",
-    "registry",
-    "Application Package in the Application Registry",
-)
+			"MARGO-APP-REG-001, MARGO-APP-REG-003, MARGO-APP-REG-005, MARGO-APP-REG-006, MARGO-APP-REG-007, MARGO-APP-REG-009, MARGO-APP-REG-010, MARGO-APP-REG-011, MARGO-APP-REG-012, MARGO-APP-REG-013, MARGO-APP-REG-014, MARGO-APP-REG-015, MARGO-APP-REG-016, MARGO-APP-REG-019",
+			"Application Registry checks",
+			"registry",
+			"Application Package in the Application Registry",
+		)
 
 		report.Mark(
 			"NOT RUN",

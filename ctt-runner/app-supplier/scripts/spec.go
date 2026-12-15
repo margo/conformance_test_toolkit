@@ -1,4 +1,5 @@
-package main	
+package main
+
 // SpecAttribute represents the validation rules and constraints for a specific attribute in a Margo application description.
 type SpecAttribute struct {
 	Type         string            `json:"type"`
