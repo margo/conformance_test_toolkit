@@ -2359,6 +2359,74 @@ async function performSampleStep(step) {
   return { method: 'GET', endpoint: '/api/v1/deployments', bodyText: '', response, responseSource: { _sample: verdict } };
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// step.eligibility = { check, profile }: device eligibility matching (a MAY
+// for the WFM; the rules are MUSTs once it matches). The CTT client reports
+// utils/fixtures/margo-ctt-eligibility/capabilities.json, the operator tries to
+// deploy every profile of ctt/margo-ctt-eligibility:1.0 (CTT registry) to the
+// CTT's client, and the CTT records which profiles reach its manifest.
+//   check "reported"     precondition: the capabilities are accepted (200/201)
+//   check "deployed"     precondition: operator prompt; polls up to 10 minutes
+//                        until elig-rules-match (deployed last) arrives. The
+//                        scenario is NOT RUN when elig-control arrives (the WFM
+//                        does no eligibility matching) or nothing arrives
+//   check "arrives"      the eligible profile reached the client
+//   check "not-arrives"  the ineligible profile never reached the client
+// ─────────────────────────────────────────────────────────────────────────────
+const ELIG_DIR = path.join(__dirname, '..', 'utils', 'fixtures', 'margo-ctt-eligibility');
+const eligSeen = new Set();
+const eligDocs = new Map();
+async function pollEligibility() {
+  const m = await request('GET', `${miafUrl}/api/v1/deployments`, { Accept: 'application/vnd.margo.manifest.v1+json' }, '', miafIdentity);
+  let manifest;
+  try { manifest = JSON.parse(m.body); } catch { return; }
+  for (const d of (manifest && manifest.deployments) || []) {
+    if (!eligDocs.has(d.digest)) {
+      const r = await request('GET', `${miafUrl}/api/v1/deployments/${d.deploymentId}/${d.digest}`, { Accept: 'application/yaml' }, '', miafIdentity);
+      try { eligDocs.set(d.digest, yaml.load(r.body)); } catch { continue; }
+    }
+    const comps = ((((eligDocs.get(d.digest) || {}).spec || {}).deploymentProfile || {}).components) || [];
+    comps.filter((c) => /^elig-/.test(c.name || '')).forEach((c) => eligSeen.add(c.name));
+  }
+}
+async function performEligibilityStep(step) {
+  const { check, profile } = step.eligibility;
+  const info = mockMis() && await misCall('GET', '/ctt/registry');
+  let verdict;
+  if (!info || !info.eligibility) {
+    verdict = { notRun: 'the CTT registry is not running (start ctt-runner/wfm-supplier/scripts/mock_mis.js)', blockScenario: true };
+  } else if (check === 'reported') {
+    const caps = fs.readFileSync(path.join(ELIG_DIR, 'capabilities.json'), 'utf8');
+    const id = JSON.parse(caps).properties.id;
+    const r = await request('PUT', `${miafUrl}/api/v1/capabilities/${id}`, { 'Content-Type': 'application/json' }, caps, miafIdentity);
+    verdict = [200, 201].includes(r.status) ? {} : { notRun: `the WFM did not accept the CTT client's capabilities for ${id} (${r.transportError || `HTTP ${r.status}`})`, blockScenario: true };
+  } else if (check === 'deployed') {
+    const ids = yaml.load(info.eligibility.description).deploymentProfiles.map((p) => p.id);
+    console.log('');
+    console.log(`  [${step.id}]  ${step.name}`);
+    console.log(`    👉 Onboard ${info.eligibility.reference} into the WFM, then try to deploy each of its deployment profiles to the CTT's client ${ownSpiffeId}, in this order (within 10 minutes):`);
+    console.log(`       ${ids.join(', ')}`);
+    console.log('       The WFM may refuse some of them. The CTT watches its manifest until elig-rules-match arrives.');
+    const deadline = Date.now() + 600000;
+    while (!eligSeen.has('elig-rules-match') && Date.now() < deadline) {
+      await pollEligibility();
+      if (!eligSeen.has('elig-rules-match')) await sleep(10000);
+    }
+    await sleep(15000);
+    await pollEligibility();
+    verdict = eligSeen.has('elig-control') ? { notRun: 'the control profile elig-control (1024 cores) reached the CTT client: the WFM does no device eligibility matching (a MAY)', blockScenario: true }
+      : !eligSeen.size ? { notRun: 'no profile of the CTT eligibility application reached the CTT client in 10 minutes', blockScenario: true } : {};
+  } else if (check === 'arrives') {
+    verdict = eligSeen.has(profile) ? {} : { failure: `the eligible profile ${profile} did not reach the CTT client (the device meets its deviceConstraints)` };
+  } else if (check === 'not-arrives') {
+    verdict = eligSeen.has(profile) ? { failure: `the profile ${profile} reached the CTT client although the device does not meet its deviceConstraints` } : {};
+  } else {
+    verdict = { failure: `unknown eligibility check ${check}` };
+  }
+  const response = { status: 200, headers: {}, body: '' };
+  return { method: 'GET', endpoint: '/api/v1/deployments', bodyText: '', response, responseSource: { _eligibility: verdict } };
+}
+
 async function performConnectionStep(step) {
   const { kind } = step.connection;
   let verdict;
@@ -2662,7 +2730,7 @@ async function runStep(scenario, step) {
     // the WFM's HTTP API — see performOrasStep(). Everything else (poll,
     // validations, extract_context, reporting) is unchanged.
     const performStep = step.oras ? performOrasStep : step.connection ? performConnectionStep
-      : step.mis ? performMisStep : step.testca ? performTestCaStep : step.registry ? performRegistryStep : step.sample ? performSampleStep : performHTTPStep;
+      : step.mis ? performMisStep : step.testca ? performTestCaStep : step.registry ? performRegistryStep : step.sample ? performSampleStep : step.eligibility ? performEligibilityStep : performHTTPStep;
 
     // step.poll = { interval_seconds, timeout_seconds, until: [validations] }
     // Re-issues this step's request on an interval until every validation in
@@ -2762,6 +2830,7 @@ async function runStep(scenario, step) {
       : step.testca ? responseSource._testca
       : step.registry ? responseSource._registry
       : step.sample ? responseSource._sample
+      : step.eligibility ? responseSource._eligibility
       : step.problem_types_seen ? vendorProblemTypes()
       : step.transient_seen ? transientResponses(step.transient_seen) : {};
     const notRunReason = history.notRun || (

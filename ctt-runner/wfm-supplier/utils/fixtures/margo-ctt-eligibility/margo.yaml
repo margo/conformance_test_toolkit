@@ -1,0 +1,283 @@
+# CTT eligibility application (rc.3). Served by the CTT registry in mock_mis.js as
+# ctt/margo-ctt-eligibility:1.0. The CTT's client reports capabilities.json; the operator
+# tries to deploy every profile to the CTT's client in this order (elig-rules-match last).
+# Profiles marked 'Must not arrive' must never reach the client; the two 'Must arrive' must.
+apiVersion: v1
+id: ctt-eligibility-app
+metadata:
+  name: CTT Eligibility Application
+  description: Deployment profiles for the eligibility matching checks of the Margo Conformance Test Tool
+  version: '1.0'
+  catalog:
+    application:
+      icon: ./resources/opentelemtry-logo.png
+      tagline: One deployment profile per eligibility rule.
+      descriptionFile: ./resources/description.md
+      releaseNotes: ./resources/release-notes.md
+      licenseFile: ./resources/license.txt
+    organization:
+    - name: Margo Conformance Test Tool
+deploymentProfiles:
+- type: compose
+  id: elig-control
+  description: 'Control: no device has 1024 cores. If it arrives, the WFM does no eligibility matching (a MAY).'
+  deviceConstraints:
+    capacityRequirements:
+      cpu:
+        cores: 1024
+  components:
+  - name: elig-control
+    properties:
+      repository: oci://{{CTT_REGISTRY}}/ctt/ctt-sample-compose
+      revision: 1.0.0
+      wait: false
+- type: compose
+  id: elig-cores-not-summed
+  description: Needs 3 cores; the device reports two cpus entries of 2 cores (4 in total). Must not arrive (MGMT-028).
+  deviceConstraints:
+    capacityRequirements:
+      cpu:
+        cores: 3
+  components:
+  - name: elig-cores-not-summed
+    properties:
+      repository: oci://{{CTT_REGISTRY}}/ctt/ctt-sample-compose
+      revision: 1.0.0
+      wait: false
+- type: compose
+  id: elig-memory
+  description: Needs 16Gi memory; the device reports 8Gi. Must not arrive.
+  deviceConstraints:
+    capacityRequirements:
+      memory: 16Gi
+  components:
+  - name: elig-memory
+    properties:
+      repository: oci://{{CTT_REGISTRY}}/ctt/ctt-sample-compose
+      revision: 1.0.0
+      wait: false
+- type: compose
+  id: elig-architecture
+  description: Allows only arm64; the device is amd64. Must not arrive.
+  deviceConstraints:
+    capacityRequirements:
+      cpu:
+        cores: 1
+        architectures:
+        - arm64
+  components:
+  - name: elig-architecture
+    properties:
+      repository: oci://{{CTT_REGISTRY}}/ctt/ctt-sample-compose
+      revision: 1.0.0
+      wait: false
+- type: compose
+  id: elig-rule-and
+  description: 'One rule: the property selector matches, the label selector does not (AND). Must not arrive.'
+  deviceConstraints:
+    eligibilityRules:
+    - propertySelector:
+        matchExpressions:
+        - key: /vendor
+          operator: In
+          values:
+          - Conformance Test Suite
+      labelSelector:
+        matchExpressions:
+        - key: ctt.example/Tier
+          operator: In
+          values:
+          - cloud
+  components:
+  - name: elig-rule-and
+    properties:
+      repository: oci://{{CTT_REGISTRY}}/ctt/ctt-sample-compose
+      revision: 1.0.0
+      wait: false
+- type: compose
+  id: elig-selector-and
+  description: 'One selector: the first expression matches, the second does not (AND). Must not arrive.'
+  deviceConstraints:
+    eligibilityRules:
+    - propertySelector:
+        matchExpressions:
+        - key: /vendor
+          operator: In
+          values:
+          - Conformance Test Suite
+        - key: /otelCollector
+          operator: In
+          values:
+          - false
+  components:
+  - name: elig-selector-and
+    properties:
+      repository: oci://{{CTT_REGISTRY}}/ctt/ctt-sample-compose
+      revision: 1.0.0
+      wait: false
+- type: compose
+  id: elig-case-sensitive
+  description: 'The vendor in lower case: string comparison is case-sensitive. Must not arrive.'
+  deviceConstraints:
+    eligibilityRules:
+    - propertySelector:
+        matchExpressions:
+        - key: /vendor
+          operator: In
+          values:
+          - conformance test suite
+  components:
+  - name: elig-case-sensitive
+    properties:
+      repository: oci://{{CTT_REGISTRY}}/ctt/ctt-sample-compose
+      revision: 1.0.0
+      wait: false
+- type: compose
+  id: elig-label-key-exact
+  description: 'Label key ctt.example/tier (the device reports ctt.example/Tier): the key must be exact. Must not arrive.'
+  deviceConstraints:
+    eligibilityRules:
+    - labelSelector:
+        matchExpressions:
+        - key: ctt.example/tier
+          operator: Exists
+  components:
+  - name: elig-label-key-exact
+    properties:
+      repository: oci://{{CTT_REGISTRY}}/ctt/ctt-sample-compose
+      revision: 1.0.0
+      wait: false
+- type: compose
+  id: elig-object-type
+  description: '/cpus/0 resolves to an object, an unsupported type: the expression is false although NotIn would hold. Must not arrive.'
+  deviceConstraints:
+    eligibilityRules:
+    - propertySelector:
+        matchExpressions:
+        - key: /cpus/0
+          operator: NotIn
+          values:
+          - none
+  components:
+  - name: elig-object-type
+    properties:
+      repository: oci://{{CTT_REGISTRY}}/ctt/ctt-sample-compose
+      revision: 1.0.0
+      wait: false
+- type: compose
+  id: elig-object-array
+  description: '/peripherals is an array of objects without ContainsAll/ContainsAny: false although NotIn would hold. Must not arrive.'
+  deviceConstraints:
+    eligibilityRules:
+    - propertySelector:
+        matchExpressions:
+        - key: /peripherals
+          operator: NotIn
+          values:
+          - none
+  components:
+  - name: elig-object-array
+    properties:
+      repository: oci://{{CTT_REGISTRY}}/ctt/ctt-sample-compose
+      revision: 1.0.0
+      wait: false
+- type: compose
+  id: elig-capacity-ok
+  description: Needs exactly what one cpus entry, the memory and the storage provide (minimums, amd64 allowed). Must arrive.
+  deviceConstraints:
+    capacityRequirements:
+      cpu:
+        cores: 2
+        architectures:
+        - amd64
+      memory: 8Gi
+      storage: 64Gi
+  components:
+  - name: elig-capacity-ok
+    properties:
+      repository: oci://{{CTT_REGISTRY}}/ctt/ctt-sample-compose
+      revision: 1.0.0
+      wait: false
+- type: compose
+  id: elig-rules-match
+  description: Deploy this one last. First rule false, second rule true (OR); every operator true (AND); capacity and property selector independent. Must arrive.
+  deviceConstraints:
+    capacityRequirements:
+      memory: 4Gi
+    eligibilityRules:
+    - propertySelector:
+        matchExpressions:
+        - key: /vendor
+          operator: In
+          values:
+          - Nobody
+    - propertySelector:
+        matchExpressions:
+        - key: /vendor
+          operator: In
+          values:
+          - Conformance Test Suite
+        - key: /modelNumber
+          operator: NotIn
+          values:
+          - CTS-OTHER
+        - key: /serialNumber
+          operator: Exists
+        - key: /ctt-not-reported
+          operator: DoesNotExist
+        - key: /cpus/0/cores
+          operator: Gt
+          values:
+          - 1
+        - key: /cpus/0/cores
+          operator: Lt
+          values:
+          - 3
+        - key: /supportedDeploymentTypes
+          operator: In
+          values:
+          - compose
+        - key: /memory
+          operator: In
+          values:
+          - 8Gi
+        - key: /peripherals
+          operator: ContainsAll
+          itemSelector:
+            matchExpressions:
+            - key: /type
+              operator: In
+              values:
+              - gpu
+            - key: /manufacturer
+              operator: In
+              values:
+              - CTT
+        - key: /interfaces
+          operator: ContainsAny
+          itemSelector:
+            matchExpressions:
+            - key: /type
+              operator: In
+              values:
+              - wifi
+            - key: /type
+              operator: In
+              values:
+              - ethernet
+      labelSelector:
+        matchExpressions:
+        - key: ctt.example/Tier
+          operator: In
+          values:
+          - edge
+        - key: ctt.example/slots
+          operator: Gt
+          values:
+          - 3
+  components:
+  - name: elig-rules-match
+    properties:
+      repository: oci://{{CTT_REGISTRY}}/ctt/ctt-sample-compose
+      revision: 1.0.0
+      wait: false

@@ -11,22 +11,6 @@
   ],
   "requirements": [
     {
-      "id": "MARGO-WFM-APPDESC-001",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "A WFM that implements device eligibility matching MUST follow the specified rules for matching deviceConstraints against the device's reported capabilities.",
-      "check": "The CTT reports a device that does or does not meet the sample app's deviceConstraints, the operator deploys the app, and the CTT checks whether the deployment reaches its device. Applies only when the WFM implements eligibility matching (APPDESC-027).",
-      "needs": "CTT sample app, deployed by the operator"
-    },
-    {
-      "id": "MARGO-WFM-APPDESC-002",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "A WFM that implements eligibility matching MUST evaluate deviceConstraints before it selects a target device for a deployment profile.",
-      "check": "The CTT reports a device that does or does not meet the sample app's deviceConstraints, the operator deploys the app, and the CTT checks whether the deployment reaches its device. Applies only when the WFM implements eligibility matching (APPDESC-027).",
-      "needs": "CTT sample app, deployed by the operator"
-    },
-    {
       "id": "MARGO-WFM-APPDESC-003",
       "strength": "MUST",
       "kind": "conditional",
@@ -36,98 +20,10 @@
       "evidence": ""
     },
     {
-      "id": "MARGO-WFM-APPDESC-004",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "The WFM MUST apply the capacity matching rules, treating cpu.cores, memory, and storage as minimums and cpu.architectures (when present) as the allowed architectures.",
-      "check": "The CTT reports a device that does or does not meet the sample app's deviceConstraints, the operator deploys the app, and the CTT checks whether the deployment reaches its device. Applies only when the WFM implements eligibility matching (APPDESC-027).",
-      "needs": "CTT sample app, deployed by the operator"
-    },
-    {
-      "id": "MARGO-WFM-APPDESC-005",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "A device MUST satisfy every specified capacityRequirements value to stay eligible for further evaluation by the WFM.",
-      "check": "The CTT reports a device that does or does not meet the sample app's deviceConstraints, the operator deploys the app, and the CTT checks whether the deployment reaches its device. Applies only when the WFM implements eligibility matching (APPDESC-027).",
-      "needs": "CTT sample app, deployed by the operator"
-    },
-    {
-      "id": "MARGO-WFM-APPDESC-006",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "When both capacityRequirements and a propertySelector are used, WFM validation logic MUST treat them as independent rule definitions and MUST NOT correlate them.",
-      "check": "The CTT reports a device that does or does not meet the sample app's deviceConstraints, the operator deploys the app, and the CTT checks whether the deployment reaches its device. Applies only when the WFM implements eligibility matching (APPDESC-027).",
-      "needs": "CTT sample app, deployed by the operator"
-    },
-    {
-      "id": "MARGO-WFM-APPDESC-007",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "The WFM MUST apply the eligibility-rule matching algorithm: OR across eligibilityRules entries, and AND between propertySelector and labelSelector within a rule (an omitted selector counts as true).",
-      "check": "The CTT reports a device that does or does not meet the sample app's deviceConstraints, the operator deploys the app, and the CTT checks whether the deployment reaches its device. Applies only when the WFM implements eligibility matching (APPDESC-027).",
-      "needs": "CTT sample app, deployed by the operator"
-    },
-    {
-      "id": "MARGO-WFM-APPDESC-008",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "At least one eligibility rule MUST evaluate to true for the device to count as a match.",
-      "check": "The CTT reports a device that does or does not meet the sample app's deviceConstraints, the operator deploys the app, and the CTT checks whether the deployment reaches its device. Applies only when the WFM implements eligibility matching (APPDESC-027).",
-      "needs": "CTT sample app, deployed by the operator"
-    },
-    {
-      "id": "MARGO-WFM-APPDESC-009",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "Within an eligibility rule, all property selector and label selector expressions MUST evaluate to true for the rule to match.",
-      "check": "The CTT reports a device that does or does not meet the sample app's deviceConstraints, the operator deploys the app, and the CTT checks whether the deployment reaches its device. Applies only when the WFM implements eligibility matching (APPDESC-027).",
-      "needs": "CTT sample app, deployed by the operator"
-    },
-    {
-      "id": "MARGO-WFM-APPDESC-010",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "All matchExpressions within a single selector MUST evaluate to true for the selector to match.",
-      "check": "The CTT reports a device that does or does not meet the sample app's deviceConstraints, the operator deploys the app, and the CTT checks whether the deployment reaches its device. Applies only when the WFM implements eligibility matching (APPDESC-027).",
-      "needs": "CTT sample app, deployed by the operator"
-    },
-    {
-      "id": "MARGO-WFM-APPDESC-011",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "A property selector that resolves to an unsupported JSON type MUST evaluate to false.",
-      "check": "The CTT reports a device that does or does not meet the sample app's deviceConstraints, the operator deploys the app, and the CTT checks whether the deployment reaches its device. Applies only when the WFM implements eligibility matching (APPDESC-027).",
-      "needs": "CTT sample app, deployed by the operator"
-    },
-    {
-      "id": "MARGO-WFM-APPDESC-012",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "A property selector that resolves to an array of objects MUST evaluate to false unless the operator is ContainsAll or ContainsAny.",
-      "check": "The CTT reports a device that does or does not meet the sample app's deviceConstraints, the operator deploys the app, and the CTT checks whether the deployment reaches its device. Applies only when the WFM implements eligibility matching (APPDESC-027).",
-      "needs": "CTT sample app, deployed by the operator"
-    },
-    {
       "id": "MARGO-WFM-APPDESC-013",
       "strength": "MUST",
       "kind": "planned",
       "requirement": "A label selector that resolves to an unsupported JSON type MUST evaluate to false.",
-      "check": "The CTT reports a device that does or does not meet the sample app's deviceConstraints, the operator deploys the app, and the CTT checks whether the deployment reaches its device. Applies only when the WFM implements eligibility matching (APPDESC-027).",
-      "needs": "CTT sample app, deployed by the operator"
-    },
-    {
-      "id": "MARGO-WFM-APPDESC-014",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "The WFM MUST evaluate match expressions using the operator rules for In, NotIn, Exists, DoesNotExist, Gt, Lt, ContainsAll, and ContainsAny.",
-      "check": "The CTT reports a device that does or does not meet the sample app's deviceConstraints, the operator deploys the app, and the CTT checks whether the deployment reaches its device. Applies only when the WFM implements eligibility matching (APPDESC-027).",
-      "needs": "CTT sample app, deployed by the operator"
-    },
-    {
-      "id": "MARGO-WFM-APPDESC-015",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "String comparisons in match expressions MUST be exact and case-sensitive.",
       "check": "The CTT reports a device that does or does not meet the sample app's deviceConstraints, the operator deploys the app, and the CTT checks whether the deployment reaches its device. Applies only when the WFM implements eligibility matching (APPDESC-027).",
       "needs": "CTT sample app, deployed by the operator"
     },
@@ -153,22 +49,6 @@
       "kind": "planned",
       "requirement": "The WFM MUST, at a minimum, validate that a user-provided parameter value matches the schema dataType.",
       "check": "The operator sets valid and invalid parameter values for the sample app; the CTT checks the parameters of the served deployment against the app's schema.",
-      "needs": "CTT sample app, deployed by the operator"
-    },
-    {
-      "id": "MARGO-WFM-APPDESC-022",
-      "strength": "MUST NOT",
-      "kind": "planned",
-      "requirement": "A WFM performing eligibility matching MUST NOT select a device that does not meet the minimum CPU, memory, and storage in capacityRequirements.",
-      "check": "The CTT reports a device that does or does not meet the sample app's deviceConstraints, the operator deploys the app, and the CTT checks whether the deployment reaches its device. Applies only when the WFM implements eligibility matching (APPDESC-027).",
-      "needs": "CTT sample app, deployed by the operator"
-    },
-    {
-      "id": "MARGO-WFM-APPDESC-023",
-      "strength": "MUST NOT",
-      "kind": "planned",
-      "requirement": "When eligibilityRules are present, a WFM performing eligibility matching MUST NOT select a device that fails the rule evaluation.",
-      "check": "The CTT reports a device that does or does not meet the sample app's deviceConstraints, the operator deploys the app, and the CTT checks whether the deployment reaches its device. Applies only when the WFM implements eligibility matching (APPDESC-027).",
       "needs": "CTT sample app, deployed by the operator"
     },
     {
@@ -552,14 +432,6 @@
       "note": "The WFM supplier states \"Supported: yes / no\". Information only; it can never fail.",
       "answer": "",
       "evidence": ""
-    },
-    {
-      "id": "MARGO-WFM-MGMT-028",
-      "strength": "MUST NOT",
-      "kind": "planned",
-      "requirement": "When evaluating an application's `requiredResources.cpu`, the WFM MUST NOT sum cores from separate `cpus` entries.",
-      "check": "The CTT reports two cpus entries whose cores only add up to the required count; a WFM with eligibility matching must not place the app on that device.",
-      "needs": "CTT sample app, deployed by the operator"
     },
     {
       "id": "MARGO-WFM-MGMT-081",
