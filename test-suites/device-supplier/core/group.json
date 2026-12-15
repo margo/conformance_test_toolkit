@@ -393,6 +393,27 @@
     "rd-43-svid-test-ca-valid-accepted",
     "rd-43-svid-two-uri-sans-refused",
     "rd-43-svid-unusable-kept",
-    "rd-43-svid-validation"
+    "rd-43-svid-validation",
+    "rd-44-mis-arm-bundle-ca-cert",
+    "rd-44-mis-arm-down",
+    "rd-44-mis-arm-normal",
+    "rd-44-mis-arm-normal-again",
+    "rd-44-mis-arm-normal-last",
+    "rd-44-mis-arm-other-domain",
+    "rd-44-mis-arm-other-origin",
+    "rd-44-mis-bundle-ca-cert-refused",
+    "rd-44-mis-bundle-fetched",
+    "rd-44-mis-cached-bundle",
+    "rd-44-mis-configured",
+    "rd-44-mis-connected",
+    "rd-44-mis-connected-again",
+    "rd-44-mis-connected-last",
+    "rd-44-mis-no-bundle-no-connection",
+    "rd-44-mis-other-domain-not-adopted",
+    "rd-44-mis-other-origin-refused",
+    "rd-44-mis-restart-no-bundle",
+    "rd-44-mis-restart-offline",
+    "rd-44-mis-restored",
+    "rd-44-mis-trust-edges"
   ]
 }

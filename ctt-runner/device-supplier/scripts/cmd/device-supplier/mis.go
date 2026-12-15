@@ -19,6 +19,14 @@ package main
 //	no-anchors    the bundle carries no X.509 anchor (only the jwt-svid key)
 //	unusable      the bundle's only X.509 anchor is not a certificate
 //	test-ca-only  the bundle carries only the CTT test CA anchors (testca.go)
+//	bundle-ca-cert   the TLS certificate is issued by the CTT test CA (in the
+//	                 Trust Bundle, not ctt-mis-ca.pem)
+//	other-origin     the discovery trustBundleUri names port 3007, whose TLS
+//	                 certificate ctt-mis-ca.pem did not issue
+//	other-domain     the discovery trustDomain is ctt-other.example; the bundle
+//	                 carries only the CTT test CA anchors
+//	down             discovery and bundle are answered 404 (problem types
+//	                 discovery-document-not-found, spiffe-bundle-not-found)
 //
 // The normal bundle also carries the CTT test CA anchors. While the bundle
 // differs from the normal one, the mock WFM does not resume TLS sessions and
@@ -57,6 +65,7 @@ import (
 const (
 	MISPort         = ":3005"
 	MISPlainPort    = ":3006"
+	MISOtherPort    = ":3007" // another origin, with a certificate ctt-mis-ca.pem did not issue
 	misBundlePath   = "/ctt-mis/trust-bundle.json"     // named only by the discovery document
 	misFallbackPath = "/.well-known/spiffe/bundle.json" // the operator-provided fallback URI
 	misRefreshHint  = 20
@@ -64,7 +73,8 @@ const (
 )
 
 var misModes = map[string]bool{"normal": true, "untrusted-ca": true, "wrong-name": true, "http-uri": true, "retry-after": true, "discovery-404": true,
-	"no-anchors": true, "unusable": true, "test-ca-only": true}
+	"no-anchors": true, "unusable": true, "test-ca-only": true,
+	"bundle-ca-cert": true, "other-origin": true, "other-domain": true, "down": true}
 
 var (
 	misMu         sync.Mutex
@@ -97,11 +107,25 @@ func startMockMIS(anchorsPEM []byte, spiffeID string) {
 			}
 			return misCerts["good"], nil
 		}},
-		ErrorLog: log.New(misHandshakeRecorder{}, "", log.LstdFlags)}
+		ErrorLog: log.New(misHandshakeRecorder{MISPort}, "", log.LstdFlags)}
+	other := &http.Server{Addr: MISOtherPort, Handler: http.HandlerFunc(handleMIS),
+		TLSConfig: &tls.Config{Certificates: []tls.Certificate{*misCerts["untrusted-ca"]}},
+		ErrorLog:  log.New(misHandshakeRecorder{MISOtherPort}, "", log.LstdFlags)}
+	// Every request over a new connection (HTTP/1.1, no keep-alive): a device
+	// cannot carry a connection over into a mode with another certificate.
+	for _, s := range []*http.Server{server, other} {
+		s.TLSNextProto = map[string]func(*http.Server, *tls.Conn, http.Handler){}
+		s.SetKeepAlivesEnabled(false)
+	}
 	go func() {
 		log.Printf("🪪 mock MIS on https://%s%s (CA %s)", cttHostAddress(), MISPort, misCAFile)
 		if err := server.ListenAndServeTLS("", ""); err != nil {
 			log.Printf("[MIS] listener stopped: %v", err)
+		}
+	}()
+	go func() {
+		if err := other.ListenAndServeTLS("", ""); err != nil {
+			log.Printf("[MIS] other-origin listener stopped: %v", err)
 		}
 	}()
 	go func() {
@@ -141,6 +165,9 @@ func misSetup(anchorsPEM []byte) error {
 		"good":         leafFor(ca, caKey, names, ips),
 		"wrong-name":   leafFor(ca, caKey, []string{"not-the-mis.invalid"}, nil),
 		"untrusted-ca": leafFor(otherCA, otherKey, names, ips),
+	}
+	if testCAAnchors() != nil {
+		misCerts["bundle-ca-cert"] = leafFor(testCAEC, testCAECKey, names, ips)
 	}
 
 	// Trust Bundle: the real anchors, a jwt-svid key and an unknown field.
@@ -188,6 +215,7 @@ func misSetup(anchorsPEM []byte) error {
 		"unusable":     bundle(unusable, jwt),
 		"test-ca-only": bundle(append(testKeys, jwt)...),
 	}
+	misBundles["other-domain"] = misBundles["test-ca-only"]
 	return nil
 }
 
@@ -195,9 +223,10 @@ func handleMIS(w http.ResponseWriter, r *http.Request) {
 	misMu.Lock()
 	mode, owner := misMode, misOwner
 	misMu.Unlock()
-	port := MISPort
-	if r.TLS == nil {
-		port = MISPlainPort
+	port := MISPlainPort
+	if a, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr); ok {
+		_, p, _ := net.SplitHostPort(a.String())
+		port = ":" + p
 	}
 	now := float64(time.Now().UnixNano()) / 1e9
 	facts := map[string]interface{}{"mode": mode}
@@ -205,22 +234,39 @@ func handleMIS(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	switch {
 	case r.URL.Path == "/.well-known/margo":
-		if mode == "discovery-404" {
+		if mode == "discovery-404" || mode == "down" {
 			status = 404
+			w.Header().Set("Content-Type", "application/problem+json")
 			w.WriteHeader(status)
-			w.Write([]byte(`{"title":"Not Found","status":404}`))
+			w.Write([]byte(`{"type":"https://docs.margo.org/specification/problem-types#discovery-document-not-found","title":"Not Found","status":404,"detail":"Trust domain discovery document not available."}`))
 			break
 		}
-		uri := "https://" + net.JoinHostPort(cttHostAddress(), strings.TrimPrefix(MISPort, ":")) + misBundlePath
-		if mode == "http-uri" {
-			uri = "http://" + net.JoinHostPort(cttHostAddress(), strings.TrimPrefix(MISPlainPort, ":")) + misBundlePath
+		origin := MISPort
+		switch mode {
+		case "http-uri":
+			origin = MISPlainPort
+		case "other-origin":
+			origin = MISOtherPort
 		}
-		json.NewEncoder(w).Encode(map[string]interface{}{"trustDomain": misDomain, "trustBundleUri": uri,
+		scheme, domain := "https://", misDomain
+		if mode == "http-uri" {
+			scheme = "http://"
+		}
+		if mode == "other-domain" {
+			domain = "ctt-other.example"
+		}
+		uri := scheme + net.JoinHostPort(cttHostAddress(), strings.TrimPrefix(origin, ":")) + misBundlePath
+		json.NewEncoder(w).Encode(map[string]interface{}{"trustDomain": domain, "trustBundleUri": uri,
 			"cttUnknownField": map[string]string{"note": "a client must ignore this field"}})
 	case r.URL.Path == testAIAPath:
 		// MARGO-DEV-IDENT-019: a verifier must not fetch this (AIA of the "aia-only" WFM SVID).
 		w.Header().Set("Content-Type", "application/pkix-cert")
 		w.Write(testAIAIntermediate.Raw)
+	case (r.URL.Path == misBundlePath || r.URL.Path == misFallbackPath) && mode == "down":
+		status = 404
+		w.Header().Set("Content-Type", "application/problem+json")
+		w.WriteHeader(status)
+		w.Write([]byte(`{"type":"https://docs.margo.org/specification/problem-types#spiffe-bundle-not-found","title":"Bundle Not Found","status":404,"detail":"SPIFFE bundle unavailable.","retryable":true}`))
 	case r.URL.Path == misBundlePath || r.URL.Path == misFallbackPath:
 		misMu.Lock()
 		if mode == "retry-after" {
@@ -296,18 +342,18 @@ func misBundleChangedAt() time.Time {
 }
 
 // misHandshakeRecorder journals a TLS handshake the device broke off.
-type misHandshakeRecorder struct{}
+type misHandshakeRecorder struct{ port string }
 
 var misHandshakeLine = regexp.MustCompile(`TLS handshake error from (([^:]+|\[[^\]]+\]):\d+): (.*)`)
 
-func (misHandshakeRecorder) Write(p []byte) (int, error) {
+func (h misHandshakeRecorder) Write(p []byte) (int, error) {
 	os.Stderr.Write(p)
 	if m := misHandshakeLine.FindSubmatch(p); m != nil {
 		misMu.Lock()
 		mode, owner := misMode, misOwner
 		misMu.Unlock()
 		var port int
-		fmt.Sscan(strings.TrimPrefix(MISPort, ":"), &port)
+		fmt.Sscan(strings.TrimPrefix(h.port, ":"), &port)
 		appendJournal(JournalEntry{Time: time.Now().UTC().Format(time.RFC3339), Client: owner, Remote: strings.Trim(string(m[2]), "[]"),
 			Port: port, Method: "TLS", Path: "/handshake-error", Headers: map[string]string{},
 			Body: strings.TrimSpace(string(m[3])), MIS: map[string]interface{}{"mode": mode}})
@@ -323,7 +369,7 @@ func handleTestMIS(w http.ResponseWriter, r *http.Request) {
 		Mode string `json:"mode"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || !misModes[body.Mode] {
-		respondMalformedBody(w, r, "mode: one of normal, untrusted-ca, wrong-name, http-uri, retry-after, discovery-404, no-anchors, unusable, test-ca-only")
+		respondMalformedBody(w, r, "mode: one of normal, untrusted-ca, wrong-name, http-uri, retry-after, discovery-404, no-anchors, unusable, test-ca-only, bundle-ca-cert, other-origin, other-domain, down")
 		return
 	}
 	if misCerts == nil {

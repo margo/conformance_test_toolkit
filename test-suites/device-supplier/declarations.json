@@ -109,14 +109,6 @@
       "evidence": ""
     },
     {
-      "id": "MARGO-DEV-IDENT-040",
-      "strength": "MUST NOT",
-      "kind": "planned",
-      "requirement": "The Trust Bundle selected from trustBundleUri MUST NOT replace TLS server-validation checks for MIAF HTTPS endpoints.",
-      "check": "How the device fetches, checks and refreshes its Trust Bundle from the MIS: the CTT plays the MIS and the device is pointed at it.",
-      "needs": "CTT mock MIS"
-    },
-    {
       "id": "MARGO-DEV-IDENT-046",
       "strength": "MAY",
       "kind": "optional",
@@ -151,30 +143,6 @@
       "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
       "answer": "",
       "evidence": ""
-    },
-    {
-      "id": "MARGO-DEV-IDENT-052",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "When trustBundleUri names a different origin than the discovery document, the client initial-trust material (PKI anchors or pins) MUST cover that origin.",
-      "check": "How the device fetches, checks and refreshes its Trust Bundle from the MIS: the CTT plays the MIS and the device is pointed at it.",
-      "needs": "CTT mock MIS"
-    },
-    {
-      "id": "MARGO-DEV-IDENT-062",
-      "strength": "SHOULD",
-      "kind": "planned",
-      "requirement": "A client that already holds an SVID SHOULD verify that the discovery document trustDomain matches its own SPIFFE ID trust domain and treat a mismatch as a configuration error.",
-      "check": "How the device fetches, checks and refreshes its Trust Bundle from the MIS: the CTT plays the MIS and the device is pointed at it.",
-      "needs": "CTT mock MIS"
-    },
-    {
-      "id": "MARGO-DEV-IDENT-065",
-      "strength": "SHOULD",
-      "kind": "planned",
-      "requirement": "A client SHOULD cache the Trust Bundle locally to support offline validation.",
-      "check": "How the device fetches, checks and refreshes its Trust Bundle from the MIS: the CTT plays the MIS and the device is pointed at it.",
-      "needs": "CTT mock MIS"
     },
     {
       "id": "MARGO-DEV-IDENT-071",
@@ -283,14 +251,6 @@
       "note": "How the device uses the problem type internally (programmatic handling, opaque string); no behaviour on the wire tells it apart.",
       "answer": "",
       "evidence": ""
-    },
-    {
-      "id": "MARGO-DEV-MGMT-089",
-      "strength": "MUST NOT",
-      "kind": "planned",
-      "requirement": "The WFM Client MUST NOT validate SVIDs when the SPIFFE Trust Bundle is unavailable.",
-      "check": "How the device fetches, checks and refreshes its Trust Bundle from the MIS: the CTT plays the MIS and the device is pointed at it.",
-      "needs": "CTT mock MIS"
     },
     {
       "id": "MARGO-DEV-OBS-002",
