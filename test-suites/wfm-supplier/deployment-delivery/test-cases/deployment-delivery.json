@@ -1904,5 +1904,107 @@
       "MARGO-WFM-MGMT-028",
       "MARGO-WFM-MGMT-073"
     ]
+  },
+  {
+    "id": "wfm-parameters",
+    "name": "Application Parameters And apiVersion",
+    "description": "Needs the CTT mock (ctt-runner/wfm-supplier/scripts/mock_mis.js), whose registry serves ctt/margo-ctt-params:1.0 (five settings: text with length and regex rules, integer 1-10, boolean, select, and an immutable text; ctt-runner/wfm-supplier/utils/fixtures/margo-ctt-params/margo.yaml) and ctt/margo-ctt-bad-version:1.0 (apiVersion v99). The WFM must trust the mock's tls-ca-cert.pem. When asked, the operator deploys the parameters application to the CTT's client with the values the CTT names, then tries a text that breaks maxLength and regexMatch, a number above maxValue, a number that is not an integer, a change of the immutable setting, and the import of the v99 application, and last makes one valid change (cttChoice=c). The CTT watches its manifest for up to 10 minutes: the first deployment must carry every value the operator set; none of the refused values, no change of the immutable setting and no deployment of the v99 application may reach the client. These checks are NOT RUN unless the last change arrived.",
+    "steps": [
+      {
+        "id": "wfm-params-deployed",
+        "name": "The Operator Deploys The CTT Parameters Application And Tries Every Change",
+        "crIds": [],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "params": {
+          "check": "deployed"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-params-all-settings",
+        "name": "The User Provides Values For All Settings",
+        "crIds": [
+          "MARGO-WFM-APPDESC-016"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "params": {
+          "check": "all-settings"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-params-schema-rules",
+        "name": "Values Are Validated Against Every Rule Of Their Schema",
+        "crIds": [
+          "MARGO-WFM-APPDESC-017"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "params": {
+          "check": "schema-rules"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-params-data-type",
+        "name": "A Value Of The Wrong dataType Is Refused",
+        "crIds": [
+          "MARGO-WFM-APPDESC-018"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "params": {
+          "check": "data-type"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-params-immutable",
+        "name": "An Immutable Setting Does Not Change After Installation",
+        "crIds": [
+          "MARGO-WFM-APPDESC-024"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "params": {
+          "check": "immutable"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-params-api-version",
+        "name": "An Application Description With An Unknown apiVersion Is Rejected",
+        "crIds": [
+          "MARGO-WFM-VER-001"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "params": {
+          "check": "api-version"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      }
+    ],
+    "crIds": [
+      "MARGO-WFM-APPDESC-016",
+      "MARGO-WFM-APPDESC-017",
+      "MARGO-WFM-APPDESC-018",
+      "MARGO-WFM-APPDESC-024",
+      "MARGO-WFM-VER-001"
+    ]
   }
 ]

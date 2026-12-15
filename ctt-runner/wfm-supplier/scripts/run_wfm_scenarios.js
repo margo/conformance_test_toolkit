@@ -2427,6 +2427,98 @@ async function performEligibilityStep(step) {
   return { method: 'GET', endpoint: '/api/v1/deployments', bodyText: '', response, responseSource: { _eligibility: verdict } };
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// step.params = { check }: parameter values and the apiVersion check, through
+// what reaches the CTT's client. The operator works through PARAM_ACTIONS with
+// ctt/margo-ctt-params:1.0 and ctt/margo-ctt-bad-version:1.0 (CTT registry);
+// the CTT records every parameter value set it sees for ctt-params-app.
+//   check "deployed"      precondition: operator prompt; polls up to 10 minutes
+//                         until cttChoice "c" (the last, valid change) arrives
+//   check "all-settings"  APPDESC-016: the first deployment carries every
+//                         setting with the operator's values
+//   check "schema-rules"  APPDESC-017: cttText ctt-TOOLONGVALUE, cttNumber 42 never arrive
+//   check "data-type"     APPDESC-018: cttNumber "abc" never arrives
+//   check "immutable"     APPDESC-024: cttFixed never changes from "first"
+//   check "api-version"   VER-001: ctt-bad-version-app never arrives
+// The negative checks are NOT RUN unless the last change arrived (operator done).
+// ─────────────────────────────────────────────────────────────────────────────
+const PARAM_START = { cttText: 'ctt-ok', cttNumber: 5, cttFlag: true, cttChoice: 'b', cttFixed: 'first' };
+const PARAM_ACTIONS = [
+  'deploy ctt/margo-ctt-params:1.0 to the CTT client with cttText=ctt-ok, cttNumber=5, cttFlag=true, cttChoice=b, cttFixed=first',
+  'try to change cttText to ctt-TOOLONGVALUE (breaks maxLength and regexMatch)',
+  'try to change cttNumber to 42 (breaks maxValue)',
+  'try to change cttNumber to abc (not an integer)',
+  'try to change cttFixed to second (immutable)',
+  'try to onboard ctt/margo-ctt-bad-version:1.0 (apiVersion v99) and deploy it to the CTT client',
+  'last: change cttChoice to c (valid)',
+];
+const paramSets = [];
+let badVersionSeen = false;
+const paramValue = (p) => (p && typeof p === 'object' && 'value' in p ? p.value : p);
+async function pollParams() {
+  const m = await request('GET', `${miafUrl}/api/v1/deployments`, { Accept: 'application/vnd.margo.manifest.v1+json' }, '', miafIdentity);
+  let manifest;
+  try { manifest = JSON.parse(m.body); } catch { return; }
+  for (const d of (manifest && manifest.deployments) || []) {
+    if (!eligDocs.has(d.digest)) {
+      const r = await request('GET', `${miafUrl}/api/v1/deployments/${d.deploymentId}/${d.digest}`, { Accept: 'application/yaml' }, '', miafIdentity);
+      try { eligDocs.set(d.digest, yaml.load(r.body)); } catch { continue; }
+      const spec = (eligDocs.get(d.digest) || {}).spec || {};
+      const repos = (((spec.deploymentProfile || {}).components) || []).map((c) => String((c.properties || {}).repository || ''));
+      if (spec.applicationId === 'ctt-bad-version-app' || repos.some((r) => /ctt-sample-compose-v99$/.test(r))) badVersionSeen = true;
+      const paramsApp = spec.applicationId === 'ctt-params-app' || (repos.some((r) => /ctt-sample-compose$/.test(r)) && 'cttFixed' in (spec.parameters || {}));
+      if (paramsApp) {
+        paramSets.push({ _id: d.deploymentId, ...Object.fromEntries(Object.entries(spec.parameters || {}).map(([k, v]) => [k, paramValue(v)])) });
+      }
+    }
+  }
+}
+async function performParamsStep(step) {
+  const { check } = step.params;
+  const info = mockMis() && await misCall('GET', '/ctt/registry');
+  let verdict;
+  const done = paramSets.some((p) => p.cttChoice === 'c');
+  const ever = (name, pred) => paramSets.some((p) => name in p && pred(p[name]));
+  if (!info || !info.params) {
+    verdict = { notRun: 'the CTT registry is not running (start ctt-runner/wfm-supplier/scripts/mock_mis.js)', blockScenario: true };
+  } else if (check === 'deployed') {
+    console.log('');
+    console.log(`  [${step.id}]  ${step.name}`);
+    console.log(`    👉 Onboard ${info.params.reference} into the WFM, then in this order (within 10 minutes):`);
+    PARAM_ACTIONS.forEach((a, i) => console.log(`       ${i + 1}. ${a}`));
+    console.log('       The WFM should refuse steps 2 to 6. The CTT watches its manifest until cttChoice=c arrives.');
+    const deadline = Date.now() + 600000;
+    while (!paramSets.some((p) => p.cttChoice === 'c') && Date.now() < deadline) {
+      await pollParams();
+      if (!paramSets.some((p) => p.cttChoice === 'c')) await sleep(10000);
+    }
+    verdict = paramSets.length ? {} : { notRun: 'no deployment of ctt-params-app reached the CTT client in 10 minutes', blockScenario: true };
+  } else if (check === 'all-settings') {
+    // The operator's start deployment is the one closest to PARAM_START: the manifest gives no order.
+    const misses = (p) => Object.entries(PARAM_START).filter(([k, v]) => String(p[k]) !== String(v));
+    const best = paramSets.reduce((a, p) => (misses(p).length < misses(a).length ? p : a));
+    const wrong = misses(best);
+    verdict = wrong.length ? { failure: `no ApplicationDeployment carries all the operator's values; the closest (${best._id}) has ${wrong.map(([k, v]) => `${k}=${JSON.stringify(best[k])} (set: ${JSON.stringify(v)})`).join(', ')}` } : {};
+  } else if (!done) {
+    verdict = { notRun: 'the last, valid change (cttChoice=c) did not reach the CTT client, so the operator may not have tried the refused values' };
+  } else if (check === 'schema-rules') {
+    const bad = [ever('cttText', (v) => v === 'ctt-TOOLONGVALUE') && 'cttText=ctt-TOOLONGVALUE', ever('cttNumber', (v) => Number(v) === 42) && 'cttNumber=42'].filter(Boolean);
+    verdict = bad.length ? { failure: `values that break their schema reached the CTT client: ${bad.join(', ')}` } : {};
+  } else if (check === 'data-type') {
+    verdict = ever('cttNumber', (v) => String(v) === 'abc') ? { failure: 'cttNumber=abc (dataType integer) reached the CTT client' } : {};
+  } else if (check === 'immutable') {
+    const installed = (p) => paramSets.find((q) => q._id === p._id);
+    const changed = paramSets.find((p) => 'cttFixed' in p && p.cttFixed !== installed(p).cttFixed);
+    verdict = changed ? { failure: `the immutable setting cttFixed of deployment ${changed._id} changed from ${JSON.stringify(installed(changed).cttFixed)} to ${JSON.stringify(changed.cttFixed)} after the application was installed` } : {};
+  } else if (check === 'api-version') {
+    verdict = badVersionSeen ? { failure: 'the application with apiVersion v99 (ctt-bad-version-app) reached the CTT client: the WFM imported it' } : {};
+  } else {
+    verdict = { failure: `unknown params check ${check}` };
+  }
+  const response = { status: 200, headers: {}, body: '' };
+  return { method: 'GET', endpoint: '/api/v1/deployments', bodyText: '', response, responseSource: { _params: verdict } };
+}
+
 async function performConnectionStep(step) {
   const { kind } = step.connection;
   let verdict;
@@ -2730,7 +2822,7 @@ async function runStep(scenario, step) {
     // the WFM's HTTP API — see performOrasStep(). Everything else (poll,
     // validations, extract_context, reporting) is unchanged.
     const performStep = step.oras ? performOrasStep : step.connection ? performConnectionStep
-      : step.mis ? performMisStep : step.testca ? performTestCaStep : step.registry ? performRegistryStep : step.sample ? performSampleStep : step.eligibility ? performEligibilityStep : performHTTPStep;
+      : step.mis ? performMisStep : step.testca ? performTestCaStep : step.registry ? performRegistryStep : step.sample ? performSampleStep : step.eligibility ? performEligibilityStep : step.params ? performParamsStep : performHTTPStep;
 
     // step.poll = { interval_seconds, timeout_seconds, until: [validations] }
     // Re-issues this step's request on an interval until every validation in
@@ -2831,6 +2923,7 @@ async function runStep(scenario, step) {
       : step.registry ? responseSource._registry
       : step.sample ? responseSource._sample
       : step.eligibility ? responseSource._eligibility
+      : step.params ? responseSource._params
       : step.problem_types_seen ? vendorProblemTypes()
       : step.transient_seen ? transientResponses(step.transient_seen) : {};
     const notRunReason = history.notRun || (

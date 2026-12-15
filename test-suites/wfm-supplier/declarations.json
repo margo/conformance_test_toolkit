@@ -28,38 +28,6 @@
       "needs": "CTT sample app, deployed by the operator"
     },
     {
-      "id": "MARGO-WFM-APPDESC-016",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "The WFM MUST let a user provide values for all settings in the configuration sections.",
-      "check": "The operator sets valid and invalid parameter values for the sample app; the CTT checks the parameters of the served deployment against the app's schema.",
-      "needs": "CTT sample app, deployed by the operator"
-    },
-    {
-      "id": "MARGO-WFM-APPDESC-017",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "The WFM MUST validate each user-provided parameter value against all rules defined in its schema.",
-      "check": "The operator sets valid and invalid parameter values for the sample app; the CTT checks the parameters of the served deployment against the app's schema.",
-      "needs": "CTT sample app, deployed by the operator"
-    },
-    {
-      "id": "MARGO-WFM-APPDESC-018",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "The WFM MUST, at a minimum, validate that a user-provided parameter value matches the schema dataType.",
-      "check": "The operator sets valid and invalid parameter values for the sample app; the CTT checks the parameters of the served deployment against the app's schema.",
-      "needs": "CTT sample app, deployed by the operator"
-    },
-    {
-      "id": "MARGO-WFM-APPDESC-024",
-      "strength": "MUST NOT",
-      "kind": "planned",
-      "requirement": "The WFM MUST NOT allow a parameter whose setting is marked immutable to change after it has been set and used to install the application (spec text: \"MUST not be changed\").",
-      "check": "The operator tries to change an immutable parameter after installation; the served deployment must keep the old value.",
-      "needs": "CTT sample app, deployed by the operator"
-    },
-    {
       "id": "MARGO-WFM-APPDESC-027",
       "strength": "MAY",
       "kind": "optional",
@@ -525,14 +493,6 @@
       "note": "Applies when the WFM itself extracts Compose Archives; the extracted files never leave the WFM.",
       "answer": "",
       "evidence": ""
-    },
-    {
-      "id": "MARGO-WFM-VER-001",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "Clients (WFM when ingesting application descriptions) MUST reject documents with an unrecognised apiVersion.",
-      "check": "The operator imports a sample app with an unknown apiVersion; it must not reach the CTT device.",
-      "needs": "CTT sample app, deployed by the operator"
     },
     {
       "id": "MARGO-WFM-VER-002",

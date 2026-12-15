@@ -156,6 +156,9 @@ function discovery() {
 //                                  {{CTT_REGISTRY}} = this host:port (sample app checks)
 //   ctt/margo-ctt-eligibility:1.0  utils/fixtures/margo-ctt-eligibility/margo.yaml
 //                                  (one deployment profile per eligibility rule)
+//   ctt/margo-ctt-params:1.0       utils/fixtures/margo-ctt-params/margo.yaml (parameters)
+//   ctt/margo-ctt-bad-version:1.0  utils/fixtures/margo-ctt-bad-version/margo.yaml
+//                                  (apiVersion v99, must be rejected: VER-001)
 //   ctt/ctt-sample-compose:1.0.0   Compose Archive of the samples' components
 const FIXTURES = path.join(__dirname, '..', 'utils', 'fixtures');
 const PKG_REPO = 'ctt/margo-ctt-package';
@@ -195,6 +198,10 @@ appPackage(SAMPLE_REPO, sampleDescription);
 const ELIG_REPO = 'ctt/margo-ctt-eligibility';
 const eligDescription = fs.readFileSync(path.join(FIXTURES, 'margo-ctt-eligibility', 'margo.yaml'), 'utf8').replaceAll('{{CTT_REGISTRY}}', hostPort(PORT));
 appPackage(ELIG_REPO, eligDescription);
+const fixture = (dir) => fs.readFileSync(path.join(FIXTURES, dir, 'margo.yaml'), 'utf8').replaceAll('{{CTT_REGISTRY}}', hostPort(PORT));
+const paramsDescription = fixture('margo-ctt-params');
+appPackage('ctt/margo-ctt-params', paramsDescription);
+appPackage('ctt/margo-ctt-bad-version', fixture('margo-ctt-bad-version'));
 // The sample's Compose Archive: one top-level directory with compose.yaml.
 const composeSrc = path.join(DIR, 'compose-src', 'ctt-sample');
 fs.mkdirSync(composeSrc, { recursive: true });
@@ -278,7 +285,9 @@ const app = https.createServer(secureContext(server), (req, res) => {
   if (p === '/ctt/registry' && req.method === 'GET') {
     return send(res, 200, { reference: `${hostPort(PORT)}/${PKG_REPO}:${PKG_TAG}`, repo: PKG_REPO, tag: PKG_TAG, layers: repos[PKG_REPO].layers,
       ca: tlsCa.cert, sample: { reference: `${hostPort(PORT)}/${SAMPLE_REPO}:${PKG_TAG}`, description: sampleDescription },
-      eligibility: { reference: `${hostPort(PORT)}/${ELIG_REPO}:${PKG_TAG}`, description: eligDescription } });
+      eligibility: { reference: `${hostPort(PORT)}/${ELIG_REPO}:${PKG_TAG}`, description: eligDescription },
+      params: { reference: `${hostPort(PORT)}/ctt/margo-ctt-params:${PKG_TAG}`, description: paramsDescription,
+        badVersion: `${hostPort(PORT)}/ctt/margo-ctt-bad-version:${PKG_TAG}` } });
   }
   if (p === '/ctt/aia/intermediate.der') {
     const der = path.join(DIR, 'crafted', 'aia-intermediate.der');
