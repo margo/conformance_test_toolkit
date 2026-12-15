@@ -4583,6 +4583,119 @@
     ]
   },
   {
+    "id": "wfm-sample-app-content",
+    "name": "The ApplicationDeployment Of The CTT Sample Application",
+    "description": "Needs the CTT mock (ctt-runner/wfm-supplier/scripts/mock_mis.js), whose registry serves the CTT sample application as <mock host:port>/ctt/margo-ctt-sample:1.0 (Application Description in ctt-runner/wfm-supplier/utils/fixtures/margo-ctt-sample/margo.yaml; the WFM must trust the mock's tls-ca-cert.pem). When the first step asks, the operator onboards it and deploys it to the CTT's client with the WFM's own console or API; the CTT waits up to 5 minutes for the deployment in its manifest, else the scenario is NOT RUN. The description carries a WFM-targeted extension at its root and device-targeted extensions on the deploymentProfile and the component. The CTT checks that spec.applicationId is the description id, that deviceConstraints (including a mixed-case label key) are copied unchanged, that the device-targeted extensions arrive unchanged in the matching deploymentProfile and component, that the WFM-targeted one does not arrive at all, and that any extension the WFM adds itself is on the spec object (NOT RUN when it adds none).",
+    "steps": [
+      {
+        "id": "wfm-sample-deployed",
+        "name": "The CTT Sample Application, With Both Kinds Of Extension, Is Imported And Deployed",
+        "crIds": [
+          "MARGO-WFM-APPDESC-019",
+          "MARGO-WFM-APPDESC-020",
+          "MARGO-WFM-APPDESC-025"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "sample": {
+          "check": "deployed"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-sample-application-id",
+        "name": "spec.applicationId Is The Application Description id",
+        "crIds": [
+          "MARGO-WFM-MGMT-066"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "sample": {
+          "check": "application-id"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-sample-device-constraints",
+        "name": "deviceConstraints Are Copied Without Modification",
+        "crIds": [
+          "MARGO-WFM-MGMT-068",
+          "MARGO-WFM-MGMT-073"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "sample": {
+          "check": "constraints"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-sample-device-extensions",
+        "name": "Device-Targeted Extensions Reach The Device Unchanged",
+        "crIds": [
+          "MARGO-WFM-APPDESC-021",
+          "MARGO-WFM-MGMT-082"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "sample": {
+          "check": "device-extensions"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-sample-wfm-extension",
+        "name": "WFM-Targeted Extensions Do Not Reach The Device",
+        "crIds": [
+          "MARGO-WFM-APPDESC-026"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "sample": {
+          "check": "wfm-extension"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-sample-own-extensions",
+        "name": "Extensions The WFM Adds Itself Are On The spec Object",
+        "crIds": [
+          "MARGO-WFM-MGMT-083"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "sample": {
+          "check": "own-extensions"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      }
+    ],
+    "crIds": [
+      "MARGO-WFM-APPDESC-019",
+      "MARGO-WFM-APPDESC-020",
+      "MARGO-WFM-APPDESC-021",
+      "MARGO-WFM-APPDESC-025",
+      "MARGO-WFM-APPDESC-026",
+      "MARGO-WFM-MGMT-066",
+      "MARGO-WFM-MGMT-068",
+      "MARGO-WFM-MGMT-073",
+      "MARGO-WFM-MGMT-082",
+      "MARGO-WFM-MGMT-083"
+    ]
+  },
+  {
     "id": "wfm-otel-observability",
     "name": "OTEL Observability — WFM Accepts Device with otelCollector Capability",
     "description": "The otelCollector capability: the WFM accepts a device that reports a collector and one that reports none, and rejects a value that is not a boolean. Whether telemetry reaches the WFM's observability backend is not checked here.",

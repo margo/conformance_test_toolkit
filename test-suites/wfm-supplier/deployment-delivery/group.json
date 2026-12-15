@@ -59,6 +59,13 @@
     "wfm-registry-client",
     "wfm-registry-manifest",
     "wfm-registry-oci-endpoints",
-    "wfm-registry-onboarded"
+    "wfm-registry-onboarded",
+    "wfm-sample-app-content",
+    "wfm-sample-application-id",
+    "wfm-sample-deployed",
+    "wfm-sample-device-constraints",
+    "wfm-sample-device-extensions",
+    "wfm-sample-own-extensions",
+    "wfm-sample-wfm-extension"
   ]
 }

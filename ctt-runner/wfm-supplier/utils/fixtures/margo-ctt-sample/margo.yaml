@@ -1,0 +1,57 @@
+# CTT sample Application Description (rc.3). Served by the CTT registry in
+# mock_mis.js as ctt/margo-ctt-sample:1.0; {{CTT_REGISTRY}} is replaced with
+# the registry's host:port. The operator onboards it and deploys it to the
+# CTT's client; the CTT then compares the ApplicationDeployment with it.
+apiVersion: v1
+id: ctt-sample-app
+metadata:
+  name: CTT Sample Application
+  description: Sample application of the Margo Conformance Test Tool
+  version: "1.0"
+  catalog:
+    application:
+      icon: ./resources/opentelemtry-logo.png
+      tagline: Checks what the WFM copies into the ApplicationDeployment.
+      descriptionFile: ./resources/description.md
+      releaseNotes: ./resources/release-notes.md
+      licenseFile: ./resources/license.txt
+    organization:
+      - name: Margo Conformance Test Tool
+# WFM-targeted specification extension (unknown to every WFM): must be ignored
+# on import and never sent to the device (APPDESC-019/025/026).
+x-ctt-wfm-extensions:
+  purpose: must not reach the device
+deploymentProfiles:
+  - type: compose
+    id: ctt-sample-compose-profile
+    deviceConstraints:
+      capacityRequirements:
+        cpu:
+          cores: 1
+        memory: 1Gi
+        storage: 1Gi
+      eligibilityRules:
+        - propertySelector:
+            matchExpressions:
+              - key: supportedDeploymentTypes
+                operator: ContainsAny
+                values: ["compose"]
+        - labelSelector:
+            matchExpressions:
+              - key: ctt.example/Sample-Label
+                operator: DoesNotExist
+    # Device-targeted specification extensions: copied unchanged into the
+    # ApplicationDeployment's deploymentProfile and component (APPDESC-021, MGMT-082).
+    x-ctt-device-extensions:
+      level: deploymentProfile
+      values: [1, 2, 3]
+    components:
+      - name: ctt-sample
+        properties:
+          repository: oci://{{CTT_REGISTRY}}/ctt/ctt-sample-compose
+          revision: 1.0.0
+          wait: false
+        x-ctt-device-extensions:
+          level: component
+          nested:
+            key: value

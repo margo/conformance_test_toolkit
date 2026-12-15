@@ -156,30 +156,6 @@
       "needs": "CTT sample app, deployed by the operator"
     },
     {
-      "id": "MARGO-WFM-APPDESC-019",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "The WFM MUST ignore unknown specification extensions in the Application Description that target a WFM supplier.",
-      "check": "The operator imports and deploys the sample app with x- extensions; the deployment must still reach the CTT device.",
-      "needs": "CTT sample app, deployed by the operator"
-    },
-    {
-      "id": "MARGO-WFM-APPDESC-020",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "The WFM MUST import an Application Description that contains device-targeted specification extensions without failing because of those extensions.",
-      "check": "The operator imports and deploys the sample app with x- extensions; the deployment must still reach the CTT device.",
-      "needs": "CTT sample app, deployed by the operator"
-    },
-    {
-      "id": "MARGO-WFM-APPDESC-021",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "The WFM MUST propagate device-targeted specification extension properties to the device in the ApplicationDeployment document.",
-      "check": "Compare the served ApplicationDeployment with the sample app's Application Description.",
-      "needs": "CTT sample app, deployed by the operator"
-    },
-    {
       "id": "MARGO-WFM-APPDESC-022",
       "strength": "MUST NOT",
       "kind": "planned",
@@ -201,22 +177,6 @@
       "kind": "planned",
       "requirement": "The WFM MUST NOT allow a parameter whose setting is marked immutable to change after it has been set and used to install the application (spec text: \"MUST not be changed\").",
       "check": "The operator tries to change an immutable parameter after installation; the served deployment must keep the old value.",
-      "needs": "CTT sample app, deployed by the operator"
-    },
-    {
-      "id": "MARGO-WFM-APPDESC-025",
-      "strength": "MUST NOT",
-      "kind": "planned",
-      "requirement": "Importing an Application Description that contains unknown WFM-targeted specification extensions MUST NOT fail because of those extensions.",
-      "check": "The operator imports and deploys the sample app with x- extensions; the deployment must still reach the CTT device.",
-      "needs": "CTT sample app, deployed by the operator"
-    },
-    {
-      "id": "MARGO-WFM-APPDESC-026",
-      "strength": "MUST NOT",
-      "kind": "planned",
-      "requirement": "The WFM MUST NOT propagate WFM-targeted specification extension properties to the device in the ApplicationDeployment document.",
-      "check": "Compare the served ApplicationDeployment with the sample app's Application Description.",
       "needs": "CTT sample app, deployed by the operator"
     },
     {
@@ -602,30 +562,6 @@
       "needs": "CTT sample app, deployed by the operator"
     },
     {
-      "id": "MARGO-WFM-MGMT-066",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "`spec.applicationId` MUST match the associated Application Description's top-level `id`.",
-      "check": "Compare the served ApplicationDeployment with the sample app's Application Description.",
-      "needs": "CTT sample app, deployed by the operator"
-    },
-    {
-      "id": "MARGO-WFM-MGMT-068",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "Device constraints defined in the Application Description MUST be provided without modification in the Application Deployment.",
-      "check": "Compare the served ApplicationDeployment with the sample app's Application Description.",
-      "needs": "CTT sample app, deployed by the operator"
-    },
-    {
-      "id": "MARGO-WFM-MGMT-073",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "A label selector match expression `key` MUST be the exact label key.",
-      "check": "Compare the served ApplicationDeployment with the sample app's Application Description.",
-      "needs": "CTT sample app, deployed by the operator"
-    },
-    {
       "id": "MARGO-WFM-MGMT-081",
       "strength": "MUST",
       "kind": "conditional",
@@ -633,22 +569,6 @@
       "note": "Applies when the WFM compares a component revision with a SemVer string; the comparison is internal.",
       "answer": "",
       "evidence": ""
-    },
-    {
-      "id": "MARGO-WFM-MGMT-082",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "The WFM MUST include the specification extension properties defined in the Application Description in the Application Deployment document.",
-      "check": "Compare the served ApplicationDeployment with the sample app's Application Description.",
-      "needs": "CTT sample app, deployed by the operator"
-    },
-    {
-      "id": "MARGO-WFM-MGMT-083",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "To use device-supplier-defined specification extensions, the WFM MUST add the extension property to the Application Deployment `spec` object.",
-      "check": "The operator deploys the sample app that uses a device-supplier extension; it must appear in the spec of the served deployment.",
-      "needs": "CTT sample app, deployed by the operator"
     },
     {
       "id": "MARGO-WFM-MGMT-096",

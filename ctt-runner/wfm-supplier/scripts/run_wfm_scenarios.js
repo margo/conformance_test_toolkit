@@ -2264,6 +2264,101 @@ async function performRegistryStep(step) {
   return { method: 'GET', endpoint: '/v2/', bodyText: '', response, responseSource: { _registry: verdict } };
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// step.sample = { check }: what the WFM puts in the ApplicationDeployment of
+// the CTT sample application (utils/fixtures/margo-ctt-sample, served by the
+// CTT registry in mock_mis.js as ctt/margo-ctt-sample:1.0). The operator
+// onboards it and deploys it to the CTT's client while the first step waits.
+//   check "deployed"          precondition: a deployment of ctt-sample-app is in
+//                             the CTT client's manifest within 5 minutes; the
+//                             import with both kinds of extension worked
+//   check "application-id"    MGMT-066: spec.applicationId = the description id
+//   check "constraints"       MGMT-068/073: deviceConstraints copied unchanged
+//   check "device-extensions" APPDESC-021, MGMT-082: x-ctt-device-extensions
+//                             unchanged on the deploymentProfile and component
+//   check "wfm-extension"     APPDESC-026: x-ctt-wfm-extensions not sent
+//   check "own-extensions"    MGMT-083: extensions the WFM adds itself are on
+//                             spec (NOT RUN when it adds none)
+// ─────────────────────────────────────────────────────────────────────────────
+let sampleDeployment = null;
+const SAMPLE_COMPONENT_REPO = /\/ctt\/ctt-sample-compose$/;
+async function findSampleDeployment(appId) {
+  const mtls = miafIdentity;
+  const m = await request('GET', `${miafUrl}/api/v1/deployments`, { Accept: 'application/vnd.margo.manifest.v1+json' }, '', mtls);
+  let manifest;
+  try { manifest = JSON.parse(m.body); } catch { return null; }
+  for (const d of (manifest && manifest.deployments) || []) {
+    const r = await request('GET', `${miafUrl}/api/v1/deployments/${d.deploymentId}/${d.digest}`, { Accept: 'application/yaml' }, '', mtls);
+    let doc;
+    try { doc = yaml.load(r.body); } catch { continue; }
+    const spec = (doc && doc.spec) || {};
+    const comps = ((spec.deploymentProfile || {}).components) || [];
+    if (spec.applicationId === appId || comps.some((c) => SAMPLE_COMPONENT_REPO.test(String((c.properties || {}).repository || '')))) return doc;
+  }
+  return null;
+}
+const sameJson = (a, b) => JSON.stringify(sortKeys(a)) === JSON.stringify(sortKeys(b));
+function sortKeys(v) {
+  if (Array.isArray(v)) return v.map(sortKeys);
+  if (v && typeof v === 'object') return Object.fromEntries(Object.keys(v).sort().map((k) => [k, sortKeys(v[k])]));
+  return v;
+}
+function extensionPaths(v, at = '') {
+  if (!v || typeof v !== 'object') return [];
+  return Object.entries(v).flatMap(([k, x]) => [...(/^x-.+-extensions$/.test(k) ? [`${at}${at ? '.' : ''}${k}`] : []),
+    ...extensionPaths(x, `${at}${at ? '.' : ''}${Array.isArray(v) ? `[${k}]` : k}`)]);
+}
+async function performSampleStep(step) {
+  const { check } = step.sample;
+  const info = mockMis() && await misCall('GET', '/ctt/registry');
+  let verdict;
+  if (!info || !info.sample) {
+    verdict = { notRun: 'the CTT registry is not running (start ctt-runner/wfm-supplier/scripts/mock_mis.js)', blockScenario: true };
+  } else {
+    const desc = yaml.load(info.sample.description);
+    const profile = desc.deploymentProfiles[0];
+    if (check === 'deployed') {
+      console.log('');
+      console.log(`  [${step.id}]  ${step.name}`);
+      console.log(`    👉 Onboard the application package ${info.sample.reference} into the WFM and deploy it to the CTT's client ${ownSpiffeId} now (within 5 minutes).`);
+      console.log(`       The registry uses the CTT mock's TLS certificate: the WFM must trust ${info.ca}`);
+      const deadline = Date.now() + 300000;
+      while (!sampleDeployment && Date.now() < deadline) {
+        sampleDeployment = await findSampleDeployment(desc.id);
+        if (!sampleDeployment) await sleep(10000);
+      }
+      verdict = sampleDeployment ? {} : { notRun: `no deployment of ${desc.id} (component repository …/ctt/ctt-sample-compose) reached the CTT's client in 5 minutes`, blockScenario: true };
+    } else {
+      const spec = sampleDeployment.spec || {};
+      const dp = spec.deploymentProfile || {};
+      const comp = (dp.components || []).find((c) => c.name === profile.components[0].name);
+      if (check === 'application-id') {
+        verdict = spec.applicationId === desc.id ? {} : { failure: `spec.applicationId is ${JSON.stringify(spec.applicationId)}, the Application Description id is "${desc.id}"` };
+      } else if (check === 'constraints') {
+        verdict = sameJson(dp.deviceConstraints, profile.deviceConstraints) ? {}
+          : { failure: `deploymentProfile.deviceConstraints differs from the Application Description: ${JSON.stringify(dp.deviceConstraints)}` };
+      } else if (check === 'device-extensions') {
+        const key = 'x-ctt-device-extensions';
+        const bad = [!sameJson(dp[key], profile[key]) && `deploymentProfile.${key} is ${JSON.stringify(dp[key])}`,
+          !comp ? `component ${profile.components[0].name} is missing` : !sameJson(comp[key], profile.components[0][key]) && `component.${key} is ${JSON.stringify(comp[key])}`].filter(Boolean);
+        verdict = bad.length ? { failure: `${bad.join('; ')} (expected exactly as in the Application Description)` } : {};
+      } else if (check === 'wfm-extension') {
+        const found = extensionPaths(sampleDeployment).filter((x) => x.endsWith('x-ctt-wfm-extensions'));
+        verdict = found.length ? { failure: `the WFM-targeted extension reached the device at ${found.join(', ')}` } : {};
+      } else if (check === 'own-extensions') {
+        const own = extensionPaths(sampleDeployment).filter((x) => !/x-ctt-(device|wfm)-extensions$/.test(x));
+        const misplaced = own.filter((x) => !/^spec\.x-[^.]+$/.test(x));
+        verdict = !own.length ? { notRun: 'the WFM adds no specification extension of its own to the ApplicationDeployment' }
+          : misplaced.length ? { failure: `extension properties outside the spec object: ${misplaced.join(', ')}` } : {};
+      } else {
+        verdict = { failure: `unknown sample check ${check}` };
+      }
+    }
+  }
+  const response = { status: 200, headers: {}, body: '' };
+  return { method: 'GET', endpoint: '/api/v1/deployments', bodyText: '', response, responseSource: { _sample: verdict } };
+}
+
 async function performConnectionStep(step) {
   const { kind } = step.connection;
   let verdict;
@@ -2567,7 +2662,7 @@ async function runStep(scenario, step) {
     // the WFM's HTTP API — see performOrasStep(). Everything else (poll,
     // validations, extract_context, reporting) is unchanged.
     const performStep = step.oras ? performOrasStep : step.connection ? performConnectionStep
-      : step.mis ? performMisStep : step.testca ? performTestCaStep : step.registry ? performRegistryStep : performHTTPStep;
+      : step.mis ? performMisStep : step.testca ? performTestCaStep : step.registry ? performRegistryStep : step.sample ? performSampleStep : performHTTPStep;
 
     // step.poll = { interval_seconds, timeout_seconds, until: [validations] }
     // Re-issues this step's request on an interval until every validation in
@@ -2666,6 +2761,7 @@ async function runStep(scenario, step) {
       : step.mis ? responseSource._mis
       : step.testca ? responseSource._testca
       : step.registry ? responseSource._registry
+      : step.sample ? responseSource._sample
       : step.problem_types_seen ? vendorProblemTypes()
       : step.transient_seen ? transientResponses(step.transient_seen) : {};
     const notRunReason = history.notRun || (

@@ -13,9 +13,8 @@
 //   GET /ctt/journal?since=N              requests received (method, path, Accept,
 //                                         If-None-Match, status, time)
 //   PUT /ctt/mode  {"mode": "<name>"}     how the endpoints answer (see MODES)
-//   GET /v2/...                           CTT registry (OCI Distribution, read-only):
-//                                         ctt/margo-ctt-package:1.0, the CTT's sample
-//                                         Application Package (REG-001..004)
+//   GET /v2/...                           CTT registry (OCI Distribution, read-only;
+//                                         see "CTT registry" below)
 //   GET /ctt/registry                     the package reference and its layer digests
 //   GET /ctt/aia/intermediate.der         the intermediate CA the runner names in
 //                                         the AIA extension of a crafted SVID; a
@@ -150,49 +149,74 @@ function discovery() {
 }
 
 // ── CTT registry ──────────────────────────────────────────────────────────────
-// The CTT sample Application Package (utils/fixtures/margo-ctt-package), as an
-// OCI image manifest per the Application Registry page. Tag = metadata.version.
-const PKG_DIR = path.join(__dirname, '..', 'utils', 'fixtures', 'margo-ctt-package');
+// Read-only OCI registry with the CTT's Application Packages and the sample's
+// Compose Archive, per the Application Registry page (tag = metadata.version).
+//   ctt/margo-ctt-package:1.0      utils/fixtures/margo-ctt-package (REG-001..004)
+//   ctt/margo-ctt-sample:1.0       utils/fixtures/margo-ctt-sample/margo.yaml with
+//                                  {{CTT_REGISTRY}} = this host:port (sample app checks)
+//   ctt/ctt-sample-compose:1.0.0   Compose Archive of the sample's component
+const FIXTURES = path.join(__dirname, '..', 'utils', 'fixtures');
 const PKG_REPO = 'ctt/margo-ctt-package';
 const PKG_TAG = '1.0';
+const SAMPLE_REPO = 'ctt/margo-ctt-sample';
 const sha = (b) => `sha256:${crypto.createHash('sha256').update(b).digest('hex')}`;
 const blobs = new Map();
+const repos = {};
 function blob(bytes, mediaType, annotations) {
   blobs.set(sha(bytes), bytes);
   return { mediaType, digest: sha(bytes), size: bytes.length, ...(annotations ? { annotations } : {}) };
 }
-const pkgFile = (f, mediaType, resource) => blob(fs.readFileSync(path.join(PKG_DIR, f)), mediaType,
-  { 'org.opencontainers.image.title': f, ...(resource ? { 'org.margo.app.resource': resource } : {}) });
-const pkgManifest = Buffer.from(JSON.stringify({
-  schemaVersion: 2,
-  mediaType: 'application/vnd.oci.image.manifest.v1+json',
-  artifactType: 'application/vnd.margo.app.v1+json',
+function addRepo(name, tag, manifest) {
+  const bytes = Buffer.from(JSON.stringify({ schemaVersion: 2, mediaType: 'application/vnd.oci.image.manifest.v1+json', ...manifest }));
+  repos[name] = { tag, manifest: bytes, digest: sha(bytes), layers: manifest.layers.map((l) => l.digest) };
+}
+const title = (f) => ({ 'org.opencontainers.image.title': f });
+const resource = (f, mediaType, kind) => blob(fs.readFileSync(path.join(FIXTURES, 'margo-ctt-package', f)), mediaType,
+  { ...title(f), 'org.margo.app.resource': kind });
+function appPackage(name, description) {
+  addRepo(name, PKG_TAG, {
+    artifactType: 'application/vnd.margo.app.v1+json',
+    config: blob(Buffer.from('{}'), 'application/vnd.oci.empty.v1+json'),
+    layers: [
+      blob(Buffer.from(description), 'application/vnd.margo.app.description.v1+yaml', title('margo.yaml')),
+      resource('resources/opentelemtry-logo.png', 'application/vnd.margo.app.icon.v1+png', 'icon'),
+      resource('resources/description.md', 'application/vnd.margo.app.descriptionFile.v1+markdown', 'descriptionFile'),
+      resource('resources/license.txt', 'application/vnd.margo.app.licenseFile.v1+plain', 'licenseFile'),
+      resource('resources/release-notes.md', 'application/vnd.margo.app.releaseNotes.v1+markdown', 'releaseNotes'),
+    ],
+    annotations: { 'org.opencontainers.image.version': PKG_TAG },
+  });
+}
+appPackage(PKG_REPO, fs.readFileSync(path.join(FIXTURES, 'margo-ctt-package', 'margo.yaml'), 'utf8'));
+const sampleDescription = fs.readFileSync(path.join(FIXTURES, 'margo-ctt-sample', 'margo.yaml'), 'utf8').replaceAll('{{CTT_REGISTRY}}', hostPort(PORT));
+appPackage(SAMPLE_REPO, sampleDescription);
+// The sample's Compose Archive: one top-level directory with compose.yaml.
+const composeSrc = path.join(DIR, 'compose-src', 'ctt-sample');
+fs.mkdirSync(composeSrc, { recursive: true });
+fs.writeFileSync(path.join(composeSrc, 'compose.yaml'), 'services:\n  ctt-sample:\n    image: busybox:1.36\n    command: ["sleep", "infinity"]\n');
+execFileSync('tar', ['-czf', path.join(DIR, 'ctt-sample-compose.tar.gz'), '-C', path.dirname(composeSrc), 'ctt-sample']);
+addRepo('ctt/ctt-sample-compose', '1.0.0', {
+  artifactType: 'application/vnd.org.margo.component.compose+json',
   config: blob(Buffer.from('{}'), 'application/vnd.oci.empty.v1+json'),
-  layers: [
-    pkgFile('margo.yaml', 'application/vnd.margo.app.description.v1+yaml'),
-    pkgFile('resources/opentelemtry-logo.png', 'application/vnd.margo.app.icon.v1+png', 'icon'),
-    pkgFile('resources/description.md', 'application/vnd.margo.app.descriptionFile.v1+markdown', 'descriptionFile'),
-    pkgFile('resources/license.txt', 'application/vnd.margo.app.licenseFile.v1+plain', 'licenseFile'),
-    pkgFile('resources/release-notes.md', 'application/vnd.margo.app.releaseNotes.v1+markdown', 'releaseNotes'),
-  ],
-  annotations: { 'org.opencontainers.image.title': 'CTT sample application', 'org.opencontainers.image.version': PKG_TAG },
-}));
-const pkgDigest = sha(pkgManifest);
+  layers: [blob(fs.readFileSync(path.join(DIR, 'ctt-sample-compose.tar.gz')), 'application/vnd.org.margo.component.compose.tar+gzip',
+    { 'org.margo.component.type': 'compose', 'org.margo.component.version': '1.0.0', ...title('ctt-sample-compose.tar.gz') })],
+});
 function serveRegistry(req, res, p) {
   const ociError = (status, code) => { record(req, status); send(res, status, { errors: [{ code, message: code.toLowerCase() }] }); };
   if (p === '/v2/' || p === '/v2') { record(req, 200); return send(res, 200, {}); }
   const m = /^\/v2\/(.+)\/(tags\/list|manifests\/[^/]+|blobs\/[^/]+)$/.exec(p);
-  if (!m || m[1] !== PKG_REPO) return ociError(404, 'NAME_UNKNOWN');
+  const repo = m && repos[m[1]];
+  if (!repo) return ociError(404, 'NAME_UNKNOWN');
   const head = req.method === 'HEAD';
   const reply = (body, type, digest) => {
     record(req, 200);
     res.writeHead(200, { 'Content-Type': type, 'Content-Length': body.length, ...(digest ? { 'Docker-Content-Digest': digest } : {}), Connection: 'close' });
     return res.end(head ? undefined : body);
   };
-  if (m[2] === 'tags/list') return reply(Buffer.from(JSON.stringify({ name: PKG_REPO, tags: [PKG_TAG] })), 'application/json');
+  if (m[2] === 'tags/list') return reply(Buffer.from(JSON.stringify({ name: m[1], tags: [repo.tag] })), 'application/json');
   const ref = m[2].split('/')[1];
   if (m[2].startsWith('manifests/')) {
-    return ref === PKG_TAG || ref === pkgDigest ? reply(pkgManifest, 'application/vnd.oci.image.manifest.v1+json', pkgDigest) : ociError(404, 'MANIFEST_UNKNOWN');
+    return ref === repo.tag || ref === repo.digest ? reply(repo.manifest, 'application/vnd.oci.image.manifest.v1+json', repo.digest) : ociError(404, 'MANIFEST_UNKNOWN');
   }
   return blobs.has(ref) ? reply(blobs.get(ref), 'application/octet-stream', ref) : ociError(404, 'BLOB_UNKNOWN');
 }
@@ -247,8 +271,8 @@ function serveMis(req, res) {
 const app = https.createServer(secureContext(server), (req, res) => {
   const p = req.url.split('?')[0];
   if (p === '/ctt/registry' && req.method === 'GET') {
-    return send(res, 200, { reference: `${hostPort(PORT)}/${PKG_REPO}:${PKG_TAG}`, repo: PKG_REPO, tag: PKG_TAG, digest: pkgDigest,
-      layers: JSON.parse(pkgManifest).layers.map((l) => l.digest), ca: tlsCa.cert });
+    return send(res, 200, { reference: `${hostPort(PORT)}/${PKG_REPO}:${PKG_TAG}`, repo: PKG_REPO, tag: PKG_TAG, layers: repos[PKG_REPO].layers,
+      ca: tlsCa.cert, sample: { reference: `${hostPort(PORT)}/${SAMPLE_REPO}:${PKG_TAG}`, description: sampleDescription } });
   }
   if (p === '/ctt/aia/intermediate.der') {
     const der = path.join(DIR, 'crafted', 'aia-intermediate.der');
@@ -289,5 +313,5 @@ fs.writeFileSync(path.join(DIR, 'url'), `${origin}\n`);
 app.listen(PORT, () => {
   console.log(`[mock MIS] ${origin} (trust domain ${trustDomain}; refresh hint ${REFRESH_HINT} s)`);
   console.log(`[mock MIS] give the WFM this MIS TLS trust anchor: ${tlsCa.cert}`);
-  console.log(`[mock MIS] CTT registry: ${hostPort(PORT)}/${PKG_REPO}:${PKG_TAG} (same TLS certificate)`);
+  console.log(`[mock MIS] CTT registry (same TLS certificate): ${Object.keys(repos).map((r) => `${hostPort(PORT)}/${r}:${repos[r].tag}`).join(', ')}`);
 });
