@@ -107,14 +107,6 @@
       "belongsTo": "MIS"
     },
     {
-      "id": "MARGO-WFM-IDENT-045",
-      "strength": "MUST NOT",
-      "kind": "planned",
-      "requirement": "A client MUST NOT treat the first acquisition of trust material as trust on first use.",
-      "check": "How the WFM fetches, checks and refreshes its Trust Bundle from the MIS.",
-      "needs": "CTT mock MIS"
-    },
-    {
       "id": "MARGO-WFM-IDENT-049",
       "strength": "SHOULD",
       "kind": "planned",
@@ -323,14 +315,6 @@
       "evidence": ""
     },
     {
-      "id": "MARGO-WFM-IDENT-109",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "A principal MUST authenticate the first HTTPS retrieval of the discovery document and trustBundleUri per initial trust bootstrap.",
-      "check": "How the WFM fetches, checks and refreshes its Trust Bundle from the MIS.",
-      "needs": "CTT mock MIS"
-    },
-    {
       "id": "MARGO-WFM-IDENT-124",
       "strength": "SHOULD",
       "kind": "declared",
@@ -425,14 +409,6 @@
       "requirement": "Existing problem type URIs MUST NOT be repurposed or have their semantics changed (registry governance; spec-maintainer obligation).",
       "note": "Specification maintainers: problem type registry governance.",
       "belongsTo": "Specification maintainers"
-    },
-    {
-      "id": "MARGO-WFM-MGMT-100",
-      "strength": "MUST NOT",
-      "kind": "planned",
-      "requirement": "The WFM, as a Trust Bundle client, MUST NOT validate SVIDs when the SPIFFE Trust Bundle is unavailable.",
-      "check": "How the WFM fetches, checks and refreshes its Trust Bundle from the MIS.",
-      "needs": "CTT mock MIS"
     },
     {
       "id": "MARGO-WFM-OBS-001",

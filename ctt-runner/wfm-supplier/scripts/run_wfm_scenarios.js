@@ -2075,6 +2075,58 @@ async function misFaultCheck(check, mode, hint) {
   }
 }
 
+// check "first-fetch" (IDENT-045/109): the mock presents an MIS TLS certificate
+// from a CA the WFM was not given, and the operator restarts the WFM (no stored
+// Trust Bundle). The CTT sees the restart when the WFM's MI port stops answering.
+// The WFM's first discovery/bundle fetch must fail TLS validation: no completed
+// handshake (the mock is the only source of a bundle). check "no-bundle"
+// (MGMT-100) runs right after, still without a bundle: the WFM must not accept
+// the CTT's own SVID. Then the mock goes back
+// to normal and the CTT waits up to 5 minutes for the WFM (restarted again by
+// the operator, if it stopped) to accept the CTT's SVID.
+let firstFetch = null; // { restarted, tookBundle }
+const miPortOpen = () => new Promise((resolve) => {
+  const u = new URL(miafUrl);
+  const sock = require('net').connect({ host: u.hostname, port: Number(u.port) || 443, timeout: 3000 });
+  sock.once('connect', () => { sock.destroy(); resolve(true); });
+  sock.once('error', () => resolve(false));
+  sock.once('timeout', () => { sock.destroy(); resolve(false); });
+});
+async function misFirstFetch(check, hint) {
+  if (check === 'first-fetch') {
+    const mark = (await misCall('GET', '/ctt/journal?since=0')).last;
+    await misSetMode('untrusted-ca');
+    console.log('');
+    console.log('    👉 Restart the WFM now, without a Trust Bundle stored from before (the CTT waits up to 5 minutes).');
+    console.log('       The CTT mock MIS now presents a TLS certificate from a CA the WFM was not given.');
+    let restarted = false;
+    const deadline = Date.now() + 300000;
+    while (!restarted && Date.now() < deadline) { restarted = !(await miPortOpen()); if (!restarted) await sleep(2000); }
+    firstFetch = { restarted, tookBundle: false };
+    if (!restarted) return { notRun: 'the WFM was not restarted in 5 minutes (its MI port never stopped answering)' };
+    const inMode = (es) => es.filter((e) => e.seq > mark && e.mode === 'untrusted-ca');
+    const es = await misWait(Math.max(60, hint * 2 + 15), (x) => inMode(x).length > 0);
+    await sleep(10000);
+    const all = inMode((await misCall('GET', '/ctt/journal?since=0') || { requests: es }).requests);
+    const hits = all.filter((e) => !e.tlsError);
+    firstFetch.tookBundle = hits.length > 0;
+    if (hits.length) return { failure: `on its first fetch after the restart the WFM completed the TLS handshake with an MIS certificate from a CA it was not given, and sent ${hits.map((e) => `${e.method} ${e.path}`).join(', ')}` };
+    return all.length ? {} : { notRun: 'the WFM made no connection to the CTT mock MIS after the restart' };
+  }
+  // check "no-bundle"
+  try {
+    if (!firstFetch || !firstFetch.restarted) return { notRun: 'the WFM was not restarted without a Trust Bundle (step "first-fetch")' };
+    if (firstFetch.tookBundle) return { notRun: 'the WFM took a Trust Bundle on its first fetch (step "first-fetch"), so it was never without one' };
+    const own = await ownSvidAccepted();
+    return own.ok ? { failure: 'the WFM accepted the CTT\'s SVID although it holds no Trust Bundle (its only fetch since the restart failed TLS validation). If it loaded a bundle stored before the restart, remove that and run again' } : {};
+  } finally {
+    await misSetMode('normal');
+    console.log('    👉 The CTT mock MIS is back to normal. If the WFM stopped, restart it now (the CTT waits up to 5 minutes for it to accept the CTT\'s SVID).');
+    const deadline = Date.now() + 300000;
+    while (!(await ownSvidAccepted()).ok && Date.now() < deadline) await sleep(5000);
+  }
+}
+
 async function performMisStep(step) {
   const { check } = step.mis;
   let verdict;
@@ -2111,6 +2163,8 @@ async function performMisStep(step) {
         const longest = Math.max(...gaps);
         verdict = longest > hint * 2 ? { failure: `the WFM waited ${longest.toFixed(0)} s between bundle refreshes although spiffe_refresh_hint is ${hint} s (the bundle carries Cache-Control: max-age=86400 and an ETag)` } : {};
       }
+    } else if (check === 'first-fetch' || check === 'no-bundle') {
+      verdict = await misFirstFetch(check, journal.refreshHint);
     } else if (step.mis.mode) {
       verdict = await misFaultCheck(check, step.mis.mode, journal.refreshHint);
     } else {

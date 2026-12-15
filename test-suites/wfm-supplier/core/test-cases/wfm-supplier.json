@@ -4510,6 +4510,49 @@
     ]
   },
   {
+    "id": "wfm-mis-first-fetch",
+    "name": "First Trust Bundle Fetch After A WFM Restart",
+    "description": "Needs the CTT mock MIS set up as for wfm-trust-bundle-client (the WFM's MIS endpoint at mock_mis.js, its MIS TLS trust at the mock's tls-ca-cert.pem). The mock switches to an MIS TLS certificate from a CA the WFM was not given, and the operator restarts the WFM without a Trust Bundle stored from before; the CTT sees the restart when the WFM's MI port stops answering. On its first discovery or bundle fetch the WFM must not complete the TLS handshake (the mock is its only source of a bundle). Still without a bundle, the WFM must not accept the CTT's own SVID (refusing the connection, or not serving the MI at all, both count). Then the mock goes back to normal; if the WFM stopped, the operator restarts it again, and the CTT waits up to 5 minutes for it to accept the CTT's SVID.",
+    "steps": [
+      {
+        "id": "wfm-mis-first-fetch",
+        "name": "The First Trust Bundle Fetch Is Authenticated, Not Trusted On First Use",
+        "crIds": [
+          "MARGO-WFM-IDENT-045",
+          "MARGO-WFM-IDENT-109"
+        ],
+        "method": "GET",
+        "endpoint": "/.well-known/spiffe/bundle.json",
+        "mis": {
+          "check": "first-fetch"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-mis-no-bundle",
+        "name": "No SVID Is Accepted Without A Trust Bundle",
+        "crIds": [
+          "MARGO-WFM-MGMT-100"
+        ],
+        "method": "GET",
+        "endpoint": "/.well-known/spiffe/bundle.json",
+        "mis": {
+          "check": "no-bundle"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      }
+    ],
+    "crIds": [
+      "MARGO-WFM-IDENT-045",
+      "MARGO-WFM-IDENT-109",
+      "MARGO-WFM-MGMT-100"
+    ]
+  },
+  {
     "id": "wfm-registry-client",
     "name": "The WFM As An Application Registry Client",
     "description": "Needs the CTT mock (ctt-runner/wfm-supplier/scripts/mock_mis.js), which also serves a read-only OCI registry with the CTT sample Application Package as <mock host:port>/ctt/margo-ctt-package:1.0 (same TLS certificate as the mock MIS: the WFM must trust the mock's tls-ca-cert.pem for this registry). When the first step asks, the operator onboards that package into the WFM with the WFM's own console or API (outside the Margo specification); the CTT waits up to 5 minutes for the WFM to pull its manifest, else the scenario is NOT RUN. From the registry's request journal the CTT then checks that the WFM used only the OCI Distribution pull endpoints, pulled the manifest with GET by tag or digest (an Accept header, when sent, must name application/vnd.oci.image.manifest.v1+json), and pulled every layer of the package with GET /v2/<name>/blobs/<digest>.",
