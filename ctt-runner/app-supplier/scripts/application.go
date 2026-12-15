@@ -32,33 +32,121 @@ type Rule struct {
 	Expected    string `json:"expected,omitempty"`
 }
 
+const (
+	// Configuration files
+	appDescriptionSpecFile = "application-description-spec.json"
+	validationMessagesFile = "validation-messages.yaml"
+
+	// Deployment types
+	deploymentTypeHelm   = "helm"
+	deploymentTypeCustom = "custom"
+
+	// Deployment fields
+	fieldDeploymentProfiles   = "deploymentProfiles"
+	fieldComponents           = "components"
+	fieldProperties           = "properties"
+	fieldRepository           = "repository"
+	fieldRevision             = "revision"
+	fieldDeviceConstraints    = "deviceConstraints"
+	fieldEligibilityRules     = "eligibilityRules"
+	fieldCapacityRequirements = "capacityRequirements"
+
+	// Selector fields
+	fieldPropertySelector = "propertySelector"
+	fieldLabelSelector    = "labelSelector"
+	fieldMatchExpressions = "matchExpressions"
+	fieldItemSelector     = "itemSelector"
+	fieldValues           = "values"
+	fieldOperator         = "operator"
+	fieldKey              = "key"
+
+	// Selector operators
+	operatorIn           = "In"
+	operatorNotIn        = "NotIn"
+	operatorExists       = "Exists"
+	operatorDoesNotExist = "DoesNotExist"
+	operatorGt           = "Gt"
+	operatorLt           = "Lt"
+	operatorContainsAll  = "ContainsAll"
+	operatorContainsAny  = "ContainsAny"
+
+	// Data types
+	dataTypeString  = "string"
+	dataTypeBoolean = "boolean"
+	dataTypeInteger = "integer"
+	dataTypeDouble  = "double"
+	dataTypeNumber  = "number"
+	dataTypeObject  = "object"
+
+	// Capacity
+	capacityCPU     = "cpu"
+	capacityMemory  = "memory"
+	capacityStorage = "storage"
+
+	// Report statuses
+	statusPass   = "PASS"
+	statusFail   = "FAIL"
+	statusWarn   = "WARN"
+	statusInfo   = "INFO"
+	statusNA     = "N/A"
+	statusNotRun = "NOT RUN"
+
+	// Helm
+	helmChartFile       = "Chart.yaml"
+	helmChartAPIVersion = "v2"
+	helmHookAnnotation  = "helm.sh/hook"
+	helmTemplatesDir    = "/templates/"
+	helmCRDsDir         = "crds"
+	helmSubchartsDir    = "charts"
+
+	// OCI
+	ociManifestMinLayers = 1
+
+	// Archive
+	maxSubchartFileSize = 32 << 20
+
+	// Extensions
+	extensionPrefix = "x-"
+
+	// Application Description CR-IDs
+	crAppDesc015 = "MARGO-APP-APPDESC-015"
+	crAppDesc016 = "MARGO-APP-APPDESC-016"
+	crAppDesc017 = "MARGO-APP-APPDESC-017"
+	crAppDesc044 = "MARGO-APP-APPDESC-044"
+	crAppDesc045 = "MARGO-APP-APPDESC-045"
+	crAppDesc046 = "MARGO-APP-APPDESC-046"
+	crAppDesc050 = "MARGO-APP-APPDESC-050"
+	crAppDesc051 = "MARGO-APP-APPDESC-051"
+	crAppDesc052 = "MARGO-APP-APPDESC-052"
+	crAppDesc054 = "MARGO-APP-APPDESC-054"
+	crAppDesc056 = "MARGO-APP-APPDESC-056"
+	crAppDesc057 = "MARGO-APP-APPDESC-057"
+	crAppDesc059 = "MARGO-APP-APPDESC-059"
+
+	// Device requirements
+	crDeviceReq001 = "CAND-APP-DEVREQ-001"
+
+	// Extensibility requirements
+	crExt001 = "MARGO-APP-EXT-001"
+)
+
 // ValidateAppDescription validates the application description against configured rules and messages
 func ValidateAppDescription(
 	app *ApplicationDescription,
 	raw map[string]any,
 	report *ValidationReport,
 ) error {
-
 	rules := LoadRules()
 
-	messages, err := LoadMessages(
-		"validation-messages.yaml",
-	)
-
+	messages, err := LoadMessages(validationMessagesFile)
 	if err != nil {
 		return err
 	}
 
-	references := BuildReferences(
-		raw,
-	)
+	references := BuildReferences(raw)
 
 	for path, rule := range rules {
-
-		values := GetValues(
-			raw,
-			path,
-		)
+		values := GetValues(raw, path)
 
 		validateRule(
 			report,
@@ -70,64 +158,21 @@ func ValidateAppDescription(
 			raw,
 		)
 	}
-	ValidateMatchExpressions(
-		raw,
-		report,
-		messages,
-	)
-	ValidateRevisionPlus(
-		raw,
-		report,
-		messages,
-	)
 
-	ValidateExtensions(
-		raw,
-		report,
-		messages,
-	)
-	ValidateSchemaOptionsDataType(
-		raw,
-		report,
-		messages,
-	)
-	ValidateDescriptionFile(
-		raw,
-		report,
-		messages,
-	)
-	ValidateLicenseFile(
-		raw,
-		report,
-		messages,
-	)
+	ValidateMatchExpressions(raw, report, messages)
+	ValidateRevisionPlus(raw, report, messages)
+	ValidateExtensions(raw, report, messages)
+	ValidateSchemaOptionsDataType(raw, report, messages)
+	ValidateDescriptionFile(raw, report, messages)
+	ValidateLicenseFile(raw, report, messages)
+	ValidateReleaseNotesFile(raw, report, messages)
+	ValidateSelectSchemaOptions(raw, report, messages)
 
-	ValidateReleaseNotesFile(
-		raw,
-		report,
-		messages,
-	)
-	ValidateSelectSchemaOptions(
-		raw,
-		report,
-		messages,
-	)
-	ValidateCustomProfiles(
-		app,
-		report,
-	)
-	ValidateExtensionPlacement(
-		raw,
-		report,
-	)
-	ValidateCustomProfileEligibilityRules(
-		raw,
-		report,
-	)
-	ValidateHelmComponents(
-		app,
-		report,
-	)
+	ValidateCustomProfiles(app, report)
+	ValidateExtensionPlacement(raw, report)
+	ValidateCustomProfileEligibilityRules(raw, report)
+	ValidateHelmComponents(app, report)
+
 	ValidatePropertySelectors(raw, report)
 	ValidateLabelSelectors(raw, report)
 	ValidateCapacityConstraints(raw, report)
@@ -168,7 +213,7 @@ var capabilityFields = map[string]map[string]string{
 
 func resolveCapabilityType(pointer string) (string, string) {
 	if pointer == "" {
-		return "object", "known"
+		return dataTypeObject, "known"
 	}
 
 	if !strings.HasPrefix(pointer, "/") {
@@ -177,14 +222,14 @@ func resolveCapabilityType(pointer string) (string, string) {
 
 	parts := strings.Split(pointer[1:], "/")
 
-	for i, part := range parts {
+	for index, part := range parts {
 		part = strings.ReplaceAll(part, "~1", "/")
 		part = strings.ReplaceAll(part, "~0", "~")
-		parts[i] = part
+		parts[index] = part
 	}
 
-	kind, ok := capabilityTypes[parts[0]]
-	if !ok {
+	kind, exists := capabilityTypes[parts[0]]
+	if !exists {
 		return "", "unknown"
 	}
 
@@ -198,7 +243,7 @@ func resolveCapabilityType(pointer string) (string, string) {
 	}
 
 	if len(parts) == 2 {
-		return "object", "known"
+		return dataTypeObject, "known"
 	}
 
 	if len(parts) == 3 {
@@ -215,7 +260,7 @@ func ValidatePropertySelectors(
 	raw map[string]any,
 	report *ValidationReport,
 ) {
-	profiles, _ := raw["deploymentProfiles"].([]any)
+	profiles, _ := raw[fieldDeploymentProfiles].([]any)
 
 	for profileIndex, profileRaw := range profiles {
 		profile, ok := profileRaw.(map[string]any)
@@ -223,8 +268,8 @@ func ValidatePropertySelectors(
 			continue
 		}
 
-		constraints, _ := profile["deviceConstraints"].(map[string]any)
-		rules, _ := constraints["eligibilityRules"].([]any)
+		constraints, _ := profile[fieldDeviceConstraints].(map[string]any)
+		rules, _ := constraints[fieldEligibilityRules].([]any)
 
 		for ruleIndex, ruleRaw := range rules {
 			rule, ok := ruleRaw.(map[string]any)
@@ -232,12 +277,12 @@ func ValidatePropertySelectors(
 				continue
 			}
 
-			selector, ok := rule["propertySelector"].(map[string]any)
+			selector, ok := rule[fieldPropertySelector].(map[string]any)
 			if !ok {
 				continue
 			}
 
-			expressions, _ := selector["matchExpressions"].([]any)
+			expressions, _ := selector[fieldMatchExpressions].([]any)
 
 			for exprIndex, exprRaw := range expressions {
 				expr, ok := exprRaw.(map[string]any)
@@ -245,16 +290,18 @@ func ValidatePropertySelectors(
 					continue
 				}
 
-				key, _ := expr["key"].(string)
-				operator, _ := expr["operator"].(string)
+				key, _ := expr[fieldKey].(string)
+				operator, _ := expr[fieldOperator].(string)
 
 				field := fmt.Sprintf(
 					"deploymentProfiles[%d].eligibilityRules[%d].propertySelector.matchExpressions[%d]",
-					profileIndex, ruleIndex, exprIndex,
+					profileIndex,
+					ruleIndex,
+					exprIndex,
 				)
 
 				report.Check(
-					"MARGO-APP-APPDESC-015",
+					crAppDesc015,
 					field,
 					"capability property",
 					"Supported rc.3 capability type",
@@ -265,22 +312,22 @@ func ValidatePropertySelectors(
 				switch {
 				case status == "unknown":
 					report.Mark(
-						"WARN",
+						statusWarn,
 						key,
 						"Unknown rc.3 capability property; it matches only if the device reports it.",
 					)
 
-				case status == "invalid" || kind == "object":
+				case status == "invalid" || kind == dataTypeObject:
 					report.Fail(
 						key,
 						"Property selector does not resolve to a supported capability value.",
 					)
 
 				case kind == "array[object]" &&
-					operator != "ContainsAll" &&
-					operator != "ContainsAny":
+					operator != operatorContainsAll &&
+					operator != operatorContainsAny:
 					report.Mark(
-						"WARN",
+						statusWarn,
 						key,
 						"Array of objects should use ContainsAll or ContainsAny.",
 					)
@@ -355,24 +402,16 @@ func GetValues(
 	)
 }
 
-// LoadRules loads application description validation rules from the JSON specification file.
+// LoadRules loads application description validation rules from JSON.
 func LoadRules() map[string]Rule {
 	rules := make(map[string]Rule)
 
-	data, err := os.ReadFile(
-		"application-description-spec.json",
-	)
-
+	data, err := os.ReadFile(appDescriptionSpecFile)
 	if err != nil {
 		panic(err)
 	}
 
-	err = json.Unmarshal(
-		data,
-		&rules,
-	)
-
-	if err != nil {
+	if err := json.Unmarshal(data, &rules); err != nil {
 		panic(err)
 	}
 
@@ -532,11 +571,9 @@ func validateRule(
 	messages map[string]ValidationMessage,
 	raw map[string]any,
 ) {
-
 	msg, ok := messages[field]
 
 	if !ok {
-
 		msg = ValidationMessage{
 			Check: CheckMessage{
 				Datatype: rule.Type,
@@ -546,40 +583,31 @@ func validateRule(
 	}
 
 	if msg.Check.Datatype == "" {
-
-		msg.Check.Datatype =
-			rule.Type
+		msg.Check.Datatype = rule.Type
 	}
 
 	if msg.Check.Expected == "" {
-
-		msg.Check.Expected =
-			buildExpected(rule)
+		msg.Check.Expected = buildExpected(rule)
 	}
 
 	expected := msg.Check.Expected
 
 	if rule.Expected != "" {
-
-		expected =
-			rule.Expected
+		expected = rule.Expected
 	}
 
 	if rule.Parent != "" &&
 		len(GetValues(raw, rule.Parent)) == 0 {
-
 		return
 	}
-	if rule.Required &&
-		len(values) == 0 {
 
+	if rule.Required && len(values) == 0 {
 		displayField := field
 
 		if rule.DisplayName != "" {
-
-			displayField =
-				rule.DisplayName
+			displayField = rule.DisplayName
 		}
+
 		check(
 			report,
 			msg.CRID,
@@ -593,23 +621,17 @@ func validateRule(
 			"(missing)",
 			msg.Fail.Missing,
 		)
-
 		return
 	}
 
 	for _, value := range values {
-
 		displayField := field
 
 		if rule.DisplayName != "" {
-
-			displayField =
-				rule.DisplayName
+			displayField = rule.DisplayName
 		}
 
-		// Make repeated rows unique
 		if len(values) > 1 {
-
 			displayField = fmt.Sprintf(
 				"%s (%v)",
 				displayField,
@@ -645,34 +667,23 @@ func validateValue(
 	refs map[string]map[string]bool,
 	messages map[string]ValidationMessage,
 ) {
-
 	msg := messages[field]
-
 	actual := formatActual(value)
 
 	if rule.MinItems > 0 {
-
 		items, ok := value.([]any)
 
 		if !ok || len(items) < rule.MinItems {
-
-			failInvalid(
-				report,
-				actual,
-				msg,
-			)
-
+			failInvalid(report, actual, msg)
 			return
 		}
 	}
 
 	if len(rule.Enum) > 0 {
-
 		valid := false
 
-		for _, e := range rule.Enum {
-
-			if e == actual {
+		for _, enumValue := range rule.Enum {
+			if enumValue == actual {
 				valid = true
 				break
 			}
@@ -685,7 +696,6 @@ func validateValue(
 	}
 
 	if rule.Regex != "" {
-
 		re := regexp.MustCompile(rule.Regex)
 
 		if !re.MatchString(actual) {
@@ -695,14 +705,14 @@ func validateValue(
 	}
 
 	if rule.Reference != "" {
-
 		refMap := refs[rule.Reference]
 
 		if items, ok := value.([]any); ok {
-
 			for _, item := range items {
-
-				if badActual, ok := firstUnreferencedItem(item, refMap); ok {
+				if badActual, invalid := firstUnreferencedItem(
+					item,
+					refMap,
+				); invalid {
 					failInvalid(report, badActual, msg)
 					return
 				}
@@ -878,8 +888,6 @@ func validateInOperator(
 	report *ValidationReport,
 	messages map[string]ValidationMessage,
 ) {
-
-	// APPDESC-020
 	msg020 := messages["matchExpressions.in-notin.values"]
 
 	check(
@@ -890,16 +898,13 @@ func validateInOperator(
 		msg020.Check.Expected,
 	)
 
-	values, ok := expr["values"]
-
+	values, ok := expr[fieldValues]
 	if !ok {
-
 		fail(
 			report,
 			"(missing)",
 			msg020.Fail.Missing,
 		)
-
 		return
 	}
 
@@ -914,7 +919,6 @@ func validateInOperator(
 		return
 	}
 
-	// APPDESC-021
 	msg021 := messages["matchExpressions.in-notin.validType"]
 
 	check(
@@ -927,38 +931,29 @@ func validateInOperator(
 
 	boolCount := 0
 
-	for _, v := range arr {
-
-		switch v.(type) {
-
+	for _, value := range arr {
+		switch value.(type) {
 		case bool:
 			boolCount++
 
-		case string,
-			int,
-			int64,
-			float64:
+		case string, int, int64, float64:
 
 		default:
-
 			fail(
 				report,
-				fmt.Sprintf("%v", v),
+				fmt.Sprintf("%v", value),
 				msg021.Fail.Invalid,
 			)
-
 			return
 		}
 	}
 
 	if boolCount > 0 && len(arr) != 1 {
-
 		fail(
 			report,
 			fmt.Sprintf("%v", arr),
 			msg021.Fail.Invalid,
 		)
-
 		return
 	}
 
@@ -968,7 +963,6 @@ func validateInOperator(
 		msg021.Pass.Description,
 	)
 
-	// APPDESC-022
 	msg022 := messages["matchExpressions.in-notin.sameType"]
 
 	check(
@@ -981,16 +975,13 @@ func validateInOperator(
 
 	firstType := typeClass(arr[0])
 
-	for _, v := range arr[1:] {
-
-		if typeClass(v) != firstType {
-
+	for _, value := range arr[1:] {
+		if typeClass(value) != firstType {
 			fail(
 				report,
 				fmt.Sprintf("%v", arr),
 				msg022.Fail.Invalid,
 			)
-
 			return
 		}
 	}
@@ -1006,7 +997,6 @@ func validateExistsOperator(
 	report *ValidationReport,
 	messages map[string]ValidationMessage,
 ) {
-
 	msg := messages["matchExpressions.exists.values"]
 
 	check(
@@ -1017,14 +1007,12 @@ func validateExistsOperator(
 		msg.Check.Expected,
 	)
 
-	if _, ok := expr["values"]; ok {
-
+	if _, exists := expr[fieldValues]; exists {
 		fail(
 			report,
 			"values present",
 			msg.Fail.Invalid,
 		)
-
 		return
 	}
 
@@ -1040,7 +1028,6 @@ func validateGtLtOperator(
 	report *ValidationReport,
 	messages map[string]ValidationMessage,
 ) {
-
 	msg024 := messages["matchExpressions.gtlt.values"]
 
 	check(
@@ -1051,16 +1038,13 @@ func validateGtLtOperator(
 		msg024.Check.Expected,
 	)
 
-	values, ok := expr["values"]
-
+	values, ok := expr[fieldValues]
 	if !ok {
-
 		fail(
 			report,
 			"(missing)",
 			msg024.Fail.Missing,
 		)
-
 		return
 	}
 
@@ -1081,15 +1065,12 @@ func validateGtLtOperator(
 	)
 
 	arr, ok := values.([]any)
-
 	if !ok || len(arr) != 1 {
-
 		fail(
 			report,
 			fmt.Sprintf("%v", values),
 			msg026.Fail.Invalid,
 		)
-
 		return
 	}
 
@@ -1098,7 +1079,7 @@ func validateGtLtOperator(
 		fmt.Sprintf("%v", arr[0]),
 		msg026.Pass.Description,
 	)
-	// APPDESC-025
+
 	msg025 := messages["matchExpressions.gtlt.numeric"]
 
 	check(
@@ -1109,39 +1090,31 @@ func validateGtLtOperator(
 		msg025.Check.Expected,
 	)
 
-	switch v := arr[0].(type) {
-
-	case int,
-		int64,
-		float64:
-
+	switch value := arr[0].(type) {
+	case int, int64, float64:
 		pass(
 			report,
-			fmt.Sprintf("%v", v),
+			fmt.Sprintf("%v", value),
 			msg025.Pass.Description,
 		)
 
 	case string:
-
-		if _, err := strconv.ParseFloat(v, 64); err != nil {
-
+		if _, err := strconv.ParseFloat(value, 64); err != nil {
 			fail(
 				report,
-				v,
+				value,
 				msg025.Fail.Invalid,
 			)
-
 			return
 		}
 
 		pass(
 			report,
-			v,
+			value,
 			msg025.Pass.Description,
 		)
 
 	default:
-
 		fail(
 			report,
 			fmt.Sprintf("%v", arr[0]),
@@ -1154,7 +1127,6 @@ func validateContainsOperator(
 	report *ValidationReport,
 	messages map[string]ValidationMessage,
 ) {
-
 	msg027 := messages["matchExpressions.contains.itemSelector"]
 
 	check(
@@ -1165,23 +1137,20 @@ func validateContainsOperator(
 		msg027.Check.Expected,
 	)
 
-	if _, ok := expr["itemSelector"]; !ok {
-
+	if _, exists := expr[fieldItemSelector]; !exists {
 		fail(
 			report,
 			"(missing)",
 			msg027.Fail.Missing,
 		)
-
 	} else {
-
 		pass(
 			report,
 			"present",
 			msg027.Pass.Description,
 		)
 	}
-	// APPDESC-028
+
 	msg028 := messages["matchExpressions.contains.matchExpressions"]
 
 	check(
@@ -1192,47 +1161,38 @@ func validateContainsOperator(
 		msg028.Check.Expected,
 	)
 
-	itemSelector, ok := expr["itemSelector"].(map[string]any)
+	itemSelector, ok := expr[fieldItemSelector].(map[string]any)
 
 	if !ok {
-
 		fail(
 			report,
 			"(missing)",
 			msg028.Fail.Missing,
 		)
-
 	} else {
-
-		matchExpr, ok :=
-			itemSelector["matchExpressions"].([]any)
+		matchExpressions, ok := itemSelector[fieldMatchExpressions].([]any)
 
 		if !ok {
-
 			fail(
 				report,
 				"(missing)",
 				msg028.Fail.Missing,
 			)
-
-		} else if len(matchExpr) == 0 {
-
+		} else if len(matchExpressions) == 0 {
 			fail(
 				report,
 				"0 expressions",
 				msg028.Fail.Missing,
 			)
-
 		} else {
-
 			pass(
 				report,
-				fmt.Sprintf("%d item(s)", len(matchExpr)),
+				fmt.Sprintf("%d item(s)", len(matchExpressions)),
 				msg028.Pass.Description,
 			)
 
 			validateExpressionList(
-				matchExpr,
+				matchExpressions,
 				report,
 				messages,
 			)
@@ -1249,14 +1209,12 @@ func validateContainsOperator(
 		msg029.Check.Expected,
 	)
 
-	if _, ok := expr["values"]; ok {
-
+	if _, exists := expr[fieldValues]; exists {
 		fail(
 			report,
 			"values present",
 			msg029.Fail.Invalid,
 		)
-
 		return
 	}
 
@@ -1304,39 +1262,35 @@ func ValidateRevisionPlus(
 	report *ValidationReport,
 	messages map[string]ValidationMessage,
 ) {
-	msg034 := messages["deploymentProfiles.components.properties.revisionPlus"]
+	msg := messages["deploymentProfiles.components.properties.revisionPlus"]
 
 	revisions := GetValues(
 		raw,
 		"deploymentProfiles.components.properties.revision",
 	)
 
-	for _, r := range revisions {
-
-		rev := fmt.Sprintf("%v", r)
+	for _, revisionRaw := range revisions {
+		revision := fmt.Sprintf("%v", revisionRaw)
 
 		check(
 			report,
-			msg034.CRID,
+			msg.CRID,
 			"revision (+)",
-			msg034.Check.Datatype,
-			msg034.Check.Expected,
+			msg.Check.Datatype,
+			msg.Check.Expected,
 		)
 
-		if strings.Contains(rev, "+") {
-
+		if strings.Contains(revision, "+") {
 			fail(
 				report,
-				rev,
-				msg034.Fail.Invalid,
+				revision,
+				msg.Fail.Invalid,
 			)
-
 		} else {
-
 			pass(
 				report,
-				rev,
-				msg034.Pass.Description,
+				revision,
+				msg.Pass.Description,
 			)
 		}
 	}
@@ -1347,45 +1301,26 @@ func validateExpressionList(
 	report *ValidationReport,
 	messages map[string]ValidationMessage,
 ) {
-
 	for _, expression := range expressions {
-
-		m, ok := expression.(map[string]any)
+		expr, ok := expression.(map[string]any)
 		if !ok {
 			continue
 		}
 
-		operator, _ := m["operator"].(string)
+		operator, _ := expr[fieldOperator].(string)
 
 		switch operator {
+		case operatorIn, operatorNotIn:
+			validateInOperator(expr, report, messages)
 
-		case "In", "NotIn":
-			validateInOperator(
-				m,
-				report,
-				messages,
-			)
+		case operatorExists, operatorDoesNotExist:
+			validateExistsOperator(expr, report, messages)
 
-		case "Exists", "DoesNotExist":
-			validateExistsOperator(
-				m,
-				report,
-				messages,
-			)
+		case operatorGt, operatorLt:
+			validateGtLtOperator(expr, report, messages)
 
-		case "Gt", "Lt":
-			validateGtLtOperator(
-				m,
-				report,
-				messages,
-			)
-
-		case "ContainsAll", "ContainsAny":
-			validateContainsOperator(
-				m,
-				report,
-				messages,
-			)
+		case operatorContainsAll, operatorContainsAny:
+			validateContainsOperator(expr, report, messages)
 		}
 	}
 }
@@ -1395,7 +1330,6 @@ func ValidateExtensions(
 	report *ValidationReport,
 	messages map[string]ValidationMessage,
 ) {
-
 	extensionRegex := regexp.MustCompile(
 		`^x-[a-z][a-z0-9-]*-extensions$`,
 	)
@@ -1403,16 +1337,13 @@ func ValidateExtensions(
 	var walkExtensions func(any)
 
 	walkExtensions = func(node any) {
-
-		m, ok := node.(map[string]any)
+		fields, ok := node.(map[string]any)
 		if !ok {
 			return
 		}
 
-		for key, value := range m {
-
-			if strings.HasPrefix(key, "x-") {
-
+		for key, value := range fields {
+			if strings.HasPrefix(key, extensionPrefix) {
 				msgName := messages["extensions.name"]
 
 				check(
@@ -1424,20 +1355,9 @@ func ValidateExtensions(
 				)
 
 				if !extensionRegex.MatchString(key) {
-
-					fail(
-						report,
-						key,
-						msgName.Fail.Invalid,
-					)
-
+					fail(report, key, msgName.Fail.Invalid)
 				} else {
-
-					pass(
-						report,
-						key,
-						msgName.Pass.Description,
-					)
+					pass(report, key, msgName.Pass.Description)
 				}
 
 				msgValue := messages["extensions.value"]
@@ -1451,24 +1371,21 @@ func ValidateExtensions(
 				)
 
 				if _, ok := value.(map[string]any); !ok {
-
 					fail(
 						report,
 						fmt.Sprintf("%T", value),
 						msgValue.Fail.Invalid,
 					)
-
 				} else {
-
 					pass(
 						report,
-						"object",
+						dataTypeObject,
 						msgValue.Pass.Description,
 					)
 				}
 
 				// Extension content is free-form.
-				// Do NOT recurse into it.
+				// Do not recurse into extension values.
 				continue
 			}
 
@@ -1486,20 +1403,15 @@ func ValidateSchemaOptionsDataType(
 ) {
 	msg := messages["configuration.schema.options.datatype"]
 
-	schemas := GetValues(
-		raw,
-		"configuration.schema",
-	)
+	schemas := GetValues(raw, "configuration.schema")
 
-	for _, s := range schemas {
-
-		schema, ok := s.(map[string]any)
+	for _, schemaRaw := range schemas {
+		schema, ok := schemaRaw.(map[string]any)
 		if !ok {
 			continue
 		}
 
 		dataType, _ := schema["dataType"].(string)
-
 		options, ok := schema["options"].([]any)
 		if !ok {
 			continue
@@ -1516,48 +1428,46 @@ func ValidateSchemaOptionsDataType(
 		valid := true
 
 		for _, option := range options {
-
 			switch dataType {
-
-			case "string":
+			case dataTypeString:
 				_, valid = option.(string)
 
-			case "boolean":
+			case dataTypeBoolean:
 				_, valid = option.(bool)
 
-			case "integer":
-				switch option.(type) {
+			case dataTypeInteger:
+				switch value := option.(type) {
 				case int:
 					valid = true
+
 				case float64:
-					valid = option.(float64) == float64(int(option.(float64)))
+					valid = value == float64(int(value))
+
 				default:
 					valid = false
 				}
 
-			case "double":
+			case dataTypeDouble:
 				switch option.(type) {
 				case int, float64:
 					valid = true
+
 				default:
 					valid = false
 				}
 			}
 
 			if !valid {
-
 				fail(
 					report,
 					fmt.Sprintf("%v", option),
 					msg.Fail.Invalid,
 				)
-
 				break
 			}
 		}
 
 		if valid {
-
 			pass(
 				report,
 				"datatype match",
@@ -1583,9 +1493,8 @@ func ValidateDescriptionFile(
 		return
 	}
 
-	for _, f := range files {
-
-		name := fmt.Sprintf("%v", f)
+	for _, file := range files {
+		name := fmt.Sprintf("%v", file)
 
 		check(
 			report,
@@ -1599,24 +1508,12 @@ func ValidateDescriptionFile(
 
 		if strings.HasSuffix(lower, ".md") ||
 			strings.HasSuffix(lower, ".markdown") {
-
-			pass(
-				report,
-				name,
-				msg.Pass.Description,
-			)
-
+			pass(report, name, msg.Pass.Description)
 		} else {
-
-			fail(
-				report,
-				name,
-				msg.Fail.Invalid,
-			)
+			fail(report, name, msg.Fail.Invalid)
 		}
 	}
 }
-
 func ValidateLicenseFile(
 	raw map[string]any,
 	report *ValidationReport,
@@ -1630,10 +1527,7 @@ func ValidateLicenseFile(
 	)
 
 	for _, file := range files {
-
-		name := strings.ToLower(
-			fmt.Sprintf("%v", file),
-		)
+		name := strings.ToLower(fmt.Sprintf("%v", file))
 
 		check(
 			report,
@@ -1647,20 +1541,9 @@ func ValidateLicenseFile(
 			strings.HasSuffix(name, ".md") ||
 			strings.HasSuffix(name, ".markdown") ||
 			strings.HasSuffix(name, ".pdf") {
-
-			pass(
-				report,
-				name,
-				msg.Pass.Description,
-			)
-
+			pass(report, name, msg.Pass.Description)
 		} else {
-
-			fail(
-				report,
-				name,
-				msg.Fail.Invalid,
-			)
+			fail(report, name, msg.Fail.Invalid)
 		}
 	}
 }
@@ -1678,10 +1561,7 @@ func ValidateReleaseNotesFile(
 	)
 
 	for _, file := range files {
-
-		name := strings.ToLower(
-			fmt.Sprintf("%v", file),
-		)
+		name := strings.ToLower(fmt.Sprintf("%v", file))
 
 		check(
 			report,
@@ -1694,20 +1574,9 @@ func ValidateReleaseNotesFile(
 		if strings.HasSuffix(name, ".md") ||
 			strings.HasSuffix(name, ".markdown") ||
 			strings.HasSuffix(name, ".pdf") {
-
-			pass(
-				report,
-				name,
-				msg.Pass.Description,
-			)
-
+			pass(report, name, msg.Pass.Description)
 		} else {
-
-			fail(
-				report,
-				name,
-				msg.Fail.Invalid,
-			)
+			fail(report, name, msg.Fail.Invalid)
 		}
 	}
 }
@@ -1719,17 +1588,14 @@ func ValidateSelectSchemaOptions(
 ) {
 	msg := messages["configuration.schema.options"]
 
-	schemas := GetValues(
-		raw,
-		"configuration.schema",
-	)
+	schemas := GetValues(raw, "configuration.schema")
 
-	for _, s := range schemas {
-
-		schema, ok := s.(map[string]any)
+	for _, schemaRaw := range schemas {
+		schema, ok := schemaRaw.(map[string]any)
 		if !ok {
 			continue
 		}
+
 		_, hasOptions := schema["options"]
 		_, hasMultiselect := schema["multiselect"]
 
@@ -1746,15 +1612,12 @@ func ValidateSelectSchemaOptions(
 		)
 
 		options, ok := schema["options"].([]any)
-
 		if !ok || len(options) == 0 {
-
 			fail(
 				report,
 				"(missing)",
 				msg.Fail.Missing,
 			)
-
 			continue
 		}
 
@@ -1770,17 +1633,14 @@ func ValidateCustomProfiles(
 	app *ApplicationDescription,
 	report *ValidationReport,
 ) {
-
 	for _, profile := range app.DeploymentProfile {
-
-		if profile.Type != "custom" {
+		if profile.Type != deploymentTypeCustom {
 			continue
 		}
 
 		for _, component := range profile.Components {
-
 			report.Check(
-				"MARGO-APP-APPDESC-045, MARGO-APP-EXT-001",
+				crAppDesc045+", "+crExt001,
 				fmt.Sprintf(
 					"Custom component '%s'",
 					component.Name,
@@ -1790,20 +1650,15 @@ func ValidateCustomProfiles(
 			)
 
 			if err := ValidateOCIComponent(component); err != nil {
-
 				report.Fail(
 					component.Name,
 					err.Error(),
 				)
-
 				continue
 			}
 
-			repository, _ :=
-				component.Properties["repository"].(string)
-
-			revision, _ :=
-				component.Properties["revision"].(string)
+			repository, _ := component.Properties[fieldRepository].(string)
+			revision, _ := component.Properties[fieldRevision].(string)
 
 			repo, err := newRepository(
 				strings.TrimPrefix(
@@ -1811,51 +1666,38 @@ func ValidateCustomProfiles(
 					schemeOCI,
 				) + ":" + revision,
 			)
-
 			if err != nil {
-
 				report.Fail(
 					component.Name,
 					err.Error(),
 				)
-
 				continue
 			}
 
 			body, err := fetchManifest(repo)
-
 			if err != nil {
-
 				report.Fail(
 					component.Name,
 					err.Error(),
 				)
-
 				continue
 			}
 
 			var manifest Manifest
 
-			if err := json.Unmarshal(
-				body,
-				&manifest,
-			); err != nil {
-
+			if err := json.Unmarshal(body, &manifest); err != nil {
 				report.Fail(
 					component.Name,
 					err.Error(),
 				)
-
 				continue
 			}
 
-			if len(manifest.Layers) == 0 {
-
+			if len(manifest.Layers) < ociManifestMinLayers {
 				report.Fail(
 					"0 layers",
 					"Custom deployment artifacts MUST contain at least one OCI layer.",
 				)
-
 				continue
 			}
 
@@ -1874,9 +1716,8 @@ func ValidateExtensionPlacement(
 	raw map[string]any,
 	report *ValidationReport,
 ) {
-
 	report.Check(
-		"MARGO-APP-APPDESC-046",
+		crAppDesc046,
 		"Extension placement",
 		"extensions",
 		"Root, deployment profile root, or component root",
@@ -1885,141 +1726,73 @@ func ValidateExtensionPlacement(
 	found := false
 	var invalid []string
 
-	var walk func(
-		node any,
-		path string,
-		extensionAllowed bool,
-	)
+	var walk func(node any, path string, extensionAllowed bool)
 
-	walk = func(
-		node any,
-		path string,
-		extensionAllowed bool,
-	) {
-
-		switch v := node.(type) {
-
+	walk = func(node any, path string, extensionAllowed bool) {
+		switch value := node.(type) {
 		case map[string]any:
-
-			for k, child := range v {
-
-				if strings.HasPrefix(
-					k,
-					"x-",
-				) {
-
+			for key, child := range value {
+				if strings.HasPrefix(key, extensionPrefix) {
 					found = true
 
 					if !extensionAllowed {
-
-						invalid = append(
-							invalid,
-							path+"."+k,
-						)
+						invalid = append(invalid, path+"."+key)
 					}
-
 					continue
 				}
 
-				walk(
-					child,
-					path+"."+k,
-					false,
-				)
+				walk(child, path+"."+key, false)
 			}
 
 		case []any:
-
-			for _, child := range v {
-
-				walk(
-					child,
-					path,
-					false,
-				)
+			for _, child := range value {
+				walk(child, path, false)
 			}
 		}
 	}
 
-	//--------------------------------------------------
-	// root extensions allowed
-	//--------------------------------------------------
-
-	for k, v := range raw {
-
-		if strings.HasPrefix(
-			k,
-			"x-",
-		) {
-
+	for key, value := range raw {
+		if strings.HasPrefix(key, extensionPrefix) {
 			found = true
 			continue
 		}
 
-		walk(
-			v,
-			k,
-			false,
-		)
+		walk(value, key, false)
 	}
 
-	//--------------------------------------------------
-	// deployment profile root allowed
-	//--------------------------------------------------
-
-	profiles, ok := raw["deploymentProfiles"].([]any)
-
+	profiles, ok := raw[fieldDeploymentProfiles].([]any)
 	if ok {
-
-		for _, p := range profiles {
-
-			profile, ok := p.(map[string]any)
-
+		for _, profileRaw := range profiles {
+			profile, ok := profileRaw.(map[string]any)
 			if !ok {
 				continue
 			}
 
-			for k, v := range profile {
-
-				if strings.HasPrefix(
-					k,
-					"x-",
-				) {
-
+			for key, value := range profile {
+				if strings.HasPrefix(key, extensionPrefix) {
 					found = true
 					continue
 				}
 
-				walk(
-					v,
-					"deploymentProfiles",
-					false,
-				)
+				walk(value, fieldDeploymentProfiles, false)
 			}
 		}
 	}
 
 	if !found {
-
 		report.Mark(
-			"N/A",
+			statusNA,
 			"-",
 			"No extensions defined.",
 		)
-
 		return
 	}
 
 	if len(invalid) > 0 {
-
 		report.Fail(
-			strings.Join(
-				invalid,
-				", ",
-			),
+			strings.Join(invalid, ", "),
 			"WFM extensions MUST be at the root; device extensions at deployment profile or component root.",
 		)
-
 		return
 	}
 
@@ -2028,18 +1801,22 @@ func ValidateExtensionPlacement(
 		"Extensions are declared only in allowed locations.",
 	)
 }
+
 func WithPulledHelmChart(
 	repository string,
 	revision string,
 	fn func(chartDir string) error,
 ) error {
-
 	if !strings.HasPrefix(repository, schemeOCI) {
-		return fmt.Errorf("Helm repository must start with oci://")
+		return fmt.Errorf(
+			"Helm repository must start with oci://",
+		)
 	}
 
 	if revision == "" {
-		return fmt.Errorf("Helm chart revision is missing")
+		return fmt.Errorf(
+			"Helm chart revision is missing",
+		)
 	}
 
 	dir, err := os.MkdirTemp("", "helm-chart-*")
@@ -2080,7 +1857,9 @@ func WithPulledHelmChart(
 
 		chartDir := filepath.Join(dir, entry.Name())
 
-		if _, err := os.Stat(filepath.Join(chartDir, "Chart.yaml")); err != nil {
+		if _, err := os.Stat(
+			filepath.Join(chartDir, helmChartFile),
+		); err != nil {
 			continue
 		}
 
@@ -2091,82 +1870,130 @@ func WithPulledHelmChart(
 		return fn(chartDir)
 	}
 
-	return fmt.Errorf("Chart.yaml not found in pulled Helm chart")
+	return fmt.Errorf(
+		"Chart.yaml not found in pulled Helm chart",
+	)
 }
 
 func unpackHelmSubcharts(chartDir string) error {
-	return filepath.Walk(chartDir, func(p string, info os.FileInfo, err error) error {
-		if err != nil {
-			return err
-		}
-		if info.IsDir() || !strings.HasSuffix(strings.ToLower(info.Name()), ".tgz") {
-			return nil
-		}
-		if filepath.Base(filepath.Dir(p)) != "charts" {
-			return nil
-		}
-
-		f, err := os.Open(p)
-		if err != nil {
-			return err
-		}
-		defer f.Close()
-
-		gz, err := gzip.NewReader(f)
-		if err != nil {
-			return err
-		}
-		defer gz.Close()
-
-		tr := tar.NewReader(gz)
-		dest := filepath.Dir(p)
-
-		for {
-			h, err := tr.Next()
-			if errors.Is(err, io.EOF) {
-				break
-			}
+	return filepath.Walk(
+		chartDir,
+		func(path string, info os.FileInfo, err error) error {
 			if err != nil {
 				return err
 			}
 
-			name := filepath.Clean(filepath.FromSlash(h.Name))
-			if filepath.IsAbs(name) || name == ".." ||
-				strings.HasPrefix(name, ".."+string(os.PathSeparator)) {
-				return fmt.Errorf("unsafe subchart entry: %s", h.Name)
+			if info.IsDir() ||
+				!strings.HasSuffix(
+					strings.ToLower(info.Name()),
+					".tgz",
+				) {
+				return nil
 			}
 
-			target := filepath.Join(dest, name)
+			if filepath.Base(filepath.Dir(path)) != helmSubchartsDir {
+				return nil
+			}
 
-			switch h.Typeflag {
-			case tar.TypeDir:
-				if err := os.MkdirAll(target, 0755); err != nil {
-					return err
+			file, err := os.Open(path)
+			if err != nil {
+				return err
+			}
+			defer file.Close()
+
+			gz, err := gzip.NewReader(file)
+			if err != nil {
+				return err
+			}
+			defer gz.Close()
+
+			tarReader := tar.NewReader(gz)
+			destination := filepath.Dir(path)
+
+			for {
+				header, err := tarReader.Next()
+
+				if errors.Is(err, io.EOF) {
+					break
 				}
-			case tar.TypeReg, tar.TypeRegA:
-				if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
-					return err
-				}
-				out, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
+
 				if err != nil {
 					return err
 				}
-				_, copyErr := io.Copy(out, io.LimitReader(tr, 32<<20))
-				closeErr := out.Close()
-				if copyErr != nil {
-					return copyErr
+
+				name := filepath.Clean(
+					filepath.FromSlash(header.Name),
+				)
+
+				if filepath.IsAbs(name) ||
+					name == ".." ||
+					strings.HasPrefix(
+						name,
+						".."+string(os.PathSeparator),
+					) {
+					return fmt.Errorf(
+						"unsafe subchart entry: %s",
+						header.Name,
+					)
 				}
-				if closeErr != nil {
-					return closeErr
+
+				target := filepath.Join(destination, name)
+
+				switch header.Typeflag {
+				case tar.TypeDir:
+					if err := os.MkdirAll(target, 0755); err != nil {
+						return err
+					}
+
+				case tar.TypeReg, tar.TypeRegA:
+					if err := os.MkdirAll(
+						filepath.Dir(target),
+						0755,
+					); err != nil {
+						return err
+					}
+
+					out, err := os.OpenFile(
+						target,
+						os.O_CREATE|os.O_EXCL|os.O_WRONLY,
+						0644,
+					)
+					if err != nil {
+						return err
+					}
+
+					_, copyErr := io.Copy(
+						out,
+						io.LimitReader(
+							tarReader,
+							maxSubchartFileSize,
+						),
+					)
+
+					closeErr := out.Close()
+
+					if copyErr != nil {
+						return copyErr
+					}
+
+					if closeErr != nil {
+						return closeErr
+					}
+
+				case tar.TypeXHeader, tar.TypeXGlobalHeader:
+					continue
+
+				default:
+					return fmt.Errorf(
+						"unsupported subchart entry type: %s",
+						header.Name,
+					)
 				}
-			case tar.TypeXHeader, tar.TypeXGlobalHeader:
-				continue
-			default:
-				return fmt.Errorf("unsupported subchart entry type: %s", h.Name)
 			}
-		}
-		return nil
-	})
+
+			return nil
+		},
+	)
 }
 
 func ValidateHelmComponents(
@@ -2174,22 +2001,30 @@ func ValidateHelmComponents(
 	report *ValidationReport,
 ) {
 	for _, profile := range app.DeploymentProfile {
-		if profile.Type != "helm" {
+		if profile.Type != deploymentTypeHelm {
 			continue
 		}
 
 		for _, component := range profile.Components {
-			repository, _ := component.Properties["repository"].(string)
-			revision, _ := component.Properties["revision"].(string)
+			repository, _ := component.Properties[fieldRepository].(string)
+			revision, _ := component.Properties[fieldRevision].(string)
 
 			err := WithPulledHelmChart(
 				repository,
 				revision,
 				func(chartDir string) error {
-					ValidateHelmChartAPIVersion(chartDir, component.Name, report)
-					ValidateHelmLookup(chartDir, component.Name, report)
-					// ValidateHelmHooks(chartDir, component.Name, report)
-					// ValidateHelmCRDs(chartDir, component.Name, report)
+					ValidateHelmChartAPIVersion(
+						chartDir,
+						component.Name,
+						report,
+					)
+
+					ValidateHelmLookup(
+						chartDir,
+						component.Name,
+						report,
+					)
+
 					docs, renderErr := renderHelmChart(
 						chartDir,
 						component.Name,
@@ -2218,24 +2053,44 @@ func ValidateHelmComponents(
 			)
 
 			if err != nil {
-				for _, item := range []struct {
-					id, name string
-				}{
-					{"CAND-APP-DEVREQ-001", "Chart API version"},
-					{"MARGO-APP-APPDESC-050", "Helm lookup"},
-					{"MARGO-APP-APPDESC-051", "Helm hooks"},
-					{"MARGO-APP-APPDESC-052", "Helm CRDs"},
-				} {
-					report.Check(
-						item.id,
-						fmt.Sprintf("%s (%s)", item.name, component.Name),
-						"helm",
-						"Chart available for inspection",
-					)
-					report.Mark("NOT RUN", "-", err.Error())
-				}
+				markHelmChecksNotRun(
+					component.Name,
+					err,
+					report,
+				)
 			}
 		}
+	}
+}
+
+func markHelmChecksNotRun(
+	componentName string,
+	err error,
+	report *ValidationReport,
+) {
+	checks := []struct {
+		id   string
+		name string
+	}{
+		{crDeviceReq001, "Chart API version"},
+		{crAppDesc050, "Helm lookup"},
+		{crAppDesc051, "Helm hooks"},
+		{crAppDesc052, "Helm CRDs"},
+	}
+
+	for _, item := range checks {
+		report.Check(
+			item.id,
+			fmt.Sprintf("%s (%s)", item.name, componentName),
+			deploymentTypeHelm,
+			"Chart available for inspection",
+		)
+
+		report.Mark(
+			statusNotRun,
+			"-",
+			err.Error(),
+		)
 	}
 }
 
@@ -2282,9 +2137,9 @@ func ValidateHelmLookup(
 	report *ValidationReport,
 ) {
 	report.Check(
-		"MARGO-APP-APPDESC-050",
+		crAppDesc050,
 		"Helm lookup ("+componentName+")",
-		"helm",
+		deploymentTypeHelm,
 		"No Helm lookup template function",
 	)
 
@@ -2294,50 +2149,74 @@ func ValidateHelmLookup(
 	var findings []string
 	inspected := 0
 
-	err := filepath.Walk(chartDir, func(p string, info os.FileInfo, err error) error {
-		if err != nil {
-			return err
-		}
-		if info.IsDir() || !strings.Contains(filepath.ToSlash(p), "/templates/") {
-			return nil
-		}
+	err := filepath.Walk(
+		chartDir,
+		func(path string, info os.FileInfo, err error) error {
+			if err != nil {
+				return err
+			}
 
-		inspected++
+			if info.IsDir() ||
+				!strings.Contains(
+					filepath.ToSlash(path),
+					helmTemplatesDir,
+				) {
+				return nil
+			}
 
-		data, err := os.ReadFile(p)
-		if err != nil {
-			return err
-		}
+			inspected++
 
-		lines := strings.Split(string(data), "\n")
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
 
-		for lineNo, line := range lines {
-			for _, action := range actionRegex.FindAllStringSubmatch(line, -1) {
-				body := strings.TrimSpace(strings.TrimSuffix(action[1], "-"))
+			lines := strings.Split(string(data), "\n")
 
-				if strings.HasPrefix(body, "/*") {
-					continue
-				}
+			for lineIndex, line := range lines {
+				actions := actionRegex.FindAllStringSubmatch(line, -1)
 
-				if lookupRegex.MatchString(body) {
-					findings = append(
-						findings,
-						fmt.Sprintf("%s:%d", p, lineNo+1),
+				for _, action := range actions {
+					body := strings.TrimSpace(
+						strings.TrimSuffix(action[1], "-"),
 					)
+
+					if strings.HasPrefix(body, "/*") {
+						continue
+					}
+
+					if lookupRegex.MatchString(body) {
+						findings = append(
+							findings,
+							fmt.Sprintf(
+								"%s:%d",
+								path,
+								lineIndex+1,
+							),
+						)
+					}
 				}
 			}
-		}
 
-		return nil
-	})
+			return nil
+		},
+	)
 
 	if err != nil {
-		report.Mark("NOT RUN", "-", err.Error())
+		report.Mark(
+			statusNotRun,
+			"-",
+			err.Error(),
+		)
 		return
 	}
 
 	if inspected == 0 {
-		report.Mark("NOT RUN", "-", "No Helm template files were inspected.")
+		report.Mark(
+			statusNotRun,
+			"-",
+			"No Helm template files were inspected.",
+		)
 		return
 	}
 
@@ -2362,11 +2241,10 @@ func ValidateHelmHooks(
 	renderErr error,
 	report *ValidationReport,
 ) {
-
 	report.Check(
-		"MARGO-APP-APPDESC-051",
+		crAppDesc051,
 		"Helm hooks ("+componentName+")",
-		"helm",
+		deploymentTypeHelm,
 		"No Helm hooks in source or rendered manifests",
 	)
 
@@ -2374,27 +2252,23 @@ func ValidateHelmHooks(
 
 	err := filepath.Walk(
 		chartDir,
-		func(p string, info os.FileInfo, err error) error {
-
+		func(path string, info os.FileInfo, err error) error {
 			if err != nil {
 				return err
 			}
 
 			if info.IsDir() ||
-				!strings.Contains(filepath.ToSlash(p), "/templates/") {
+				!strings.Contains(filepath.ToSlash(path), helmTemplatesDir) {
 				return nil
 			}
 
-			data, err := os.ReadFile(p)
+			data, err := os.ReadFile(path)
 			if err != nil {
 				return err
 			}
 
-			if strings.Contains(string(data), "helm.sh/hook") {
-				findings = append(
-					findings,
-					"source: "+p,
-				)
+			if strings.Contains(string(data), helmHookAnnotation) {
+				findings = append(findings, "source: "+path)
 			}
 
 			return nil
@@ -2402,12 +2276,11 @@ func ValidateHelmHooks(
 	)
 
 	if err != nil {
-		report.Mark("NOT RUN", "-", err.Error())
+		report.Mark(statusNotRun, "-", err.Error())
 		return
 	}
 
 	for _, doc := range docs {
-
 		obj, ok := doc.(map[string]any)
 		if !ok {
 			continue
@@ -2416,8 +2289,7 @@ func ValidateHelmHooks(
 		metadata, _ := obj["metadata"].(map[string]any)
 		annotations, _ := metadata["annotations"].(map[string]any)
 
-		if hook, exists := annotations["helm.sh/hook"]; exists {
-
+		if hook, exists := annotations[helmHookAnnotation]; exists {
 			findings = append(
 				findings,
 				fmt.Sprintf(
@@ -2439,11 +2311,7 @@ func ValidateHelmHooks(
 	}
 
 	if renderErr != nil {
-		report.Mark(
-			"NOT RUN",
-			"-",
-			renderErr.Error(),
-		)
+		report.Mark(statusNotRun, "-", renderErr.Error())
 		return
 	}
 
@@ -2460,11 +2328,10 @@ func ValidateHelmCRDs(
 	renderErr error,
 	report *ValidationReport,
 ) {
-
 	report.Check(
-		"MARGO-APP-APPDESC-052",
+		crAppDesc052,
 		"Helm CRDs ("+componentName+")",
-		"helm",
+		deploymentTypeHelm,
 		"No CRD installation or management",
 	)
 
@@ -2472,16 +2339,15 @@ func ValidateHelmCRDs(
 
 	err := filepath.Walk(
 		chartDir,
-		func(p string, info os.FileInfo, err error) error {
-
+		func(path string, info os.FileInfo, err error) error {
 			if err != nil {
 				return err
 			}
 
-			if info.IsDir() && info.Name() == "crds" {
+			if info.IsDir() && info.Name() == helmCRDsDir {
 				findings = append(
 					findings,
-					"CRD directory: "+p,
+					"CRD directory: "+path,
 				)
 			}
 
@@ -2490,19 +2356,17 @@ func ValidateHelmCRDs(
 	)
 
 	if err != nil {
-		report.Mark("NOT RUN", "-", err.Error())
+		report.Mark(statusNotRun, "-", err.Error())
 		return
 	}
 
 	for _, doc := range docs {
-
 		obj, ok := doc.(map[string]any)
 		if !ok {
 			continue
 		}
 
 		if obj["kind"] == "CustomResourceDefinition" {
-
 			metadata, _ := obj["metadata"].(map[string]any)
 
 			findings = append(
@@ -2524,11 +2388,7 @@ func ValidateHelmCRDs(
 	}
 
 	if renderErr != nil {
-		report.Mark(
-			"NOT RUN",
-			"-",
-			renderErr.Error(),
-		)
+		report.Mark(statusNotRun, "-", renderErr.Error())
 		return
 	}
 
@@ -2542,110 +2402,87 @@ func ValidateCustomProfileEligibilityRules(
 	raw map[string]any,
 	report *ValidationReport,
 ) {
-
-	profiles, ok := raw["deploymentProfiles"].([]any)
+	profiles, ok := raw[fieldDeploymentProfiles].([]any)
 	if !ok {
 		return
 	}
 
-	for _, p := range profiles {
-
-		profile, ok := p.(map[string]any)
+	for _, profileRaw := range profiles {
+		profile, ok := profileRaw.(map[string]any)
 		if !ok {
 			continue
 		}
 
 		profileType, _ := profile["type"].(string)
-
-		if profileType != "custom" {
+		if profileType != deploymentTypeCustom {
 			continue
 		}
 
 		profileID, _ := profile["id"].(string)
 
 		report.Check(
-			"MARGO-APP-APPDESC-044",
+			crAppDesc044,
 			profileID,
 			"custom deployment",
 			"Custom profiles must define eligibility rules with label selectors",
 		)
 
-		deviceConstraints, ok :=
-			profile["deviceConstraints"].(map[string]any)
-
+		deviceConstraints, ok := profile[fieldDeviceConstraints].(map[string]any)
 		if !ok {
-
 			report.Fail(
 				"(missing)",
 				"deviceConstraints is required for custom deployment profiles.",
 			)
-
 			continue
 		}
 
-		rules, ok :=
-			deviceConstraints["eligibilityRules"].([]any)
-
+		rules, ok := deviceConstraints[fieldEligibilityRules].([]any)
 		if !ok || len(rules) == 0 {
-
 			report.Fail(
 				"0 rules",
 				"Custom deployment profiles MUST define at least one eligibility rule.",
 			)
-
 			continue
 		}
 
 		valid := true
 
-		for idx, ruleRaw := range rules {
-
+		for index, ruleRaw := range rules {
 			rule, ok := ruleRaw.(map[string]any)
-
 			if !ok {
 				valid = false
 
 				report.Fail(
-					fmt.Sprintf("rule %d", idx),
+					fmt.Sprintf("rule %d", index),
 					"Invalid eligibility rule.",
 				)
-
 				break
 			}
 
-			labelSelector, ok :=
-				rule["labelSelector"].(map[string]any)
-
+			labelSelector, ok := rule[fieldLabelSelector].(map[string]any)
 			if !ok {
-
 				valid = false
 
 				report.Fail(
-					fmt.Sprintf("rule %d", idx),
+					fmt.Sprintf("rule %d", index),
 					"Every eligibility rule MUST contain a labelSelector.",
 				)
-
 				break
 			}
 
-			expressions, ok :=
-				labelSelector["matchExpressions"].([]any)
-
+			expressions, ok := labelSelector[fieldMatchExpressions].([]any)
 			if !ok || len(expressions) == 0 {
-
 				valid = false
 
 				report.Fail(
-					fmt.Sprintf("rule %d", idx),
+					fmt.Sprintf("rule %d", index),
 					"labelSelector.matchExpressions MUST contain one or more expressions.",
 				)
-
 				break
 			}
 		}
 
 		if valid {
-
 			report.Pass(
 				fmt.Sprintf("%d rule(s)", len(rules)),
 				"Every eligibility rule defines a valid label selector.",
@@ -2658,28 +2495,25 @@ func ValidateLabelSelectors(
 	raw map[string]any,
 	report *ValidationReport,
 ) {
-	profiles, _ := raw["deploymentProfiles"].([]any)
-
+	profiles, _ := raw[fieldDeploymentProfiles].([]any)
 	foundLabelSelector := false
 
-	for pi, profileRaw := range profiles {
-
+	for profileIndex, profileRaw := range profiles {
 		profile, ok := profileRaw.(map[string]any)
 		if !ok {
 			continue
 		}
 
-		constraints, _ := profile["deviceConstraints"].(map[string]any)
-		rules, _ := constraints["eligibilityRules"].([]any)
+		constraints, _ := profile[fieldDeviceConstraints].(map[string]any)
+		rules, _ := constraints[fieldEligibilityRules].([]any)
 
-		for ri, ruleRaw := range rules {
-
+		for ruleIndex, ruleRaw := range rules {
 			rule, ok := ruleRaw.(map[string]any)
 			if !ok {
 				continue
 			}
 
-			selector, exists := rule["labelSelector"]
+			selector, exists := rule[fieldLabelSelector]
 			if !exists {
 				continue
 			}
@@ -2689,34 +2523,43 @@ func ValidateLabelSelectors(
 			labelSelector, ok := selector.(map[string]any)
 			if !ok {
 				report.Check(
-					"MARGO-APP-APPDESC-016",
-					fmt.Sprintf("Label selector key (profile %d, rule %d)", pi, ri),
+					crAppDesc016,
+					fmt.Sprintf(
+						"Label selector key (profile %d, rule %d)",
+						profileIndex,
+						ruleIndex,
+					),
 					"label",
 					"Exact device capability label key",
 				)
+
 				report.Fail(
 					"(invalid labelSelector)",
 					"labelSelector must be an object.",
 				)
 
 				report.Check(
-					"MARGO-APP-APPDESC-017",
-					fmt.Sprintf("Label selector value (profile %d, rule %d)", pi, ri),
+					crAppDesc017,
+					fmt.Sprintf(
+						"Label selector value (profile %d, rule %d)",
+						profileIndex,
+						ruleIndex,
+					),
 					"label",
 					"Supported label value type",
 				)
+
 				report.Fail(
 					"(invalid labelSelector)",
 					"labelSelector must be an object.",
 				)
+
 				continue
 			}
 
-			expressions, _ := labelSelector["matchExpressions"].([]any)
+			expressions, _ := labelSelector[fieldMatchExpressions].([]any)
 
-			// Empty matchExpressions is handled by APPDESC-018.
-			for ei, exprRaw := range expressions {
-
+			for exprIndex, exprRaw := range expressions {
 				expr, ok := exprRaw.(map[string]any)
 				if !ok {
 					continue
@@ -2724,15 +2567,16 @@ func ValidateLabelSelectors(
 
 				field := fmt.Sprintf(
 					"deploymentProfiles[%d].eligibilityRules[%d].labelSelector.matchExpressions[%d]",
-					pi, ri, ei,
+					profileIndex,
+					ruleIndex,
+					exprIndex,
 				)
 
-				key, _ := expr["key"].(string)
-				operator, _ := expr["operator"].(string)
+				key, _ := expr[fieldKey].(string)
+				operator, _ := expr[fieldOperator].(string)
 
-				// APPDESC-016
 				report.Check(
-					"MARGO-APP-APPDESC-016",
+					crAppDesc016,
 					field+".key",
 					"label",
 					"Exact device capability label dictionary key",
@@ -2741,14 +2585,14 @@ func ValidateLabelSelectors(
 				switch {
 				case key == "":
 					report.Mark(
-						"WARN",
+						statusWarn,
 						"(empty)",
 						"Label key is empty. Actual device label resolution was not verified.",
 					)
 
 				case strings.HasPrefix(key, "/"):
 					report.Mark(
-						"WARN",
+						statusWarn,
 						key,
 						"Key looks like a property JSON Pointer. Actual device label resolution was not verified.",
 					)
@@ -2760,17 +2604,15 @@ func ValidateLabelSelectors(
 					)
 				}
 
-				// APPDESC-017
 				report.Check(
-					"MARGO-APP-APPDESC-017",
+					crAppDesc017,
 					field,
 					"label value",
 					"String, number, boolean, or array of strings/numbers",
 				)
 
-				if operator == "ContainsAll" ||
-					operator == "ContainsAny" {
-
+				if operator == operatorContainsAll ||
+					operator == operatorContainsAny {
 					report.Fail(
 						operator,
 						"Label selectors cannot use object-array operators.",
@@ -2778,22 +2620,19 @@ func ValidateLabelSelectors(
 					continue
 				}
 
-				if _, exists := expr["itemSelector"]; exists {
-
+				if _, exists := expr[fieldItemSelector]; exists {
 					report.Fail(
-						"itemSelector",
+						fieldItemSelector,
 						"Label selectors cannot contain itemSelector.",
 					)
 					continue
 				}
 
-				values, hasValues := expr["values"].([]any)
-
+				values, hasValues := expr[fieldValues].([]any)
 				valid := true
 
 				if hasValues {
 					for _, value := range values {
-
 						switch value.(type) {
 						case string, int, int64, float64, bool:
 						default:
@@ -2818,31 +2657,29 @@ func ValidateLabelSelectors(
 		}
 	}
 
-	// No labelSelector in the Application Description.
 	if !foundLabelSelector {
-
 		report.Check(
-			"MARGO-APP-APPDESC-016",
+			crAppDesc016,
 			"Label selector key",
 			"label",
 			"Exact device capability label key",
 		)
 
 		report.Mark(
-			"N/A",
+			statusNA,
 			"no labelSelector",
 			"No labelSelector is declared in the Application Description.",
 		)
 
 		report.Check(
-			"MARGO-APP-APPDESC-017",
+			crAppDesc017,
 			"Label selector value",
 			"label",
 			"Supported device capability label value type",
 		)
 
 		report.Mark(
-			"N/A",
+			statusNA,
 			"no labelSelector",
 			"No labelSelector is declared in the Application Description.",
 		)
@@ -2853,7 +2690,7 @@ func ValidateCapacityConstraints(
 	raw map[string]any,
 	report *ValidationReport,
 ) {
-	profiles, _ := raw["deploymentProfiles"].([]any)
+	profiles, _ := raw[fieldDeploymentProfiles].([]any)
 
 	for index, profileRaw := range profiles {
 		profile, ok := profileRaw.(map[string]any)
@@ -2862,51 +2699,28 @@ func ValidateCapacityConstraints(
 		}
 
 		profileID, _ := profile["id"].(string)
-		constraints, _ := profile["deviceConstraints"].(map[string]any)
-		capacity, _ := constraints["capacityRequirements"].(map[string]any)
-		rules, _ := constraints["eligibilityRules"].([]any)
 
-		selectorCapacity := map[string]bool{}
+		constraints, _ := profile[fieldDeviceConstraints].(map[string]any)
+		capacity, _ := constraints[fieldCapacityRequirements].(map[string]any)
 
-		for _, ruleRaw := range rules {
-			rule, ok := ruleRaw.(map[string]any)
-			if !ok {
-				continue
-			}
-
-			selector, _ := rule["propertySelector"].(map[string]any)
-			expressions, _ := selector["matchExpressions"].([]any)
-
-			for _, exprRaw := range expressions {
-				expr, ok := exprRaw.(map[string]any)
-				if !ok {
-					continue
-				}
-
-				key, _ := expr["key"].(string)
-
-				switch {
-				case key == "/cpus" || strings.HasPrefix(key, "/cpus/"):
-					selectorCapacity["cpu"] = true
-				case key == "/memory":
-					selectorCapacity["memory"] = true
-				case key == "/storage":
-					selectorCapacity["storage"] = true
-				}
-			}
-		}
+		selectorCapacity := collectSelectorCapacity(constraints)
 
 		var overlaps []string
 
-		for _, name := range []string{"cpu", "memory", "storage"} {
+		for _, name := range []string{
+			capacityCPU,
+			capacityMemory,
+			capacityStorage,
+		} {
 			_, hasCapacity := capacity[name]
+
 			if hasCapacity && selectorCapacity[name] {
 				overlaps = append(overlaps, name)
 			}
 		}
 
 		report.Check(
-			"MARGO-APP-APPDESC-054",
+			crAppDesc054,
 			fmt.Sprintf("Capacity overlap (%s, %d)", profileID, index),
 			"capacity",
 			"Same capacity SHOULD NOT be expressed twice",
@@ -2914,16 +2728,19 @@ func ValidateCapacityConstraints(
 
 		if len(overlaps) > 0 {
 			report.Mark(
-				"WARN",
+				statusWarn,
 				strings.Join(overlaps, ", "),
 				"Capacity is defined through both capacityRequirements and propertySelector.",
 			)
 		} else {
-			report.Pass("none", "No duplicate capacity constraints found.")
+			report.Pass(
+				"none",
+				"No duplicate capacity constraints found.",
+			)
 		}
 
 		report.Check(
-			"MARGO-APP-APPDESC-056",
+			crAppDesc056,
 			"Capacity expression ("+profileID+")",
 			"capacity",
 			"MAY use capacityRequirements or propertySelector",
@@ -2932,11 +2749,11 @@ func ValidateCapacityConstraints(
 		var forms []string
 
 		if len(capacity) > 0 {
-			forms = append(forms, "capacityRequirements")
+			forms = append(forms, fieldCapacityRequirements)
 		}
 
 		if len(selectorCapacity) > 0 {
-			forms = append(forms, "propertySelector")
+			forms = append(forms, fieldPropertySelector)
 		}
 
 		if len(forms) == 0 {
@@ -2944,22 +2761,62 @@ func ValidateCapacityConstraints(
 		}
 
 		report.Mark(
-			"INFO",
+			statusInfo,
 			strings.Join(forms, " + "),
 			"Capacity constraint expression method.",
 		)
 	}
 }
 
+func collectSelectorCapacity(
+	constraints map[string]any,
+) map[string]bool {
+	result := make(map[string]bool)
+
+	rules, _ := constraints[fieldEligibilityRules].([]any)
+
+	for _, ruleRaw := range rules {
+		rule, ok := ruleRaw.(map[string]any)
+		if !ok {
+			continue
+		}
+
+		selector, _ := rule[fieldPropertySelector].(map[string]any)
+		expressions, _ := selector[fieldMatchExpressions].([]any)
+
+		for _, expressionRaw := range expressions {
+			expression, ok := expressionRaw.(map[string]any)
+			if !ok {
+				continue
+			}
+
+			key, _ := expression[fieldKey].(string)
+
+			switch {
+			case key == "/cpus" || strings.HasPrefix(key, "/cpus/"):
+				result[capacityCPU] = true
+
+			case key == "/memory":
+				result[capacityMemory] = true
+
+			case key == "/storage":
+				result[capacityStorage] = true
+			}
+		}
+	}
+
+	return result
+}
+
 func ValidateOptionalAppDescriptionFeatures(
 	raw map[string]any,
 	report *ValidationReport,
 ) {
-	profiles, _ := raw["deploymentProfiles"].([]any)
+	profiles, _ := raw[fieldDeploymentProfiles].([]any)
 
 	var customProfiles []string
 
-	for pi, profileRaw := range profiles {
+	for profileIndex, profileRaw := range profiles {
 		profile, ok := profileRaw.(map[string]any)
 		if !ok {
 			continue
@@ -2968,69 +2825,88 @@ func ValidateOptionalAppDescriptionFeatures(
 		profileID, _ := profile["id"].(string)
 		profileType, _ := profile["type"].(string)
 
-		if profileType == "custom" {
+		if profileType == deploymentTypeCustom {
 			customProfiles = append(customProfiles, profileID)
 		}
 
-		constraints, _ := profile["deviceConstraints"].(map[string]any)
-		rules, _ := constraints["eligibilityRules"].([]any)
-
-		for ri, ruleRaw := range rules {
-			rule, ok := ruleRaw.(map[string]any)
-			if !ok {
-				continue
-			}
-
-			_, hasProperty := rule["propertySelector"]
-			_, hasLabel := rule["labelSelector"]
-
-			selectorType := "none"
-
-			switch {
-			case hasProperty && hasLabel:
-				selectorType = "propertySelector + labelSelector"
-			case hasProperty:
-				selectorType = "propertySelector"
-			case hasLabel:
-				selectorType = "labelSelector"
-			}
-
-			report.Check(
-				"MARGO-APP-APPDESC-057",
-				fmt.Sprintf(
-					"Eligibility selectors (%s, profile %d, rule %d)",
-					profileID, pi, ri,
-				),
-				"eligibility",
-				"MAY contain propertySelector, labelSelector, or both",
-			)
-
-			report.Mark(
-				"INFO",
-				selectorType,
-				"Eligibility rule selector configuration.",
-			)
-		}
+		validateOptionalEligibilitySelectors(
+			profile,
+			profileID,
+			profileIndex,
+			report,
+		)
 	}
 
 	report.Check(
-		"MARGO-APP-APPDESC-059",
+		crAppDesc059,
 		"Custom deployment usage",
 		"deployment",
 		"MAY use custom deployment formats",
 	)
 
-	if len(customProfiles) > 0 {
+	if len(customProfiles) == 0 {
 		report.Mark(
-			"INFO",
-			strings.Join(customProfiles, ", "),
-			"Application declares custom deployment profiles.",
-		)
-	} else {
-		report.Mark(
-			"INFO",
+			statusInfo,
 			"none",
 			"Application does not declare a custom deployment profile.",
+		)
+		return
+	}
+
+	report.Mark(
+		statusInfo,
+		strings.Join(customProfiles, ", "),
+		"Application declares custom deployment profiles.",
+	)
+}
+
+func validateOptionalEligibilitySelectors(
+	profile map[string]any,
+	profileID string,
+	profileIndex int,
+	report *ValidationReport,
+) {
+	constraints, _ := profile[fieldDeviceConstraints].(map[string]any)
+	rules, _ := constraints[fieldEligibilityRules].([]any)
+
+	for ruleIndex, ruleRaw := range rules {
+		rule, ok := ruleRaw.(map[string]any)
+		if !ok {
+			continue
+		}
+
+		_, hasProperty := rule[fieldPropertySelector]
+		_, hasLabel := rule[fieldLabelSelector]
+
+		selectorType := "none"
+
+		switch {
+		case hasProperty && hasLabel:
+			selectorType = "propertySelector + labelSelector"
+
+		case hasProperty:
+			selectorType = fieldPropertySelector
+
+		case hasLabel:
+			selectorType = fieldLabelSelector
+		}
+
+		report.Check(
+			crAppDesc057,
+			fmt.Sprintf(
+				"Eligibility selectors (%s, profile %d, rule %d)",
+				profileID,
+				profileIndex,
+				ruleIndex,
+			),
+			"eligibility",
+			"MAY contain propertySelector, labelSelector, or both",
+		)
+
+		report.Mark(
+			statusInfo,
+			selectorType,
+			"Eligibility rule selector configuration.",
 		)
 	}
 }
