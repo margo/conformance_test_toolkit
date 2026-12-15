@@ -4325,6 +4325,191 @@
     ]
   },
   {
+    "id": "wfm-test-ca-svids",
+    "name": "The WFM Validates Client SVIDs Against Its Trust Bundle",
+    "description": "Needs the CTT mock MIS, as in the Trust Bundle scenario: start ctt-runner/wfm-supplier/scripts/mock_mis.js, point the WFM's MIS endpoint at it and its MIS TLS trust at the mock's tls-ca-cert.pem, and restart the WFM. The mock's bundle carries the real MIS trust anchors plus two CTT test CAs (EC and RSA). The CTT signs client SVIDs with them, each with its own client SPIFFE ID and exactly one defect, and calls GET /api/v1/deployments with each over a new mTLS connection. A valid SVID from the test CA must be accepted (else the scenario is NOT RUN: the WFM does not use the mock's bundle). RSA SVIDs signed with RSASSA-PSS and with PKCS#1 v1.5 must both be accepted (NOT RUN when the WFM takes no RSA at all). A broken signature, a leaf with cA true, a leaf with keyCertSign/cRLSign, a SPIFFE ID without a path, two URI SANs, another trust domain, a DNS name without a SPIFFE ID, and a leaf whose intermediate is only named in its AIA extension (the WFM must not fetch it) must each be refused: a TLS refusal or HTTP 401/403.",
+    "steps": [
+      {
+        "id": "wfm-testca-valid",
+        "name": "A Valid Client SVID From The CTT Test CA Is Accepted",
+        "crIds": [],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "testca": {
+          "leaf": "valid",
+          "expect": "accepted"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-testca-rsa",
+        "name": "RSA Client SVIDs Signed With RSASSA-PSS And PKCS#1 v1.5 Are Both Accepted",
+        "crIds": [
+          "MARGO-WFM-IDENT-011"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "testca": {
+          "leaf": "rsa",
+          "expect": "accepted"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-testca-bad-signature",
+        "name": "A Client SVID With A Broken Signature Is Refused",
+        "crIds": [
+          "MARGO-WFM-IDENT-010"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "testca": {
+          "leaf": "bad-signature",
+          "expect": "refused"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-testca-leaf-is-ca",
+        "name": "A Leaf SVID With cA True Is Refused",
+        "crIds": [
+          "MARGO-WFM-IDENT-016",
+          "MARGO-WFM-IDENT-017"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "testca": {
+          "leaf": "leaf-is-ca",
+          "expect": "refused"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-testca-key-cert-sign",
+        "name": "A Leaf SVID With keyCertSign Or cRLSign Is Refused",
+        "crIds": [
+          "MARGO-WFM-IDENT-016",
+          "MARGO-WFM-IDENT-022"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "testca": {
+          "leaf": "key-cert-sign",
+          "expect": "refused"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-testca-root-path",
+        "name": "A Leaf SVID Whose SPIFFE ID Has No Path Is Refused",
+        "crIds": [
+          "MARGO-WFM-IDENT-016",
+          "MARGO-WFM-IDENT-018"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "testca": {
+          "leaf": "root-path",
+          "expect": "refused"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-testca-two-uri-sans",
+        "name": "A Leaf SVID With Two URI SANs Is Refused",
+        "crIds": [
+          "MARGO-WFM-IDENT-016",
+          "MARGO-WFM-IDENT-019"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "testca": {
+          "leaf": "two-uri-sans",
+          "expect": "refused"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-testca-other-domain",
+        "name": "A Client SVID For Another Trust Domain Is Refused",
+        "crIds": [
+          "MARGO-WFM-IDENT-013",
+          "MARGO-WFM-IDENT-113",
+          "MARGO-WFM-IDENT-122"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "testca": {
+          "leaf": "other-domain",
+          "expect": "refused"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-testca-dns-only",
+        "name": "A Certificate With A DNS Name And No SPIFFE ID Is Refused",
+        "crIds": [
+          "MARGO-WFM-IDENT-020"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "testca": {
+          "leaf": "dns-only",
+          "expect": "refused"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-testca-aia-only",
+        "name": "An SVID Whose Intermediate Is Only Reachable Through AIA Is Refused",
+        "crIds": [
+          "MARGO-WFM-IDENT-021"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "testca": {
+          "leaf": "aia-only",
+          "expect": "refused"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      }
+    ],
+    "crIds": [
+      "MARGO-WFM-IDENT-010",
+      "MARGO-WFM-IDENT-011",
+      "MARGO-WFM-IDENT-013",
+      "MARGO-WFM-IDENT-016",
+      "MARGO-WFM-IDENT-017",
+      "MARGO-WFM-IDENT-018",
+      "MARGO-WFM-IDENT-019",
+      "MARGO-WFM-IDENT-020",
+      "MARGO-WFM-IDENT-021",
+      "MARGO-WFM-IDENT-022",
+      "MARGO-WFM-IDENT-113",
+      "MARGO-WFM-IDENT-122"
+    ]
+  },
+  {
     "id": "wfm-otel-observability",
     "name": "OTEL Observability — WFM Accepts Device with otelCollector Capability",
     "description": "The otelCollector capability: the WFM accepts a device that reports a collector and one that reports none, and rejects a value that is not a boolean. Whether telemetry reaches the WFM's observability backend is not checked here.",

@@ -2121,6 +2121,92 @@ async function performMisStep(step) {
   return { method: 'GET', endpoint: check === 'accept-discovery' ? DISCOVERY_PATH : BUNDLE_PATH, bodyText: '', response, responseSource: { _mis: verdict } };
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// step.testca = { leaf, expect }: the WFM as an SVID verifier, checked with
+// client SVIDs the CTT signs with its test CA (in the mock MIS bundle, so the
+// WFM must point its MIS endpoint at mock_mis.js). Each leaf carries the CTT's
+// own client SPIFFE ID and exactly one defect; expect "accepted" or "refused".
+//   valid            precondition: accepted (else the scenario is NOT RUN)
+//   rsa-pss/rsa-pkcs1 RSA test CA signing with PSS / PKCS#1 v1.5 (leaf "rsa":
+//                    both accepted, or both refused = WFM takes no RSA, NOT RUN)
+//   bad-signature    last signature byte flipped
+//   leaf-is-ca       basicConstraints cA true
+//   key-cert-sign    keyUsage keyCertSign + cRLSign
+//   root-path        spiffe://<trust domain> without a path
+//   two-uri-sans     a second URI SAN
+//   other-domain     spiffe://ctt-other.example/<own path>
+//   dns-only         a DNS SAN and no URI SAN
+//   aia-only         signed by an intermediate the client does not send; its
+//                    AIA caIssuers names the mock's /ctt/aia/intermediate.der
+// ─────────────────────────────────────────────────────────────────────────────
+const CRAFTED_DIR = path.join(MOCK_MIS_DIR, 'crafted');
+function craftLeaf(name) {
+  fs.mkdirSync(CRAFTED_DIR, { recursive: true });
+  const f = (x) => path.join(CRAFTED_DIR, `${name}-${x}`);
+  const ssl = (...a) => execFileSync('openssl', a, { stdio: 'ignore' });
+  const rsa = name.startsWith('rsa-');
+  const ca = path.join(MOCK_MIS_DIR, rsa ? 'test-ca-rsa' : 'test-ca');
+  const id = ownSpiffeId;
+  const domainPath = id.replace(/^spiffe:\/\/[^/]+/, '');
+  const san = { 'root-path': `URI:${id.replace(domainPath, '')}`, 'two-uri-sans': `URI:${id},URI:${id}/second`,
+    'other-domain': `URI:spiffe://ctt-other.example${domainPath}`, 'dns-only': 'DNS:localhost' }[name] || `URI:${id}`;
+  let issuer = { cert: `${ca}-cert.pem`, key: `${ca}-key.pem` };
+  let ext = `subjectAltName=${san}\nbasicConstraints=critical,CA:${name === 'leaf-is-ca' ? 'TRUE' : 'FALSE'}\n` +
+    `keyUsage=critical,digitalSignature${name === 'key-cert-sign' ? ',keyCertSign,cRLSign' : ''}\nextendedKeyUsage=clientAuth\n`;
+  if (name === 'aia-only') {
+    // Intermediate CA under the test CA; published only through AIA.
+    const ik = path.join(CRAFTED_DIR, 'aia-intermediate-key.pem'), ic = path.join(CRAFTED_DIR, 'aia-intermediate-cert.pem');
+    ssl('ecparam', '-name', 'prime256v1', '-genkey', '-noout', '-out', ik);
+    ssl('req', '-new', '-key', ik, '-out', f('i.csr'), '-subj', '/O=Margo CTT/CN=CTT AIA-only intermediate');
+    fs.writeFileSync(f('i.ext'), 'basicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign\n');
+    ssl('x509', '-req', '-in', f('i.csr'), '-CA', issuer.cert, '-CAkey', issuer.key, '-CAcreateserial', '-days', '2', '-out', ic, '-extfile', f('i.ext'));
+    ssl('x509', '-in', ic, '-outform', 'DER', '-out', path.join(CRAFTED_DIR, 'aia-intermediate.der'));
+    issuer = { cert: ic, key: ik };
+    ext += `authorityInfoAccess=caIssuers;URI:${mockMis().origin}/ctt/aia/intermediate.der\n`;
+  }
+  if (rsa) ssl('genrsa', '-out', f('key.pem'), '2048');
+  else ssl('ecparam', '-name', 'prime256v1', '-genkey', '-noout', '-out', f('key.pem'));
+  ssl('req', '-new', '-key', f('key.pem'), '-out', f('csr'), '-subj', '/O=Margo CTT/CN=CTT crafted SVID');
+  fs.writeFileSync(f('ext'), ext);
+  ssl('x509', '-req', '-in', f('csr'), '-CA', issuer.cert, '-CAkey', issuer.key, '-CAcreateserial', '-days', '1', '-sha256',
+    ...(name === 'rsa-pss' ? ['-sigopt', 'rsa_padding_mode:pss', '-sigopt', 'rsa_pss_saltlen:-1'] : []), '-out', f('cert.pem'), '-extfile', f('ext'));
+  let cert = fs.readFileSync(f('cert.pem'), 'utf8');
+  if (name === 'bad-signature') {
+    const der = Buffer.from(cert.replace(/-----[^-]+-----|\s/g, ''), 'base64');
+    der[der.length - 1] ^= 0x01;
+    cert = `-----BEGIN CERTIFICATE-----\n${der.toString('base64').match(/.{1,64}/g).join('\n')}\n-----END CERTIFICATE-----\n`;
+  }
+  return { cert, key: fs.readFileSync(f('key.pem'), 'utf8'), ca: miafIdentity.ca };
+}
+async function craftedAccepted(name) {
+  const r = await request('GET', `${miafUrl}/api/v1/deployments`, { Accept: 'application/vnd.margo.manifest.v1+json' }, '', craftLeaf(name));
+  return { ok: ANSWERED(r), how: r.transportError || r.error || `HTTP ${r.status}` };
+}
+async function performTestCaStep(step) {
+  const { leaf } = step.testca;
+  let verdict;
+  if (!mockMis() || !fs.existsSync(path.join(MOCK_MIS_DIR, 'test-ca-key.pem')) || !fs.existsSync(path.join(MOCK_MIS_DIR, 'test-ca-rsa-key.pem'))) {
+    verdict = { notRun: 'the CTT test CA is missing: start ctt-runner/wfm-supplier/scripts/mock_mis.js and point the WFM\'s MIS endpoint at it', blockScenario: true };
+  } else if (leaf === 'valid') {
+    const r = await craftedAccepted('valid');
+    verdict = r.ok ? {} : { notRun: `the WFM refused a valid client SVID from the CTT test CA (${r.how}): it does not use the CTT mock MIS Trust Bundle (point its MIS endpoint at mock_mis.js and wait one refresh)`, blockScenario: true };
+  } else if (leaf === 'rsa') {
+    const [pss, pkcs1] = [await craftedAccepted('rsa-pss'), await craftedAccepted('rsa-pkcs1')];
+    verdict = pss.ok && pkcs1.ok ? {}
+      : !pss.ok && !pkcs1.ok ? { notRun: `the WFM refused RSA client SVIDs signed with both RSASSA-PSS and PKCS#1 v1.5 (${pss.how}): it does not accept RSA from peers` }
+      : { failure: `the WFM accepts RSA but refused the ${pss.ok ? 'PKCS#1 v1.5' : 'RSASSA-PSS'}-signed client SVID (${(pss.ok ? pkcs1 : pss).how})` };
+  } else {
+    const mark = leaf === 'aia-only' ? ((await misCall('GET', '/ctt/journal?since=0')) || { last: 0 }).last : 0;
+    const r = await craftedAccepted(leaf);
+    const fetched = leaf === 'aia-only' && (((await misCall('GET', `/ctt/journal?since=${mark}`)) || { requests: [] }).requests)
+      .some((e) => e.path === '/ctt/aia/intermediate.der');
+    verdict = r.ok ? { failure: `the WFM accepted a client SVID with the defect "${leaf}" (HTTP 200)${fetched ? '; it fetched the intermediate through AIA' : ''}` }
+      : fetched ? { failure: `the WFM refused the SVID but fetched its intermediate through AIA (out-of-band retrieval)` } : {};
+  }
+  const response = { status: 200, headers: {}, body: '' };
+  return { method: 'GET', endpoint: '/api/v1/deployments', bodyText: '', response, responseSource: { _testca: verdict } };
+}
+
 async function performConnectionStep(step) {
   const { kind } = step.connection;
   let verdict;
@@ -2424,7 +2510,7 @@ async function runStep(scenario, step) {
     // the WFM's HTTP API — see performOrasStep(). Everything else (poll,
     // validations, extract_context, reporting) is unchanged.
     const performStep = step.oras ? performOrasStep : step.connection ? performConnectionStep
-      : step.mis ? performMisStep : performHTTPStep;
+      : step.mis ? performMisStep : step.testca ? performTestCaStep : performHTTPStep;
 
     // step.poll = { interval_seconds, timeout_seconds, until: [validations] }
     // Re-issues this step's request on an interval until every validation in
@@ -2521,6 +2607,7 @@ async function runStep(scenario, step) {
     const history = step.manifest_history ? manifestHistory(response, responseSource)
       : step.connection ? responseSource._connection
       : step.mis ? responseSource._mis
+      : step.testca ? responseSource._testca
       : step.problem_types_seen ? vendorProblemTypes()
       : step.transient_seen ? transientResponses(step.transient_seen) : {};
     const notRunReason = history.notRun || (

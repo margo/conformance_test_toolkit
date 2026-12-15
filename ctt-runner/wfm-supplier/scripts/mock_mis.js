@@ -13,6 +13,9 @@
 //   GET /ctt/journal?since=N              requests received (method, path, Accept,
 //                                         If-None-Match, status, time)
 //   PUT /ctt/mode  {"mode": "<name>"}     how the endpoints answer (see MODES)
+//   GET /ctt/aia/intermediate.der         the intermediate CA the runner names in
+//                                         the AIA extension of a crafted SVID; a
+//                                         WFM that fetches it is journalled (IDENT-021)
 //
 // Two more listeners, used only by their modes: plain HTTP on port+1 (http-uri)
 // and HTTPS on port+2 with a certificate from a CA the WFM was not given
@@ -47,10 +50,11 @@ if (!HOST) {
 // ── Certificates (openssl, created once) ─────────────────────────────────────
 const isIp = /^[0-9.]+$|:/.test(HOST);
 function openssl(...args) { execFileSync('openssl', args, { stdio: 'ignore' }); }
-function ensureCa(name, cn) {
+function ensureCa(name, cn, rsa = false) {
   const cert = path.join(DIR, `${name}-cert.pem`), key = path.join(DIR, `${name}-key.pem`);
   if (!fs.existsSync(cert)) {
-    openssl('ecparam', '-name', 'prime256v1', '-genkey', '-noout', '-out', key);
+    if (rsa) openssl('genrsa', '-out', key, '2048');
+    else openssl('ecparam', '-name', 'prime256v1', '-genkey', '-noout', '-out', key);
     openssl('req', '-new', '-x509', '-days', '3650', '-key', key, '-out', cert, '-subj', `/O=Margo CTT/CN=${cn}`,
       '-addext', 'basicConstraints=critical,CA:TRUE', '-addext', 'keyUsage=critical,keyCertSign,cRLSign');
   }
@@ -73,6 +77,8 @@ fs.mkdirSync(DIR, { recursive: true });
 const tlsCa = ensureCa('tls-ca', 'CTT mock MIS TLS CA');
 const server = ensureServerCert(tlsCa);
 const testCa = ensureCa('test-ca', 'CTT test CA (crafted SVIDs)');
+// RSA test CA: the runner signs client SVIDs with RSASSA-PSS and PKCS#1 v1.5 (IDENT-011).
+const testCaRsa = ensureCa('test-ca-rsa', 'CTT RSA test CA (crafted SVIDs)', true);
 // Server certificates the WFM must refuse (IDENT-038/039/046/060).
 const untrustedCa = ensureCa('untrusted-ca', 'CTT CA not given to the WFM');
 const serverCerts = {
@@ -95,6 +101,7 @@ function jwkOf(cert) {
 const realAnchors = pemCerts(path.join(CERT_DIR, 'svid-ca.pem')).filter((c) => c.ca);
 if (!realAnchors.length) { console.error(`no CA certificate in ${path.join(CERT_DIR, 'svid-ca.pem')} (run Setup MIAF Identity first)`); process.exit(2); }
 const testAnchor = pemCerts(testCa.cert)[0];
+const testAnchors = [testAnchor, pemCerts(testCaRsa.cert)[0]];
 const ownSvid = pemCerts(path.join(CERT_DIR, 'svid-cert.pem'))[0];
 const trustDomain = (/URI:spiffe:\/\/([^/,\s]+)/.exec(ownSvid.subjectAltName || '') || [])[1];
 const origin = `https://${isIp && HOST.includes(':') ? `[${HOST}]` : HOST}:${PORT}`;
@@ -103,7 +110,7 @@ const hostPort = (port) => `${isIp && HOST.includes(':') ? `[${HOST}]` : HOST}:$
 const BUNDLE_PATH = '/.well-known/spiffe/bundle.json';
 let sequence = 1;
 const MODES = {
-  normal: 'real MIS anchors + CTT test CA',
+  normal: 'real MIS anchors + CTT test CAs (EC and RSA)',
   'test-ca-only': 'bundle with only the CTT test CA (the real anchors are gone)',
   extras: 'real anchors + test CA, plus a jwt-svid key and unknown fields (bundle and discovery)',
   'no-anchors': 'bundle with only a jwt-svid key, no X.509 anchor',
@@ -128,7 +135,7 @@ function bundle() {
     extras: [...[...realAnchors, testAnchor].map((c) => ({ ...jwkOf(c), 'x-ctt-unknown': true })), jwtKey],
     'no-anchors': [jwtKey],
     unusable: [{ ...jwkOf(testAnchor), x5c: [Buffer.from('not a certificate').toString('base64')] }],
-  }[mode] || [...realAnchors, testAnchor].map(jwkOf);
+  }[mode] || [...realAnchors, ...testAnchors].map(jwkOf);
   return { spiffe_sequence: sequence, spiffe_refresh_hint: REFRESH_HINT, keys, ...(mode === 'extras' ? { 'x-ctt-unknown': { a: 1 } } : {}) };
 }
 function discovery() {
@@ -186,6 +193,13 @@ function serveMis(req, res) {
 
 const app = https.createServer(secureContext(server), (req, res) => {
   const p = req.url.split('?')[0];
+  if (p === '/ctt/aia/intermediate.der') {
+    const der = path.join(DIR, 'crafted', 'aia-intermediate.der');
+    record(req, fs.existsSync(der) ? 200 : 404);
+    if (!fs.existsSync(der)) return send(res, 404, undefined);
+    res.writeHead(200, { 'Content-Type': 'application/pkix-cert', Connection: 'close' });
+    return res.end(fs.readFileSync(der));
+  }
   if (p === '/ctt/journal' && req.method === 'GET') {
     const since = Number(new URL(req.url, origin).searchParams.get('since') || 0);
     return send(res, 200, { last: seq, mode, refreshHint: REFRESH_HINT, requests: journal.filter((e) => e.seq > since) });

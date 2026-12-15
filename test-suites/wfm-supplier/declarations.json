@@ -246,22 +246,6 @@
       "belongsTo": "SVID issuer"
     },
     {
-      "id": "MARGO-WFM-IDENT-010",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "A component that validates SVIDs MUST validate every algorithm it accepts from peers.",
-      "check": "Certificate checks inside the WFM.",
-      "needs": "CTT test CA in the WFM's Trust Bundle"
-    },
-    {
-      "id": "MARGO-WFM-IDENT-011",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "A component that accepts RSA from peers MUST accept both RSASSA-PSS and RSASSA-PKCS1-v1.5 signatures on certificates.",
-      "check": "Certificate checks inside the WFM.",
-      "needs": "CTT test CA in the WFM's Trust Bundle"
-    },
-    {
       "id": "MARGO-WFM-IDENT-012",
       "strength": "MUST",
       "kind": "declared",
@@ -269,70 +253,6 @@
       "note": "Keys the WFM generates itself (for example for its certificate signing request). Nothing of it is visible on the wire.",
       "answer": "",
       "evidence": ""
-    },
-    {
-      "id": "MARGO-WFM-IDENT-013",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "A verifier MUST read the SPIFFE ID from the leaf certificate URI SAN to determine the peer Trust Domain and reject the SVID unless that Trust Domain is its own.",
-      "check": "Certificate checks inside the WFM.",
-      "needs": "CTT test CA in the WFM's Trust Bundle"
-    },
-    {
-      "id": "MARGO-WFM-IDENT-016",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "A verifier MUST enforce the SPIFFE X.509-SVID leaf constraints and reject any SVID that violates them, at validation as well as issuance.",
-      "check": "Certificate checks inside the WFM.",
-      "needs": "CTT test CA in the WFM's Trust Bundle"
-    },
-    {
-      "id": "MARGO-WFM-IDENT-017",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "A verifier MUST reject a leaf SVID whose basic-constraints cA is not false.",
-      "check": "Certificate checks inside the WFM.",
-      "needs": "CTT test CA in the WFM's Trust Bundle"
-    },
-    {
-      "id": "MARGO-WFM-IDENT-018",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "A verifier MUST reject a leaf SVID whose SPIFFE ID does not use the spiffe scheme with a non-root path.",
-      "check": "Certificate checks inside the WFM.",
-      "needs": "CTT test CA in the WFM's Trust Bundle"
-    },
-    {
-      "id": "MARGO-WFM-IDENT-019",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "A verifier MUST reject a leaf SVID that does not carry exactly one URI SAN.",
-      "check": "Certificate checks inside the WFM.",
-      "needs": "CTT test CA in the WFM's Trust Bundle"
-    },
-    {
-      "id": "MARGO-WFM-IDENT-020",
-      "strength": "MUST NOT",
-      "kind": "planned",
-      "requirement": "DNS hostname matching MUST NOT override the SPIFFE ID when establishing SVID identity.",
-      "check": "Certificate checks inside the WFM.",
-      "needs": "CTT test CA in the WFM's Trust Bundle"
-    },
-    {
-      "id": "MARGO-WFM-IDENT-021",
-      "strength": "MUST NOT",
-      "kind": "planned",
-      "requirement": "A verifier MUST NOT rely on AIA fetching or other out-of-band intermediate retrieval.",
-      "check": "Certificate checks inside the WFM.",
-      "needs": "CTT test CA in the WFM's Trust Bundle"
-    },
-    {
-      "id": "MARGO-WFM-IDENT-022",
-      "strength": "MUST NOT",
-      "kind": "planned",
-      "requirement": "A verifier MUST reject a leaf SVID with keyCertSign or cRLSign set, since these MUST NOT be set in key usage.",
-      "check": "Certificate checks inside the WFM.",
-      "needs": "CTT test CA in the WFM's Trust Bundle"
     },
     {
       "id": "MARGO-WFM-IDENT-023",
@@ -601,22 +521,6 @@
       "requirement": "A principal MUST authenticate the first HTTPS retrieval of the discovery document and trustBundleUri per initial trust bootstrap.",
       "check": "How the WFM fetches, checks and refreshes its Trust Bundle from the MIS.",
       "needs": "CTT mock MIS"
-    },
-    {
-      "id": "MARGO-WFM-IDENT-113",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "A verifier MUST determine the peer Trust Domain from the SPIFFE ID.",
-      "check": "Certificate checks inside the WFM.",
-      "needs": "CTT test CA in the WFM's Trust Bundle"
-    },
-    {
-      "id": "MARGO-WFM-IDENT-122",
-      "strength": "MUST NOT",
-      "kind": "planned",
-      "requirement": "A verifier MUST NOT trust an SVID whose Trust Domain is not the verifier's own.",
-      "check": "Certificate checks inside the WFM.",
-      "needs": "CTT test CA in the WFM's Trust Bundle"
     },
     {
       "id": "MARGO-WFM-IDENT-124",

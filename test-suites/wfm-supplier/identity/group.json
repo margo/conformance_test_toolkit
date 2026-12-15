@@ -75,6 +75,17 @@
     "wfm-mis-tls-untrusted-ca",
     "wfm-mis-tls-wrong-name",
     "wfm-mis-trust-domain-mismatch",
+    "wfm-test-ca-svids",
+    "wfm-testca-aia-only",
+    "wfm-testca-bad-signature",
+    "wfm-testca-dns-only",
+    "wfm-testca-key-cert-sign",
+    "wfm-testca-leaf-is-ca",
+    "wfm-testca-other-domain",
+    "wfm-testca-root-path",
+    "wfm-testca-rsa",
+    "wfm-testca-two-uri-sans",
+    "wfm-testca-valid",
     "wfm-trust-bundle-client"
   ]
 }
