@@ -1924,6 +1924,19 @@ async function removedClientCheck(step) {
 //   check "accept-bundle"    IDENT-074: bundle requested in application/json
 //   check "refresh-hint"     IDENT-076: bundle refreshed at spiffe_refresh_hint
 //   check "refresh-not-deferred" IDENT-068: Cache-Control/304 do not defer it
+// Fault modes (step.mis.mode; the mock answers in that mode for one step, then
+// goes back to normal). The CTT's own SVID chains to a real MIS anchor, so a
+// fresh mTLS request with it shows which bundle the WFM validates against:
+//   check "adopts"     bundle with only the test CA: own SVID must be refused
+//                      (anchors replaced, not merged); the other bundle checks
+//                      are NOT RUN when this shows no effect
+//   check "accepted"   bundle the WFM must adopt (extras): own SVID accepted again
+//   check "kept"       bundle the WFM must reject: own SVID still accepted
+//   check "refused"    MIS TLS the WFM must refuse: failed handshakes, no request
+//   check "not-followed" trustBundleUri the WFM must not use: no request on that port
+//   check "fallback"   discovery 404: the bundle is still fetched
+//   check "retry-after" 503 + Retry-After 45: next attempt not before ~45 s
+//   check "offline"    MIS unavailable: own SVID still accepted (cached bundle)
 // ─────────────────────────────────────────────────────────────────────────────
 const MOCK_MIS_DIR = path.join(certDir, 'mock-mis');
 const DISCOVERY_PATH = '/.well-known/margo';
@@ -1938,7 +1951,9 @@ function misCall(method, urlPath, body) {
   const mis = mockMis();
   const u = new URL(mis.origin + urlPath);
   return new Promise((resolve) => {
-    const req = https.request({ hostname: u.hostname, port: u.port, path: u.pathname + u.search, method, ca: mis.ca, timeout: 10000,
+    // The CTT's control channel to its own mock: during the TLS modes the mock
+    // presents certificates that are meant to fail, so it is not verified here.
+    const req = https.request({ hostname: u.hostname, port: u.port, path: u.pathname + u.search, method, rejectUnauthorized: false, timeout: 10000,
       headers: body ? { 'Content-Type': 'application/json' } : {} }, (res) => {
       const chunks = [];
       res.on('data', (c) => chunks.push(c));
@@ -1970,6 +1985,94 @@ async function refreshObservation(journal) {
   const gaps = times.slice(1).map((t, i) => t - times[i]);
   refreshSample = { hint, gaps, count: times.length };
   return refreshSample;
+}
+
+const misSetMode = (mode) => misCall('PUT', '/ctt/mode', { mode });
+async function misWait(seconds, pred) {
+  const deadline = Date.now() + seconds * 1000;
+  let j = null;
+  do {
+    await sleep(3000);
+    j = (await misCall('GET', '/ctt/journal?since=0')) || j;
+    if (j && pred(j.requests)) return j.requests;
+  } while (Date.now() < deadline);
+  return j ? j.requests : [];
+}
+async function ownSvidAccepted() {
+  const r = await request('GET', `${miafUrl}/api/v1/deployments`, { Accept: 'application/vnd.margo.manifest.v1+json' }, '', miafIdentity);
+  return { ok: ANSWERED(r), how: r.transportError || r.error || `HTTP ${r.status}` };
+}
+let bundleSwapSeen = null; // result of check "adopts"
+async function misFaultCheck(check, mode, hint) {
+  const window = hint * 2 + 15;
+  const mainPort = Number(new URL(mockMis().origin).port);
+  let mark = 0;
+  const inMode = (es, m = mode) => es.filter((e) => e.seq > mark && e.mode === m);
+  const bundleOk = (es, m = mode) => inMode(es, m).some((e) => e.path === BUNDLE_PATH && e.status === 200 && e.port === mainPort);
+  try {
+    // "accepted" starts from the test-CA-only bundle, so the CTT's SVID is
+    // accepted again only if the WFM adopts the new bundle.
+    if (check === 'accepted' && bundleSwapSeen) {
+      mark = (await misCall('GET', '/ctt/journal?since=0')).last;
+      await misSetMode('test-ca-only');
+      await misWait(window, (es) => bundleOk(es, 'test-ca-only'));
+    }
+    mark = (await misCall('GET', '/ctt/journal?since=0')).last;
+    await misSetMode(mode);
+    if (['adopts', 'accepted', 'kept'].includes(check)) {
+      if (check !== 'adopts' && !bundleSwapSeen) return { notRun: 'the WFM did not act on a changed Trust Bundle (check "adopts"), so keeping or adopting a bundle cannot be seen' };
+      const es = await misWait(window, bundleOk);
+      if (!bundleOk(es)) return { notRun: `the WFM fetched no Trust Bundle from the mock in ${window} s` };
+      await sleep(2000);
+      const own = await ownSvidAccepted();
+      if (check === 'adopts') {
+        bundleSwapSeen = !own.ok;
+        return own.ok ? { failure: `after fetching a bundle with only the CTT test CA, the WFM still accepted the CTT's SVID (${own.how}), which chains only to the replaced real anchors: anchors were merged, or the bundle was not used` } : {};
+      }
+      if (check === 'accepted') return own.ok ? {} : { failure: `the WFM did not adopt a valid bundle carrying a jwt-svid key and unknown fields: the CTT's SVID, refused under the previous test-CA-only bundle, is still refused (${own.how})` };
+      return own.ok ? {} : { failure: `after fetching this bundle the WFM refused the CTT's SVID (${own.how}): it validates against a bundle it must reject` };
+    }
+    if (check === 'refused') {
+      const es = await misWait(window, (x) => inMode(x).length > 0);
+      const hits = inMode(es).filter((e) => !e.tlsError);
+      if (hits.length) return { failure: `the WFM completed the TLS handshake and sent ${hits.map((e) => `${e.method} ${e.path}`).join(', ')}` };
+      return inMode(es).length ? {} : { notRun: `the WFM made no connection to the mock in ${window} s` };
+    }
+    if (check === 'not-followed') {
+      const port = mainPort + (mode === 'http-uri' ? 1 : 2);
+      const es = await misWait(window, (x) => inMode(x).some((e) => e.port === port && !e.tlsError));
+      const followed = inMode(es).filter((e) => e.port === port && !e.tlsError);
+      if (followed.length) return { failure: `the WFM fetched ${followed[0].path} from ${mode === 'http-uri' ? 'http' : 'https'}://…:${port} (status ${followed[0].status})` };
+      return inMode(es).some((e) => e.path === DISCOVERY_PATH && e.status === 200) ? {} : { notRun: `the WFM fetched no discovery document in ${window} s` };
+    }
+    if (check === 'fallback') {
+      const es = await misWait(window, bundleOk);
+      if (bundleOk(es)) return {};
+      return inMode(es).some((e) => e.path === DISCOVERY_PATH) ? { failure: `the discovery document was not found and the WFM fetched no Trust Bundle in ${window} s (no fallback to a configured bundle URI)` }
+        : { notRun: `the WFM made no MIS request in ${window} s` };
+    }
+    if (check === 'retry-after') {
+      const firstOf = (es) => inMode(es).find((e) => e.path === BUNDLE_PATH && e.status === 503);
+      let es = await misWait(window, (x) => !!firstOf(x));
+      const first = firstOf(es);
+      if (!first) return { notRun: `the WFM fetched no Trust Bundle in ${window} s` };
+      es = await misWait(60, (x) => inMode(x).some((e) => e.path === BUNDLE_PATH && e.seq > first.seq));
+      const next = inMode(es).find((e) => e.path === BUNDLE_PATH && e.seq > first.seq);
+      return next && next.ts - first.ts < 40 ? { failure: `the bundle answered 503 with Retry-After: 45 and the WFM tried again after ${(next.ts - first.ts).toFixed(0)} s` } : {};
+    }
+    if (check === 'offline') {
+      const es = await misWait(window, (x) => inMode(x).filter((e) => e.status === 503).length >= 2);
+      if (!inMode(es).some((e) => e.status === 503)) return { notRun: `the WFM made no MIS request in ${window} s` };
+      const own = await ownSvidAccepted();
+      return own.ok ? {} : { failure: `while the MIS was unavailable the WFM refused the CTT's SVID (${own.how}): no cached Trust Bundle` };
+    }
+    return { failure: `unknown mis check ${check}` };
+  } finally {
+    // Back to normal, and wait until the WFM holds the normal bundle again.
+    const back = (await misCall('GET', '/ctt/journal?since=0')).last;
+    await misSetMode('normal');
+    await misWait(window, (es) => es.some((e) => e.seq > back && e.mode === 'normal' && e.path === BUNDLE_PATH && e.status === 200));
+  }
 }
 
 async function performMisStep(step) {
@@ -2008,6 +2111,8 @@ async function performMisStep(step) {
         const longest = Math.max(...gaps);
         verdict = longest > hint * 2 ? { failure: `the WFM waited ${longest.toFixed(0)} s between bundle refreshes although spiffe_refresh_hint is ${hint} s (the bundle carries Cache-Control: max-age=86400 and an ETag)` } : {};
       }
+    } else if (step.mis.mode) {
+      verdict = await misFaultCheck(check, step.mis.mode, journal.refreshHint);
     } else {
       verdict = { failure: `unknown mis check ${check}` };
     }

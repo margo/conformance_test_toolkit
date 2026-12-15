@@ -59,9 +59,22 @@
     "wfm-identity-trust-bundle",
     "wfm-mis-accept-bundle",
     "wfm-mis-accept-discovery",
+    "wfm-mis-bundle-extras",
+    "wfm-mis-bundle-no-anchors",
+    "wfm-mis-bundle-replaced",
+    "wfm-mis-bundle-unusable",
+    "wfm-mis-discovery-fallback",
     "wfm-mis-fetches",
+    "wfm-mis-http-bundle-uri",
+    "wfm-mis-offline",
+    "wfm-mis-other-origin",
     "wfm-mis-refresh-hint",
     "wfm-mis-refresh-not-deferred",
+    "wfm-mis-retry-after",
+    "wfm-mis-tls-bundle-ca",
+    "wfm-mis-tls-untrusted-ca",
+    "wfm-mis-tls-wrong-name",
+    "wfm-mis-trust-domain-mismatch",
     "wfm-trust-bundle-client"
   ]
 }

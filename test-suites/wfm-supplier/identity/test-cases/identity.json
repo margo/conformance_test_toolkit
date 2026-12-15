@@ -1128,7 +1128,7 @@
   {
     "id": "wfm-trust-bundle-client",
     "name": "The WFM As A Trust Bundle And Discovery Client",
-    "description": "Needs the CTT mock MIS: start ctt-runner/wfm-supplier/scripts/mock_mis.js --host <address the WFM reaches this host by>, point the WFM's MIS endpoint at it and its MIS TLS trust at the mock's tls-ca-cert.pem (cert folder, mock-mis/), and restart the WFM. The mock serves the discovery document and a SPIFFE bundle with the real MIS trust anchors (so the run works as usual), spiffe_refresh_hint 20 s, an ETag and Cache-Control: max-age=86400. The CTT reads the mock's request journal: the WFM must ask for application/json, refresh the bundle at the refresh hint, and not let HTTP caching defer that refresh. NOT RUN when the WFM fetches nothing from the mock.",
+    "description": "Needs the CTT mock MIS: start ctt-runner/wfm-supplier/scripts/mock_mis.js --host <address the WFM reaches this host by>, point the WFM's MIS endpoint at it and its MIS TLS trust at the mock's tls-ca-cert.pem (cert folder, mock-mis/), and restart the WFM. The mock serves the discovery document and a SPIFFE bundle with the real MIS trust anchors (so the run works as usual), spiffe_refresh_hint 20 s, an ETag and Cache-Control: max-age=86400. The CTT reads the mock's request journal: the WFM must ask for application/json, refresh the bundle at the refresh hint, and not let HTTP caching defer that refresh. NOT RUN when the WFM fetches nothing from the mock. Then the mock answers in one fault mode per step and goes back to normal (the WFM must fetch the normal bundle again before the next step). The CTT's own SVID chains only to a real MIS anchor, so a fresh mTLS request with it shows which bundle the WFM validates against: a bundle with only the CTT test CA must make the WFM refuse it (anchors replaced), a valid bundle with a jwt-svid key and unknown fields must then be adopted (the CTT's SVID is accepted again), and a bundle without X.509 anchors, an unusable one or one for another trust domain must leave the current bundle in use. MIS TLS from a CA the WFM was not given, for another DNS name, or from the CTT test CA (in the bundle) must be refused; an http:// trustBundleUri and one on another origin must not be followed; discovery 404 should fall back to the operator-configured Trust Bundle URI (configure it as the mock's /.well-known/spiffe/bundle.json for the run); a 503 with Retry-After: 45 should not be retried sooner; while the MIS is unavailable the cached bundle should stay in use. The bundle checks are NOT RUN when the bundle swap shows no effect.",
     "steps": [
       {
         "id": "wfm-mis-fetches",
@@ -1202,13 +1202,250 @@
         "expected_status": 200,
         "validations": [],
         "extract_context": {}
+      },
+      {
+        "id": "wfm-mis-bundle-replaced",
+        "name": "A Retrieved Trust Bundle Replaces The Current Anchors",
+        "crIds": [
+          "MARGO-WFM-IDENT-067"
+        ],
+        "method": "GET",
+        "endpoint": "/.well-known/spiffe/bundle.json",
+        "mis": {
+          "check": "adopts",
+          "mode": "test-ca-only"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-mis-bundle-extras",
+        "name": "A Bundle With A jwt-svid Key And Unknown Fields Is Adopted",
+        "crIds": [
+          "MARGO-WFM-IDENT-057",
+          "MARGO-WFM-IDENT-059",
+          "MARGO-WFM-IDENT-064"
+        ],
+        "method": "GET",
+        "endpoint": "/.well-known/spiffe/bundle.json",
+        "mis": {
+          "check": "accepted",
+          "mode": "extras"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-mis-bundle-no-anchors",
+        "name": "A Bundle Without X.509 Anchors Is Rejected And The Current Bundle Kept",
+        "crIds": [
+          "MARGO-WFM-IDENT-062",
+          "MARGO-WFM-IDENT-063",
+          "MARGO-WFM-IDENT-065"
+        ],
+        "method": "GET",
+        "endpoint": "/.well-known/spiffe/bundle.json",
+        "mis": {
+          "check": "kept",
+          "mode": "no-anchors"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-mis-bundle-unusable",
+        "name": "An Unusable Bundle Is Rejected (Fail Closed)",
+        "crIds": [
+          "MARGO-WFM-IDENT-066",
+          "MARGO-WFM-IDENT-110"
+        ],
+        "method": "GET",
+        "endpoint": "/.well-known/spiffe/bundle.json",
+        "mis": {
+          "check": "kept",
+          "mode": "unusable"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-mis-trust-domain-mismatch",
+        "name": "A Discovery Document For Another Trust Domain Is Not Used",
+        "crIds": [
+          "MARGO-WFM-IDENT-073"
+        ],
+        "method": "GET",
+        "endpoint": "/.well-known/spiffe/bundle.json",
+        "mis": {
+          "check": "kept",
+          "mode": "other-domain"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-mis-tls-untrusted-ca",
+        "name": "MIS TLS From A CA Outside The Initial Trust Is Refused",
+        "crIds": [
+          "MARGO-WFM-IDENT-033",
+          "MARGO-WFM-IDENT-034",
+          "MARGO-WFM-IDENT-038",
+          "MARGO-WFM-IDENT-044"
+        ],
+        "method": "GET",
+        "endpoint": "/.well-known/spiffe/bundle.json",
+        "mis": {
+          "check": "refused",
+          "mode": "untrusted-ca"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-mis-tls-wrong-name",
+        "name": "MIS TLS Certificate For Another Name Is Refused",
+        "crIds": [
+          "MARGO-WFM-IDENT-039"
+        ],
+        "method": "GET",
+        "endpoint": "/.well-known/spiffe/bundle.json",
+        "mis": {
+          "check": "refused",
+          "mode": "wrong-name"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-mis-tls-bundle-ca",
+        "name": "The Trust Bundle Does Not Replace MIS TLS Validation",
+        "crIds": [
+          "MARGO-WFM-IDENT-046"
+        ],
+        "method": "GET",
+        "endpoint": "/.well-known/spiffe/bundle.json",
+        "mis": {
+          "check": "refused",
+          "mode": "bundle-ca-cert"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-mis-http-bundle-uri",
+        "name": "A trustBundleUri With http Is Rejected",
+        "crIds": [
+          "MARGO-WFM-IDENT-061"
+        ],
+        "method": "GET",
+        "endpoint": "/.well-known/spiffe/bundle.json",
+        "mis": {
+          "check": "not-followed",
+          "mode": "http-uri"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-mis-other-origin",
+        "name": "A trustBundleUri On Another Origin Needs The Initial Trust",
+        "crIds": [
+          "MARGO-WFM-IDENT-060"
+        ],
+        "method": "GET",
+        "endpoint": "/.well-known/spiffe/bundle.json",
+        "mis": {
+          "check": "not-followed",
+          "mode": "other-origin"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-mis-discovery-fallback",
+        "name": "Discovery Not Found Falls Back To The Configured Bundle URI",
+        "crIds": [
+          "MARGO-WFM-MGMT-104"
+        ],
+        "method": "GET",
+        "endpoint": "/.well-known/spiffe/bundle.json",
+        "mis": {
+          "check": "fallback",
+          "mode": "discovery-404"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-mis-retry-after",
+        "name": "Bundle Retrieval Honours Retry-After",
+        "crIds": [
+          "MARGO-WFM-MGMT-105"
+        ],
+        "method": "GET",
+        "endpoint": "/.well-known/spiffe/bundle.json",
+        "mis": {
+          "check": "retry-after",
+          "mode": "retry-after"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-mis-offline",
+        "name": "The Cached Bundle Is Used While The MIS Is Unavailable",
+        "crIds": [
+          "MARGO-WFM-IDENT-077"
+        ],
+        "method": "GET",
+        "endpoint": "/.well-known/spiffe/bundle.json",
+        "mis": {
+          "check": "offline",
+          "mode": "down"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
       }
     ],
     "crIds": [
+      "MARGO-WFM-IDENT-033",
+      "MARGO-WFM-IDENT-034",
+      "MARGO-WFM-IDENT-038",
+      "MARGO-WFM-IDENT-039",
+      "MARGO-WFM-IDENT-044",
+      "MARGO-WFM-IDENT-046",
+      "MARGO-WFM-IDENT-057",
+      "MARGO-WFM-IDENT-059",
+      "MARGO-WFM-IDENT-060",
+      "MARGO-WFM-IDENT-061",
+      "MARGO-WFM-IDENT-062",
+      "MARGO-WFM-IDENT-063",
+      "MARGO-WFM-IDENT-064",
+      "MARGO-WFM-IDENT-065",
+      "MARGO-WFM-IDENT-066",
+      "MARGO-WFM-IDENT-067",
       "MARGO-WFM-IDENT-068",
       "MARGO-WFM-IDENT-070",
+      "MARGO-WFM-IDENT-073",
       "MARGO-WFM-IDENT-074",
-      "MARGO-WFM-IDENT-076"
+      "MARGO-WFM-IDENT-076",
+      "MARGO-WFM-IDENT-077",
+      "MARGO-WFM-IDENT-110",
+      "MARGO-WFM-MGMT-104",
+      "MARGO-WFM-MGMT-105"
     ]
   }
 ]
