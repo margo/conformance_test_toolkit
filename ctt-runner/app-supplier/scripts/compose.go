@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/opencontainers/go-digest"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
@@ -38,10 +39,18 @@ const (
 	annotationImageAuthors     = "org.opencontainers.image.authors"
 	annotationImageDescription = "org.opencontainers.image.description"
 
-	// Limits for reading a Compose Archive in memory.
-	maxComposeArchive = 64 << 20
-	maxComposeFile    = 8 << 20
+	// Limits for reading a Compose Archive in memory. Reaching one is not
+	// evidence of non-conformance, so the archive checks are NOT RUN.
+	maxComposeArchive   = 64 << 20  // downloaded (compressed) archive
+	maxComposeFile      = 8 << 20   // one file kept for inspection
+	maxComposeExpanded  = 256 << 20 // all entries, uncompressed
+	maxComposeEntries   = 10000     // tar entries
+	composeFetchTimeout = 30 * time.Second
 )
+
+// errComposeLimit marks an archive the CTT did not read to the end because
+// it reached one of the limits above.
+var errComposeLimit = errors.New("Compose Archive validation limit reached")
 
 // composeSpecSchema is the Compose Specification JSON schema, pinned to
 // compose-spec/compose-spec commit 6b3a2a93e77c30ded1aa8264307e74d1208a6eae
@@ -193,8 +202,16 @@ func validateComposeComponent(
 
 	archive, err := readComposeArchive(data)
 
+	if errors.Is(err, errComposeLimit) {
+		notRunArchive(report, name, err.Error())
+		return
+	}
+
 	if err != nil {
-		notRunArchive(report, name, "the Compose Archive is not a gzip-compressed tar: "+err.Error())
+		// The layer is declared as tar+gzip but cannot be read as one.
+		composeRow(report, "MARGO-APP-REG-018, MARGO-APP-REG-022", "Compose Archive content", name, "Readable gzip-compressed tar")
+		fail(report, err.Error(), "The Compose Archive layer is not a readable gzip-compressed tar archive.")
+		notRunArchive(report, name, "the Compose Archive cannot be read")
 		return
 	}
 
@@ -456,7 +473,7 @@ func fetchComposeArchive(
 ) ([]byte, error) {
 
 	if layer.Size > maxComposeArchive {
-		return nil, fmt.Errorf("the Compose Archive is %d bytes; the CTT reads at most %d", layer.Size, maxComposeArchive)
+		return nil, fmt.Errorf("%w: the Compose Archive is %d bytes; the CTT reads at most %d", errComposeLimit, layer.Size, maxComposeArchive)
 	}
 
 	dgst, err := digest.Parse(layer.Digest)
@@ -465,8 +482,11 @@ func fetchComposeArchive(
 		return nil, fmt.Errorf("invalid layer digest %q", layer.Digest)
 	}
 
+	ctx, cancel := context.WithTimeout(context.Background(), composeFetchTimeout)
+	defer cancel()
+
 	rc, err := repo.Blobs().Fetch(
-		context.Background(),
+		ctx,
 		ocispec.Descriptor{MediaType: layer.MediaType, Digest: dgst, Size: layer.Size},
 	)
 
@@ -518,7 +538,11 @@ func readComposeArchive(
 
 	defer gz.Close()
 
-	tr := tar.NewReader(gz)
+	// Counts the uncompressed bytes of all entries, including the ones
+	// tar.Reader skips, so a small archive cannot expand without limit.
+	expanded := &io.LimitedReader{R: gz, N: maxComposeExpanded + 1}
+	tr := tar.NewReader(expanded)
+	entries := 0
 
 	a := &composeArchive{
 		files: map[string][]byte{},
@@ -529,12 +553,21 @@ func readComposeArchive(
 
 		h, err := tr.Next()
 
+		if expanded.N <= 0 {
+			return nil, fmt.Errorf("%w: the archive expands to more than %d MiB", errComposeLimit, maxComposeExpanded>>20)
+		}
+
 		if errors.Is(err, io.EOF) {
 			break
 		}
 
 		if err != nil {
 			return nil, err
+		}
+
+		entries++
+		if entries > maxComposeEntries {
+			return nil, fmt.Errorf("%w: the archive has more than %d entries", errComposeLimit, maxComposeEntries)
 		}
 
 		// A pax global header (git archive writes one) is metadata, not an entry.
@@ -739,7 +772,7 @@ func validateArchiveLayout(
 	if len(wrong) > 0 {
 		fail(report, strings.Join(wrong, ", "), "The Compose file MUST be named compose.yaml; compose.yml, docker-compose.yaml and docker-compose.yml are not valid.")
 	} else {
-		pass(report, "compose.yaml", "No other Compose file name is used.")
+		pass(report, "no other name", "None of compose.yml, docker-compose.yaml or docker-compose.yml is used. The presence of compose.yaml is judged by REG-027.")
 	}
 
 	// REG-040: top-level directory name SHOULD match the component name.
