@@ -334,14 +334,11 @@ func ValidateRegistry(
 			),
 		)
 
-		report.Check(
-			"MARGO-APP-REG-001, MARGO-APP-REG-005, MARGO-APP-REG-003",
+		report.MarkEach(
+			registryPackageIDs,
 			"Application Registry checks",
 			"registry",
 			"Manifest retrievable",
-		)
-
-		report.Mark(
 			"NOT RUN",
 			"-",
 			"Not run because the manifest could not be retrieved.",
@@ -503,7 +500,7 @@ func validateManifestConstraints(
 
 	// REG-011
 	report.Check(
-		"MARGO-APP-REG-011, CAND-APP-REG-003",
+		"MARGO-APP-REG-011",
 		"manifest.artifactType",
 		"manifest",
 		artifactTypeApp,
@@ -552,13 +549,6 @@ func validateManifestConstraints(
 	}
 
 	// REG-012
-	report.Check(
-		"MARGO-APP-REG-012, CAND-APP-REG-004",
-		"manifest.layers (Application Description)",
-		"manifest",
-		"Exactly one layer of mediaType "+mediaTypeDescription,
-	)
-
 	descriptions := 0
 
 	for _, l := range manifest.Layers {
@@ -566,6 +556,33 @@ func validateManifestConstraints(
 			descriptions++
 		}
 	}
+
+	report.Check(
+		"MARGO-APP-REG-012",
+		"manifest.layers (Application Description)",
+		"manifest",
+		"The Application Description layer has mediaType "+mediaTypeDescription,
+	)
+
+	if descriptions > 0 {
+		report.Pass(
+			mediaTypeDescription,
+			"The Application Description layer uses the Margo media type.",
+		)
+	} else {
+		report.Fail(
+			"no layer",
+			"The layer for the Application Description file MUST use mediaType "+mediaTypeDescription+".",
+		)
+	}
+
+	// CAND-APP-REG-004
+	report.Check(
+		"CAND-APP-REG-004",
+		"manifest.layers (Application Description)",
+		"manifest",
+		"Exactly one layer of mediaType "+mediaTypeDescription,
+	)
 
 	if descriptions == 1 {
 		report.Pass(
@@ -579,53 +596,15 @@ func validateManifestConstraints(
 		)
 	}
 
-	// REG-013 / REG-014 / REG-015 / REG-016
-	report.Check(
-		"MARGO-APP-REG-013,MARGO-APP-REG-014,MARGO-APP-REG-015,MARGO-APP-REG-016",
-		"manifest.layers (resource media types)",
-		"manifest",
-		"application/vnd.margo.app.<icon|descriptionFile|licenseFile|releaseNotes>.v1+<format>",
-	)
-
-	var badTypes []string
-
-	for _, l := range manifest.Layers {
-
-		if l.MediaType != mediaTypeDescription &&
-			!resourceMediaType.MatchString(l.MediaType) {
-
-			badTypes = append(
-				badTypes,
-				fmt.Sprintf(
-					"%s (%s)",
-					layerTitle(l),
-					l.MediaType,
-				),
-			)
-		}
-	}
-
-	if len(badTypes) == 0 {
-
-		report.Pass(
-			fmt.Sprintf("%d layer(s)", len(manifest.Layers)),
-			"Every resource layer carries a Margo-specific media type.",
-		)
-
-	} else {
-
-		report.Fail(
-			strings.Join(badTypes, "; "),
-			"Each resource layer MUST be marked with the Margo media type of its kind of resource.",
-		)
-	}
+	// REG-013 / REG-014 / REG-015 / REG-016: one row per kind of resource.
+	validateResourceMediaTypes(manifest, raw, report)
 
 	// REG-010
 	report.Check(
-		"MARGO-APP-REG-010, CAND-APP-REG-005",
+		"MARGO-APP-REG-010",
 		"manifest.layers (resources of the Application Description)",
 		"manifest",
-		"Each file in metadata.catalog.application is a layer with the media type of its kind",
+		"Each file in metadata.catalog.application is a layer of the manifest",
 	)
 
 	resources := catalogResources(raw)
@@ -638,13 +617,8 @@ func validateManifestConstraints(
 
 		for _, l := range manifest.Layers {
 
-			m := resourceMediaType.FindStringSubmatch(
-				l.MediaType,
-			)
-
-			if m != nil &&
-				m[1] == kind &&
-				layerTitle(l) == file {
+			// The media type of the layer is judged by REG-013 to REG-016.
+			if layerTitle(l) == file {
 
 				found = true
 				break
@@ -681,7 +655,7 @@ func validateManifestConstraints(
 
 		report.Fail(
 			strings.Join(missing, "; "),
-			"Each Application Package part (file) MUST be listed as an element of the layers array, with the media type of its kind.",
+			"Each Application Package part (file) MUST be listed as an element of the layers array.",
 		)
 	}
 
@@ -1095,4 +1069,79 @@ func orMissing(
 	}
 
 	return s
+}
+
+// registryPackageIDs are the Application Registry requirements checked on the
+// Application Package manifest after it was retrieved (REG-003).
+var registryPackageIDs = []string{
+	"MARGO-APP-REG-001", "MARGO-APP-REG-002", "MARGO-APP-REG-004",
+	"MARGO-APP-REG-005", "MARGO-APP-REG-006", "MARGO-APP-REG-007",
+	"MARGO-APP-REG-008", "MARGO-APP-REG-009", "MARGO-APP-REG-010",
+	"MARGO-APP-REG-011", "MARGO-APP-REG-012", "MARGO-APP-REG-013",
+	"MARGO-APP-REG-014", "MARGO-APP-REG-015", "MARGO-APP-REG-016",
+	"MARGO-APP-REG-019",
+}
+
+// resourceRequirement maps each kind of resource to the requirement on the
+// media type of its layer.
+var resourceRequirement = []struct {
+	kind string
+	crID string
+}{
+	{"icon", "MARGO-APP-REG-013"},
+	{"descriptionFile", "MARGO-APP-REG-014"},
+	{"licenseFile", "MARGO-APP-REG-015"},
+	{"releaseNotes", "MARGO-APP-REG-016"},
+}
+
+// validateResourceMediaTypes checks, for each resource of the Application
+// Description, that its layer uses application/vnd.margo.app.<kind>.v1+<format>.
+func validateResourceMediaTypes(
+	manifest *Manifest,
+	raw map[string]any,
+	report *ValidationReport,
+) {
+
+	resources := catalogResources(raw)
+
+	for _, r := range resourceRequirement {
+
+		expected := "application/vnd.margo.app." + r.kind + ".v1+<format>"
+
+		report.Check(
+			r.crID,
+			"manifest.layers ("+r.kind+")",
+			"manifest",
+			expected,
+		)
+
+		file, ok := resources[r.kind]
+
+		if !ok {
+			report.Mark("N/A", "-", "The Application Description has no "+r.kind+".")
+			continue
+		}
+
+		var layer *Descriptor
+
+		for i := range manifest.Layers {
+			if layerTitle(manifest.Layers[i]) == file {
+				layer = &manifest.Layers[i]
+				break
+			}
+		}
+
+		if layer == nil {
+			report.Mark("NOT RUN", file, "No layer holds "+file+" (see MARGO-APP-REG-010).")
+			continue
+		}
+
+		m := resourceMediaType.FindStringSubmatch(layer.MediaType)
+
+		if m != nil && m[1] == r.kind {
+			report.Pass(layer.MediaType, "The "+r.kind+" layer uses the Margo media type of its kind.")
+		} else {
+			report.Fail(file+" ("+orMissing(layer.MediaType)+")", "The layer for the "+r.kind+" MUST use mediaType "+expected+".")
+		}
+	}
 }

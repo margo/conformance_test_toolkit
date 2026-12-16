@@ -11,9 +11,8 @@
   "id": {
     "type": "string",
     "required": true,
-    "regex": "^[a-z0-9-]{1,200}$",
     "displayName": "id",
-    "expected": "lowercase letters, numbers and dashes only, max length=200"
+    "expected": "Required (non-empty)"
   },
 
   "metadata.name": {
@@ -83,7 +82,6 @@
   "deploymentProfiles.components.name": {
     "type": "string",
     "required": true,
-    "regex": "^[a-z0-9-]+$",
     "displayName": "component.name",
     "expected": "Required (non-empty)"
   },
@@ -215,14 +213,6 @@
   "minItems": 1,
   "displayName": "configuration.section.settings",
   "expected": "At least one setting"
-},
-"parameters.targets": {
-  "type": "array",
-  "required": true,
-  "parent": "parameters",
-  "minItems": 1,
-  "displayName": "parameter.targets",
-  "expected": "At least one target"
 },
 "matchExpressions.in-notin.values": {
   "type": "operatorValidation",

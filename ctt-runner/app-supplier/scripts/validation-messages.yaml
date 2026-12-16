@@ -1,5 +1,5 @@
 apiVersion:
-  crId: MARGO-APP-APPDESC-001, CAND-APP-APPDESC-001
+  crId: MARGO-APP-APPDESC-001
   check:
     datatype: string
     expected: v1
@@ -12,20 +12,20 @@ apiVersion:
     invalid: API version MUST be v1.
 
 id:
-  crId: MARGO-APP-APPDESC-002, MARGO-APP-APPDESC-048, MARGO-APP-APPDESC-049, CAND-APP-APPDESC-002
+  crId: MARGO-APP-APPDESC-002
   check:
     datatype: string
-    expected: lowercase letters, numbers and dashes only, max length=200
+    expected: Required (non-empty)
 
   pass:
-    description: Application identifier conforms to the required naming convention.
+    description: The Application Description includes id.
 
   fail:
     missing: Application identifier is required but was not provided.
     invalid: Application identifier does not conform to the required naming convention.
 
 metadata.name:
-  crId: MARGO-APP-APPDESC-005, MARGO-APP-APPDESC-003
+  crId: MARGO-APP-APPDESC-005
   check:
     datatype: string
     expected: Required (non-empty)
@@ -87,7 +87,7 @@ deploymentProfiles:
     missing: At least one deployment profile is required.
 
 deploymentProfiles.type:
-  crId: MARGO-APP-APPDESC-010, MARGO-APP-APPDESC-043
+  crId: MARGO-APP-APPDESC-010
   check:
     datatype: string
     expected: helm | compose | custom
@@ -124,13 +124,13 @@ deploymentProfiles.components:
     missing: Deployment profile does not contain any component definitions.
 
 deploymentProfiles.components.name:
-  crId: MARGO-APP-APPDESC-030,MARGO-APP-APPDESC-053, CAND-APP-APPDESC-010
+  crId: MARGO-APP-APPDESC-030
   check:
     datatype: string
     expected: Required (non-empty)
 
   pass:
-    description: Component configuration conforms to the defined specification.
+    description: The component includes name.
 
   fail:
     missing: Component name is required but was not provided.
@@ -149,7 +149,7 @@ deploymentProfiles.components.properties:
     missing: Component configuration properties are not defined.
 
 deploymentProfiles.components.properties.repository:
-  crId: MARGO-APP-APPDESC-032, MARGO-APP-EXT-002
+  crId: MARGO-APP-APPDESC-032
   check:
     datatype: string
     expected: Repository URL required
@@ -223,7 +223,7 @@ configuration.sections.settings.schema:
     invalid: Referenced schema is not defined.
 
 parameters.targets.components:
-  crId: MARGO-APP-APPDESC-035, MARGO-APP-APPDESC-037
+  crId: MARGO-APP-APPDESC-037
   check:
     datatype: reference
     expected: Must match a deployment component
@@ -297,7 +297,7 @@ matchExpressions.key:
     missing: Match expression key is required but was not provided.
 
 matchExpressions.operator:
-  crId: MARGO-APP-APPDESC-019, CAND-APP-APPDESC-009
+  crId: MARGO-APP-APPDESC-019
   check:
     datatype: string
     expected: Required (non-empty)
@@ -331,18 +331,6 @@ configuration.sections.settings:
 
   fail:
     missing: Configuration section must contain one or more settings.
-
-parameters.targets:
-  crId: MARGO-APP-APPDESC-035
-  check:
-    datatype: array
-    expected: At least one target
-
-  pass:
-    description: Parameter targets conform to the specification.
-
-  fail:
-    missing: Parameter targets are required.
 
 matchExpressions.in-notin.values:
   crId: MARGO-APP-APPDESC-020
@@ -481,7 +469,7 @@ matchExpressions.contains.matchExpressions:
     missing: itemSelector.matchExpressions must contain one or more expressions.
 
 extensions.name:
-  crId: MARGO-APP-EXT-003, MARGO-APP-EXT-004, MARGO-APP-EXT-005
+  crId: MARGO-APP-EXT-003
   check:
     datatype: string
     expected: x-[a-z][a-z0-9-]*

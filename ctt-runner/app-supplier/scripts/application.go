@@ -150,7 +150,15 @@ func ValidateAppDescription(
 
 	references := BuildReferences(raw)
 
-	for path, rule := range rules {
+	// Sorted, so that the report lists the rows in the same order every run.
+	paths := make([]string, 0, len(rules))
+	for path := range rules {
+		paths = append(paths, path)
+	}
+	sort.Strings(paths)
+
+	for _, path := range paths {
+		rule := rules[path]
 		values := GetValues(raw, path)
 
 		validateRule(
@@ -184,6 +192,7 @@ func ValidateAppDescription(
 	ValidateOptionalAppDescriptionFeatures(raw, report)
 	ValidateExtensionOptionalNames(raw, report)
 	ValidateOptionalNameDashes(raw, report)
+	ValidateRequirementRows(raw, report)
 
 	return nil
 }
@@ -287,6 +296,10 @@ func resolveCapabilityType(pointer string) (string, string) {
 		if exists {
 			return fieldType, "known"
 		}
+
+		// The rc.3 schema allows other fields in these entries; they match
+		// only if the device reports them.
+		return "", "unknown"
 	}
 
 	return "", "invalid"
@@ -327,7 +340,6 @@ func ValidatePropertySelectors(
 				}
 
 				key, _ := expr[fieldKey].(string)
-				operator, _ := expr[fieldOperator].(string)
 
 				field := fmt.Sprintf(
 					"deploymentProfiles[%d].eligibilityRules[%d].propertySelector.matchExpressions[%d]",
@@ -359,14 +371,8 @@ func ValidatePropertySelectors(
 						"Property selector does not resolve to a supported capability value.",
 					)
 
-				case kind == "array[object]" &&
-					operator != operatorContainsAll &&
-					operator != operatorContainsAny:
-					report.Mark(
-						statusWarn,
-						key,
-						"Array of objects should use ContainsAll or ContainsAny.",
-					)
+				// The operator on an array of objects is judged by
+				// CAND-APP-APPDESC-009 (requirement_rows.go).
 
 				default:
 					report.Pass(
@@ -1366,10 +1372,6 @@ func ValidateExtensions(
 	report *ValidationReport,
 	messages map[string]ValidationMessage,
 ) {
-	extensionRegex := regexp.MustCompile(
-		`^x-[a-z][a-z0-9-]*-extensions$`,
-	)
-
 	var walkExtensions func(any)
 
 	walkExtensions = func(node any) {
@@ -1387,21 +1389,7 @@ func ValidateExtensions(
 
 		for key, value := range fields {
 			if strings.HasPrefix(key, extensionPrefix) {
-				msgName := messages["extensions.name"]
-
-				check(
-					report,
-					msgName.CRID,
-					key,
-					msgName.Check.Datatype,
-					msgName.Check.Expected,
-				)
-
-				if !extensionRegex.MatchString(key) {
-					fail(report, key, msgName.Fail.Invalid)
-				} else {
-					pass(report, key, msgName.Pass.Description)
-				}
+				validateExtensionName(report, key)
 
 				msgValue := messages["extensions.value"]
 
@@ -1700,131 +1688,143 @@ func ValidateCustomProfiles(
 		}
 
 		for _, component := range profile.Components {
+			validateCustomComponent(component, report)
 
-			report.Check(
-				crAppDesc045+", "+crExt001,
+			// MARGO-APP-EXT-001 states the same requirement as APPDESC-045.
+			report.RepeatLast(crExt001)
+		}
+	}
+}
+
+// validateCustomComponent checks that the workload artifact of one component
+// of a custom deployment profile is packaged in OCI blobs (MARGO-APP-APPDESC-045).
+func validateCustomComponent(
+	component Component,
+	report *ValidationReport,
+) {
+
+	report.Check(
+		crAppDesc045,
+		fmt.Sprintf(
+			"Custom component '%s'",
+			component.Name,
+		),
+		"custom deployment",
+		"OCI artifact manifest with at least one retrievable blob",
+	)
+
+	if err := ValidateOCIComponent(component); err != nil {
+		report.Fail(
+			component.Name,
+			err.Error(),
+		)
+		return
+	}
+
+	repository, _ := component.Properties[fieldRepository].(string)
+	revision, _ := component.Properties[fieldRevision].(string)
+
+	reference := strings.TrimPrefix(
+		repository,
+		schemeOCI,
+	) + ":" + revision
+
+	repo, err := newRepository(reference)
+	if err != nil {
+		report.Fail(
+			component.Name,
+			err.Error(),
+		)
+		return
+	}
+
+	body, err := fetchManifest(repo)
+	if err != nil {
+		report.Fail(
+			component.Name,
+			err.Error(),
+		)
+		return
+	}
+
+	var manifest Manifest
+
+	if err := json.Unmarshal(body, &manifest); err != nil {
+		report.Fail(
+			component.Name,
+			"Invalid OCI manifest: "+err.Error(),
+		)
+		return
+	}
+
+	if len(manifest.Layers) == 0 {
+		report.Fail(
+			component.Name+": 0 OCI layers",
+			"Custom deployment workload artifacts MUST be packaged in an OCI blob.",
+		)
+		return
+	}
+
+	var problems []string
+
+	for _, layer := range manifest.Layers {
+
+		blob, err := fetchBlob(repo, layer)
+
+		if err != nil {
+			problems = append(
+				problems,
 				fmt.Sprintf(
-					"Custom component '%s'",
-					component.Name,
+					"%s: blob not retrievable: %v",
+					layer.Digest,
+					err,
 				),
-				"custom deployment",
-				"OCI artifact manifest with at least one retrievable blob",
 			)
+			continue
+		}
 
-			if err := ValidateOCIComponent(component); err != nil {
-				report.Fail(
-					component.Name,
-					err.Error(),
-				)
-				continue
-			}
+		actualDigest := sha256Digest(blob)
 
-			repository, _ := component.Properties[fieldRepository].(string)
-			revision, _ := component.Properties[fieldRevision].(string)
-
-			reference := strings.TrimPrefix(
-				repository,
-				schemeOCI,
-			) + ":" + revision
-
-			repo, err := newRepository(reference)
-			if err != nil {
-				report.Fail(
-					component.Name,
-					err.Error(),
-				)
-				continue
-			}
-
-			body, err := fetchManifest(repo)
-			if err != nil {
-				report.Fail(
-					component.Name,
-					err.Error(),
-				)
-				continue
-			}
-
-			var manifest Manifest
-
-			if err := json.Unmarshal(body, &manifest); err != nil {
-				report.Fail(
-					component.Name,
-					"Invalid OCI manifest: "+err.Error(),
-				)
-				continue
-			}
-
-			if len(manifest.Layers) == 0 {
-				report.Fail(
-					component.Name+": 0 OCI layers",
-					"Custom deployment workload artifacts MUST be packaged in an OCI blob.",
-				)
-				continue
-			}
-
-			var problems []string
-
-			for _, layer := range manifest.Layers {
-
-				blob, err := fetchBlob(repo, layer)
-
-				if err != nil {
-					problems = append(
-						problems,
-						fmt.Sprintf(
-							"%s: blob not retrievable: %v",
-							layer.Digest,
-							err,
-						),
-					)
-					continue
-				}
-
-				actualDigest := sha256Digest(blob)
-
-				if actualDigest != layer.Digest {
-					problems = append(
-						problems,
-						fmt.Sprintf(
-							"%s: digest mismatch (actual %s)",
-							layer.Digest,
-							actualDigest,
-						),
-					)
-				}
-
-				if int64(len(blob)) != layer.Size {
-					problems = append(
-						problems,
-						fmt.Sprintf(
-							"%s: size mismatch (expected %d, actual %d)",
-							layer.Digest,
-							layer.Size,
-							len(blob),
-						),
-					)
-				}
-			}
-
-			if len(problems) > 0 {
-				report.Fail(
-					component.Name+": "+strings.Join(problems, "; "),
-					"Custom deployment OCI artifact contains missing or invalid blobs.",
-				)
-				continue
-			}
-
-			report.Pass(
+		if actualDigest != layer.Digest {
+			problems = append(
+				problems,
 				fmt.Sprintf(
-					"%s: %d verified OCI blob(s)",
-					component.Name,
-					len(manifest.Layers),
+					"%s: digest mismatch (actual %s)",
+					layer.Digest,
+					actualDigest,
 				),
-				"Custom deployment workload artifacts are packaged in retrievable OCI blobs.",
+			)
+		}
+
+		if int64(len(blob)) != layer.Size {
+			problems = append(
+				problems,
+				fmt.Sprintf(
+					"%s: size mismatch (expected %d, actual %d)",
+					layer.Digest,
+					layer.Size,
+					len(blob),
+				),
 			)
 		}
 	}
+
+	if len(problems) > 0 {
+		report.Fail(
+			component.Name+": "+strings.Join(problems, "; "),
+			"Custom deployment OCI artifact contains missing or invalid blobs.",
+		)
+		return
+	}
+
+	report.Pass(
+		fmt.Sprintf(
+			"%s: %d verified OCI blob(s)",
+			component.Name,
+			len(manifest.Layers),
+		),
+		"Custom deployment workload artifacts are packaged in retrievable OCI blobs.",
+	)
 }
 
 func ValidateExtensionPlacement(
@@ -2234,6 +2234,18 @@ func ValidateHelmChartAPIVersion(
 
 	report.Pass("v2", "Helm chart uses API version v2.")
 }
+
+// chartRelPath shows a file of a pulled chart as <chart>/<path>, without the
+// temporary folder the chart was pulled into.
+func chartRelPath(chartDir string, path string) string {
+	rel, err := filepath.Rel(filepath.Dir(chartDir), path)
+	if err != nil {
+		return path
+	}
+
+	return filepath.ToSlash(rel)
+}
+
 func ValidateHelmLookup(
 	chartDir string,
 	componentName string,
@@ -2293,7 +2305,7 @@ func ValidateHelmLookup(
 							findings,
 							fmt.Sprintf(
 								"%s:%d",
-								path,
+								chartRelPath(chartDir, path),
 								lineIndex+1,
 							),
 						)
@@ -2371,7 +2383,7 @@ func ValidateHelmHooks(
 			}
 
 			if strings.Contains(string(data), helmHookAnnotation) {
-				findings = append(findings, "source: "+path)
+				findings = append(findings, "source: "+chartRelPath(chartDir, path))
 			}
 
 			return nil
@@ -2450,7 +2462,7 @@ func ValidateHelmCRDs(
 			if info.IsDir() && info.Name() == helmCRDsDir {
 				findings = append(
 					findings,
-					"CRD directory: "+path,
+					"CRD directory: "+chartRelPath(chartDir, path),
 				)
 			}
 

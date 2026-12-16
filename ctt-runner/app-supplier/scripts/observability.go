@@ -95,40 +95,48 @@ func ValidateObservability(
 	}
 
 	report.Check(
-		"MARGO-APP-OBS-006, MARGO-APP-OBS-007",
+		"MARGO-APP-OBS-006",
 		"Workload exposes OpenTelemetry data",
 		"observability",
-		"MAY / OPTIONAL (highly recommended): workload-specific data is sent to the OpenTelemetry collector",
+		"MAY: workload-specific data is sent to the OpenTelemetry collector",
 	)
 
 	if len(exposing) > 0 {
-
-		report.Mark(
-			"INFO",
-			"yes: "+strings.Join(exposing, ", "),
-			"The workload declares an OpenTelemetry configuration.",
-		)
-
+		report.Mark("INFO", "yes: "+strings.Join(exposing, ", "), "The workload declares an OpenTelemetry configuration.")
 	} else {
-
-		report.Mark(
-			"INFO",
-			"not declared",
-			"No component declares an OpenTelemetry configuration. Exposing observability data is optional but highly recommended.",
-		)
+		report.Mark("INFO", "not declared", "No component declares an OpenTelemetry configuration.")
 	}
 
 	report.Check(
-		"MARGO-APP-OBS-002, MARGO-APP-OBS-003, MARGO-APP-OBS-005",
+		"CAND-APP-OBS-004",
+		"Workload exposes OpenTelemetry data",
+		"observability",
+		"RECOMMENDED: observability data is sent to the device OpenTelemetry collector",
+	)
+
+	if len(exposing) > 0 {
+		report.Pass("yes: "+strings.Join(exposing, ", "), "The workload declares an OpenTelemetry configuration.")
+	} else {
+		report.Mark("WARN", "not declared", "No component declares an OpenTelemetry configuration. Sending observability data to the device OpenTelemetry collector is RECOMMENDED.")
+	}
+
+	report.Check(
+		"MARGO-APP-OBS-007",
+		"Alternative observability framework",
+		"observability",
+		"MAY: a framework other than OpenTelemetry",
+	)
+
+	report.Mark("INFO", "-", "Declared (optional): the observability framework a workload uses cannot be read from the Application Package.")
+
+	report.MarkEach(
+		[]string{"MARGO-APP-OBS-002", "MARGO-APP-OBS-003", "MARGO-APP-OBS-005"},
 		"Alternative observability framework, export without the collector",
 		"observability",
 		"Self-contained alternative framework; no export outside the device without the end user's approval",
-	)
-
-	report.Mark(
 		"NOT RUN",
 		"-",
-		"Not covered yet: these require observing the network traffic of the running workload, or a declaration of the supplier.",
+		"Not covered yet: this requires observing the network traffic of the running workload, or a declaration of the supplier.",
 	)
 }
 
@@ -143,7 +151,7 @@ func validateOTLP(
 ) {
 
 	report.Check(
-		"MARGO-APP-OBS-001, CAND-APP-OBS-003, CAND-APP-OBS-004",
+		"MARGO-APP-OBS-001",
 		fmt.Sprintf("OpenTelemetry export of component '%s'", name),
 		"observability",
 		"Metrics, traces and logs for OpenTelemetry are sent to the collector using OTLP",

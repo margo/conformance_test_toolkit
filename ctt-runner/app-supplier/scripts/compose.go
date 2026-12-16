@@ -208,9 +208,10 @@ func validateComposeComponent(
 	}
 
 	if err != nil {
-		// The layer is declared as tar+gzip but cannot be read as one.
-		composeRow(report, "MARGO-APP-REG-018, MARGO-APP-REG-022", "Compose Archive content", name, "Readable gzip-compressed tar")
-		fail(report, err.Error(), "The Compose Archive layer is not a readable gzip-compressed tar archive.")
+		// The layer is declared as tar+gzip but cannot be read as one: the
+		// REG-018 row of this component becomes a FAIL.
+		failComposeRow(report, "MARGO-APP-REG-018", name, err.Error(),
+			"The layer is declared as "+mediaTypeCompose+" but is not a readable gzip-compressed tar archive.")
 		notRunArchive(report, name, "the Compose Archive cannot be read")
 		return
 	}
@@ -228,7 +229,7 @@ func validateComposeManifest(
 ) *Descriptor {
 
 	// REG-017 / REG-021: artifactType.
-	composeRow(report, "MARGO-APP-REG-017, MARGO-APP-REG-021", "Compose manifest artifactType", name, artifactTypeCompose)
+	composeRow(report, "MARGO-APP-REG-017", "Compose manifest artifactType", name, artifactTypeCompose)
 
 	if manifest.ArtifactType == artifactTypeCompose {
 		pass(report, manifest.ArtifactType, "The manifest is marked as a Margo Compose Archive.")
@@ -236,8 +237,8 @@ func validateComposeManifest(
 		fail(report, orMissing(manifest.ArtifactType), "The OCI image manifest of a Margo Compose Archive MUST use artifactType "+artifactTypeCompose+".")
 	}
 
-	// REG-018 / REG-022: a single layer with the Compose Archive media type.
-	composeRow(report, "MARGO-APP-REG-018, MARGO-APP-REG-022", "Compose Archive layer", name, "Exactly one layer, mediaType "+mediaTypeCompose)
+	// MARGO-APP-REG-021 states the same requirement for a Compose component.
+	report.RepeatLast("MARGO-APP-REG-021")
 
 	var layer *Descriptor
 
@@ -254,6 +255,19 @@ func validateComposeManifest(
 	for _, l := range manifest.Layers {
 		types = append(types, l.MediaType)
 	}
+
+	// REG-018: the Compose Archive layer uses the Margo media type.
+	composeRow(report, "MARGO-APP-REG-018", "Compose Archive layer media type", name, mediaTypeCompose)
+
+	if layer != nil {
+		pass(report, mediaTypeCompose, "The Compose Archive layer uses the Margo media type.")
+	} else {
+		fail(report, fmt.Sprintf("%d layer(s): %s", len(manifest.Layers), strings.Join(types, ", ")),
+			"The layer blob of a Margo Compose Archive MUST use mediaType "+mediaTypeCompose+".")
+	}
+
+	// REG-022: exactly one layer, and it is the Compose Archive.
+	composeRow(report, "MARGO-APP-REG-022", "Compose Archive layer", name, "Exactly one layer, mediaType "+mediaTypeCompose)
 
 	if len(manifest.Layers) == 1 && layer != nil {
 		pass(report, mediaTypeCompose, "The manifest has a single Compose Archive layer.")
@@ -446,9 +460,12 @@ func notRunCompose(
 	reason string,
 ) {
 
-	composeRow(report, "MARGO-APP-REG-017, MARGO-APP-REG-018, MARGO-APP-REG-021, MARGO-APP-REG-022, MARGO-APP-REG-023, MARGO-APP-REG-024, MARGO-APP-REG-037, MARGO-APP-REG-038, MARGO-APP-REG-039, MARGO-APP-REG-041, MARGO-APP-REG-042, MARGO-APP-REG-043, MARGO-APP-REG-044",
-		"Compose manifest and annotations", name, "-")
-	report.Mark("NOT RUN", "-", "Not run because "+reason+".")
+	notRunComposeRows(report, []string{
+		"MARGO-APP-REG-017", "MARGO-APP-REG-018", "MARGO-APP-REG-021", "MARGO-APP-REG-022",
+		"MARGO-APP-REG-023", "MARGO-APP-REG-024", "MARGO-APP-REG-037", "MARGO-APP-REG-038",
+		"MARGO-APP-REG-039", "MARGO-APP-REG-041", "MARGO-APP-REG-042", "MARGO-APP-REG-043",
+		"MARGO-APP-REG-044",
+	}, "Compose manifest and annotations", name, reason)
 
 	notRunArchive(report, name, reason)
 }
@@ -460,9 +477,12 @@ func notRunArchive(
 	reason string,
 ) {
 
-	composeRow(report, "MARGO-APP-REG-025, MARGO-APP-REG-026, MARGO-APP-REG-027, MARGO-APP-REG-028, MARGO-APP-REG-029, MARGO-APP-REG-030, MARGO-APP-REG-031, MARGO-APP-REG-032, MARGO-APP-REG-033, MARGO-APP-REG-034, MARGO-APP-REG-035, MARGO-APP-REG-036, MARGO-APP-REG-040, MARGO-APP-REG-046",
-		"Compose Archive content", name, "-")
-	report.Mark("NOT RUN", "-", "Not run because "+reason+".")
+	notRunComposeRows(report, []string{
+		"MARGO-APP-REG-025", "MARGO-APP-REG-026", "MARGO-APP-REG-027", "MARGO-APP-REG-028",
+		"MARGO-APP-REG-029", "MARGO-APP-REG-030", "MARGO-APP-REG-031", "MARGO-APP-REG-032",
+		"MARGO-APP-REG-033", "MARGO-APP-REG-034", "MARGO-APP-REG-035", "MARGO-APP-REG-036",
+		"MARGO-APP-REG-040", "MARGO-APP-REG-046",
+	}, "Compose Archive content", name, reason)
 }
 
 // fetchComposeArchive downloads the Compose Archive blob with a size limit and
@@ -836,8 +856,9 @@ func validateComposeFile(
 
 	if top == "" || !ok {
 
-		composeRow(report, "MARGO-APP-REG-026, MARGO-APP-REG-028, MARGO-APP-REG-030, MARGO-APP-REG-031, MARGO-APP-REG-032", "compose.yaml content", name, "-")
-		report.Mark("NOT RUN", "-", "Not run because the archive has no <top>/compose.yaml.")
+		notRunComposeRows(report, []string{
+			"MARGO-APP-REG-026", "MARGO-APP-REG-028", "MARGO-APP-REG-030", "MARGO-APP-REG-031", "MARGO-APP-REG-032",
+		}, "compose.yaml content", name, "the archive has no <top>/compose.yaml")
 
 		return
 	}
@@ -853,8 +874,9 @@ func validateComposeFile(
 
 		fail(report, "not YAML", "compose.yaml is not valid YAML: "+yamlErr.Error())
 
-		composeRow(report, "MARGO-APP-REG-026, MARGO-APP-REG-030, MARGO-APP-REG-031, MARGO-APP-REG-032", "compose.yaml references", name, "-")
-		report.Mark("NOT RUN", "-", "Not run because compose.yaml is not valid YAML.")
+		notRunComposeRows(report, []string{
+			"MARGO-APP-REG-026", "MARGO-APP-REG-030", "MARGO-APP-REG-031", "MARGO-APP-REG-032",
+		}, "compose.yaml references", name, "compose.yaml is not valid YAML")
 
 		return
 	}
@@ -1291,4 +1313,43 @@ func sortedKeys(m map[string]any) []string {
 	sort.Strings(keys)
 
 	return keys
+}
+
+// notRunComposeRows adds one NOT RUN row per requirement ID for a component.
+func notRunComposeRows(
+	report *ValidationReport,
+	ids []string,
+	field string,
+	component string,
+	reason string,
+) {
+
+	report.MarkEach(ids, fmt.Sprintf("%s (%s)", field, component), "compose", "-", "NOT RUN", "-", "Not run because "+reason+".")
+}
+
+// failComposeRow turns the last row of requirement crID for a component into
+// a FAIL, when a later step shows that its earlier PASS does not hold.
+func failComposeRow(
+	report *ValidationReport,
+	crID string,
+	component string,
+	actual string,
+	remarks string,
+) {
+
+	suffix := " (" + component + ")"
+
+	for i := len(report.Entries) - 1; i >= 0; i-- {
+
+		e := &report.Entries[i]
+
+		if e.CRID == crID && strings.HasSuffix(e.Field, suffix) {
+			e.Status = "FAIL"
+			e.ActualValue = actual
+			e.Remarks = remarks
+			report.Status = "FAILED"
+
+			return
+		}
+	}
 }

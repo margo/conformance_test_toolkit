@@ -382,6 +382,42 @@ func (r *ValidationReport) Mark(
 }
 
 // GenerateHTMLReport generates an HTML report for the validation results and writes it to the specified file.
+// MarkEach adds one row per requirement ID, all with the same status, so that
+// every row carries exactly one requirement ID (for example a group of checks
+// that is NOT RUN for one reason).
+func (r *ValidationReport) MarkEach(
+	ids []string,
+	field string,
+	dataType string,
+	expected string,
+	status string,
+	actual string,
+	details string,
+) {
+
+	for _, id := range ids {
+		r.Check(id, field, dataType, expected)
+		r.Mark(status, actual, details)
+	}
+}
+
+// RepeatLast adds a copy of the last row under another requirement ID. Use it
+// only when the requirement catalogue states the same requirement under two
+// IDs, so that each ID still has its own row.
+func (r *ValidationReport) RepeatLast(
+	crId string,
+) {
+
+	if len(r.Entries) == 0 {
+		return
+	}
+
+	entry := r.Entries[len(r.Entries)-1]
+	entry.CRID = crId
+
+	r.Entries = append(r.Entries, entry)
+}
+
 func (r ValidationReport) GenerateHTMLReport(
 	file string,
 ) error {

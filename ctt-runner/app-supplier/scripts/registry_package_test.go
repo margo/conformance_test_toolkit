@@ -142,7 +142,7 @@ func TestResolveCapabilityType(t *testing.T) {
 		{"/cpus/01/cores", "", "invalid"},
 		{"/vendor/x", "", "invalid"},
 		{"/customThing", "", "unknown"},
-		{"/cpus/0/speed", "", "invalid"},
+		{"/cpus/0/speed", "", "unknown"},
 	}
 
 	for _, c := range cases {
