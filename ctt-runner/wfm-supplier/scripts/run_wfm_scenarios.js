@@ -1765,6 +1765,10 @@ function printFinalSummary(allResults, scenarioResultsList, reportPath) {
 //   kind "resumed"  IDENT-047/051: the TLS session of that handshake is resumed
 //                   after the SVID expired; the WFM must not serve the request.
 //                   Uses the result of "kept" (one wait for both).
+//   kind "limit"    IDENT-049: if the WFM still answers on that connection after
+//                   the SVID expired, "kept" keeps using it; the WFM must stop
+//                   within a quarter of the SVID's lifetime (rc.3 gives no
+//                   number; the same rule as the device checks).
 //   kind "removed"  IDENT-094/050: a connection of the second client is kept
 //                   while the operator removes that client from the WFM's
 //                   accepted clients; requests on it must then be denied.
@@ -1798,7 +1802,9 @@ function keepAliveAgent(identity) {
 
 async function keptConnectionCheck() {
   const identity = optionalIdentity('short-lived');
-  const notAfter = new Date(new crypto.X509Certificate(identity.cert).validTo).getTime();
+  const x509 = new crypto.X509Certificate(identity.cert);
+  const notAfter = new Date(x509.validTo).getTime();
+  const lifetime = notAfter - new Date(x509.validFrom).getTime();
   const agent = keepAliveAgent(identity);
   const opened = new Map(); // socket -> when it was opened
   let session = null;
@@ -1819,10 +1825,11 @@ async function keptConnectionCheck() {
   if (!ANSWERED(first)) {
     agent.destroy();
     const why = first.error || `HTTP ${first.status}`;
-    return { kept: { notRun: `the WFM did not accept the short-lived client SVID (${why})` }, resumed: { notRun: 'the kept-connection check did not run' } };
+    return { kept: { notRun: `the WFM did not accept the short-lived client SVID (${why})` }, limit: { notRun: 'the kept-connection check did not run' }, resumed: { notRun: 'the kept-connection check did not run' } };
   }
   console.log(`    ⏳ holding a connection authenticated by the short-lived client SVID until it expires (${new Date(notAfter).toISOString()})...`);
   let kept = null;
+  let limit = {}; // IDENT-049: set only when the old connection outlived the SVID
   while (!kept) {
     await sleep(5000);
     const r = await tracked();
@@ -1836,6 +1843,19 @@ async function keptConnectionCheck() {
     }
     if (ANSWERED(r) && openedAt <= notAfter) {
       kept = { failure: `the WFM answered HTTP ${r.status} on a connection authenticated by a client SVID that expired ${Math.round((now - notAfter) / 1000)} s before (connection open for ${Math.round((now - openedAt) / 1000)} s)` };
+      // IDENT-049: keep using that connection until the WFM stops or a quarter of the SVID's lifetime has passed.
+      const old = r.socket;
+      let last = now;
+      console.log(`    ⏳ the WFM still answers on that connection: using it for up to ${Math.round(lifetime / 4000)} s more (a quarter of the SVID's lifetime)...`);
+      while (last - notAfter <= lifetime / 4) {
+        await sleep(5000);
+        const r2 = await tracked();
+        if (r2.socket !== old || !ANSWERED(r2)) break;
+        last = Date.now();
+      }
+      limit = last - notAfter > lifetime / 4
+        ? { failure: `the WFM still answered on the connection ${Math.round((last - notAfter) / 1000)} s after the client SVID that authenticated it expired; the limit should be short relative to that SVID's lifetime of ${Math.round(lifetime / 1000)} s: at most a quarter of it, ${Math.round(lifetime / 4000)} s` }
+        : {};
     } else if (ANSWERED(r)) {
       kept = { failure: `the WFM accepted a new connection with a client SVID that expired ${Math.round((now - notAfter) / 1000)} s before` };
     } else if (!reusedOnce) {
@@ -1845,7 +1865,8 @@ async function keptConnectionCheck() {
     }
   }
   agent.destroy();
-  return { kept, resumed: await resumedSessionCheck(identity, session) };
+  if (kept.notRun) limit = { notRun: kept.notRun };
+  return { kept, limit, resumed: await resumedSessionCheck(identity, session) };
 }
 
 async function resumedSessionCheck(identity, session) {
@@ -2579,6 +2600,8 @@ async function performConnectionStep(step) {
   if (kind === 'kept') {
     connectionLifetimeResult = await keptConnectionCheck();
     verdict = connectionLifetimeResult.kept;
+  } else if (kind === 'limit') {
+    verdict = connectionLifetimeResult ? connectionLifetimeResult.limit : { notRun: 'the kept-connection check did not run' };
   } else if (kind === 'resumed') {
     verdict = connectionLifetimeResult ? connectionLifetimeResult.resumed : { notRun: 'the kept-connection check did not run' };
   } else {

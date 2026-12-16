@@ -1043,11 +1043,12 @@
     "crIds": [
       "MARGO-WFM-IDENT-047",
       "MARGO-WFM-IDENT-048",
+      "MARGO-WFM-IDENT-049",
       "MARGO-WFM-IDENT-051",
       "MARGO-WFM-IDENT-102",
       "MARGO-WFM-IDENT-123"
     ],
-    "description": "Needs the optional short-lived-client-svid (cert folder: short-lived-client-svid-cert.pem and -key.pem), minted by the operator just before the run with the CTT's own client SPIFFE ID and a TTL of a few minutes (it must expire 1 to 20 minutes after the run reaches this scenario). The CTT keeps one keep-alive connection authenticated by it and sends a manifest request every 5 seconds until the SVID has expired: the WFM must not answer on that connection afterwards (it closes it, refuses the request, or the new handshake fails). Then the CTT resumes the TLS session of that handshake: the WFM must not serve the request on a resumed session whose client SVID expired. NOT RUN without the SVID; the resumption step is NOT RUN when the WFM issues no session ticket.",
+    "description": "Needs the optional short-lived-client-svid (cert folder: short-lived-client-svid-cert.pem and -key.pem), minted by the operator just before the run with the CTT's own client SPIFFE ID and a TTL of a few minutes (it must expire 1 to 20 minutes after the run reaches this scenario). The CTT keeps one keep-alive connection authenticated by it and sends a manifest request every 5 seconds until the SVID has expired: the WFM must not answer on that connection afterwards (it closes it, refuses the request, or the new handshake fails). If the WFM still answers on that connection after the SVID expired, the CTT keeps using it: the WFM should stop within a quarter of the SVID's lifetime (rc.3 gives no number; the same rule as the device checks). Then the CTT resumes the TLS session of that handshake: the WFM must not serve the request on a resumed session whose client SVID expired. NOT RUN without the SVID; the resumption step is NOT RUN when the WFM issues no session ticket.",
     "steps": [
       {
         "id": "wfm-connection-kept-past-expiry",
@@ -1070,6 +1071,21 @@
         "validations": [],
         "extract_context": {},
         "svid_source": "short-lived"
+      },
+      {
+        "id": "wfm-connection-limit-short",
+        "name": "The Connection Lifetime Limit Is Short Relative To The SVID Lifetime",
+        "crIds": [
+          "MARGO-WFM-IDENT-049"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "connection": {
+          "kind": "limit"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
       },
       {
         "id": "wfm-connection-resumed-past-expiry",

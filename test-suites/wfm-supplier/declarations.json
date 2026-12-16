@@ -107,14 +107,6 @@
       "belongsTo": "MIS"
     },
     {
-      "id": "MARGO-WFM-IDENT-049",
-      "strength": "SHOULD",
-      "kind": "planned",
-      "requirement": "The connection-lifetime limit SHOULD be short relative to the SVID lifetimes in use.",
-      "check": "The CTT keeps a connection open with a short-lived SVID and checks that the WFM ends or refuses it once the SVID has expired (IDENT-047/051: also on a resumed TLS session).",
-      "needs": "Short-lived SVID on an open connection"
-    },
-    {
       "id": "MARGO-WFM-IDENT-052",
       "strength": "MAY",
       "kind": "optional",

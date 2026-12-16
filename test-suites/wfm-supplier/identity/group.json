@@ -12,6 +12,7 @@
     "wfm-client-removed-open-connection",
     "wfm-connection-kept-past-expiry",
     "wfm-connection-lifetime",
+    "wfm-connection-limit-short",
     "wfm-connection-resumed-past-expiry",
     "wfm-identity-ca-chain-accepted",
     "wfm-identity-ca-expired",

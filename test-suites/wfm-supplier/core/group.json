@@ -21,6 +21,7 @@
     "wfm-client-removed-open-connection",
     "wfm-connection-kept-past-expiry",
     "wfm-connection-lifetime",
+    "wfm-connection-limit-short",
     "wfm-connection-resumed-past-expiry",
     "wfm-core-cap-1",
     "wfm-core-cap-2",
