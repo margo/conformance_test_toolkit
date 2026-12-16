@@ -125,9 +125,9 @@ const (
 
 	// Device requirements
 	crDeviceReq001 = "CAND-APP-DEVREQ-001"
-
 	// Extensibility requirements
 	crExt001 = "MARGO-APP-EXT-001"
+	crExt007 = "MARGO-APP-EXT-007"
 )
 
 // ValidateAppDescription validates the application description against configured rules and messages
@@ -177,6 +177,7 @@ func ValidateAppDescription(
 	ValidateLabelSelectors(raw, report)
 	ValidateCapacityConstraints(raw, report)
 	ValidateOptionalAppDescriptionFeatures(raw, report)
+	ValidateExtensionOptionalNames(raw, report)
 
 	return nil
 }
@@ -1634,11 +1635,13 @@ func ValidateCustomProfiles(
 	report *ValidationReport,
 ) {
 	for _, profile := range app.DeploymentProfile {
+
 		if profile.Type != deploymentTypeCustom {
 			continue
 		}
 
 		for _, component := range profile.Components {
+
 			report.Check(
 				crAppDesc045+", "+crExt001,
 				fmt.Sprintf(
@@ -1646,7 +1649,7 @@ func ValidateCustomProfiles(
 					component.Name,
 				),
 				"custom deployment",
-				"Resolvable OCI artifact with at least one layer",
+				"OCI artifact manifest with at least one retrievable blob",
 			)
 
 			if err := ValidateOCIComponent(component); err != nil {
@@ -1660,12 +1663,12 @@ func ValidateCustomProfiles(
 			repository, _ := component.Properties[fieldRepository].(string)
 			revision, _ := component.Properties[fieldRevision].(string)
 
-			repo, err := newRepository(
-				strings.TrimPrefix(
-					repository,
-					schemeOCI,
-				) + ":" + revision,
-			)
+			reference := strings.TrimPrefix(
+				repository,
+				schemeOCI,
+			) + ":" + revision
+
+			repo, err := newRepository(reference)
 			if err != nil {
 				report.Fail(
 					component.Name,
@@ -1688,25 +1691,78 @@ func ValidateCustomProfiles(
 			if err := json.Unmarshal(body, &manifest); err != nil {
 				report.Fail(
 					component.Name,
-					err.Error(),
+					"Invalid OCI manifest: "+err.Error(),
 				)
 				continue
 			}
 
-			if len(manifest.Layers) < ociManifestMinLayers {
+			if len(manifest.Layers) == 0 {
 				report.Fail(
-					"0 layers",
-					"Custom deployment artifacts MUST contain at least one OCI layer.",
+					component.Name+": 0 OCI layers",
+					"Custom deployment workload artifacts MUST be packaged in an OCI blob.",
+				)
+				continue
+			}
+
+			var problems []string
+
+			for _, layer := range manifest.Layers {
+
+				blob, err := fetchBlob(repo, layer)
+
+				if err != nil {
+					problems = append(
+						problems,
+						fmt.Sprintf(
+							"%s: blob not retrievable: %v",
+							layer.Digest,
+							err,
+						),
+					)
+					continue
+				}
+
+				actualDigest := sha256Digest(blob)
+
+				if actualDigest != layer.Digest {
+					problems = append(
+						problems,
+						fmt.Sprintf(
+							"%s: digest mismatch (actual %s)",
+							layer.Digest,
+							actualDigest,
+						),
+					)
+				}
+
+				if int64(len(blob)) != layer.Size {
+					problems = append(
+						problems,
+						fmt.Sprintf(
+							"%s: size mismatch (expected %d, actual %d)",
+							layer.Digest,
+							layer.Size,
+							len(blob),
+						),
+					)
+				}
+			}
+
+			if len(problems) > 0 {
+				report.Fail(
+					component.Name+": "+strings.Join(problems, "; "),
+					"Custom deployment OCI artifact contains missing or invalid blobs.",
 				)
 				continue
 			}
 
 			report.Pass(
 				fmt.Sprintf(
-					"%d layers",
+					"%s: %d verified OCI blob(s)",
+					component.Name,
 					len(manifest.Layers),
 				),
-				"Custom deployment artifact resolved successfully.",
+				"Custom deployment workload artifacts are packaged in retrievable OCI blobs.",
 			)
 		}
 	}
@@ -2909,4 +2965,73 @@ func validateOptionalEligibilitySelectors(
 			"Eligibility rule selector configuration.",
 		)
 	}
+}
+
+func ValidateExtensionOptionalNames(
+	raw map[string]any,
+	report *ValidationReport,
+) {
+	var extensionNames []string
+
+	var walkExtensions func(any)
+
+	walkExtensions = func(node any) {
+		switch value := node.(type) {
+
+		case map[string]any:
+			for key, child := range value {
+
+				if strings.HasPrefix(key, extensionPrefix) {
+
+					if strings.HasSuffix(key, "-extensions") {
+						uniqueName := strings.TrimSuffix(
+							strings.TrimPrefix(key, extensionPrefix),
+							"-extensions",
+						)
+
+						if strings.ContainsAny(uniqueName, "0123456789-") {
+							extensionNames = append(
+								extensionNames,
+								key,
+							)
+						}
+					}
+
+					// Extension content is free-form.
+					continue
+				}
+
+				walkExtensions(child)
+			}
+
+		case []any:
+			for _, child := range value {
+				walkExtensions(child)
+			}
+		}
+	}
+
+	walkExtensions(raw)
+
+	report.Check(
+		crExt007,
+		"Extension names with digits or dashes",
+		"extensions",
+		"MAY contain lowercase letters, digits and dashes",
+	)
+
+	if len(extensionNames) == 0 {
+		report.Mark(
+			statusInfo,
+			"none",
+			"No extension names using digits or dashes were declared.",
+		)
+		return
+	}
+
+	report.Mark(
+		statusInfo,
+		strings.Join(extensionNames, ", "),
+		"Extension names containing digits or dashes are permitted.",
+	)
 }
