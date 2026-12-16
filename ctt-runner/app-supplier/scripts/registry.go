@@ -62,11 +62,12 @@ type Descriptor struct {
 
 // Manifest is an OCI image manifest.
 type Manifest struct {
-	SchemaVersion int          `json:"schemaVersion"`
-	MediaType     string       `json:"mediaType"`
-	ArtifactType  string       `json:"artifactType"`
-	Config        Descriptor   `json:"config"`
-	Layers        []Descriptor `json:"layers"`
+	SchemaVersion int               `json:"schemaVersion"`
+	MediaType     string            `json:"mediaType"`
+	ArtifactType  string            `json:"artifactType"`
+	Config        Descriptor        `json:"config"`
+	Layers        []Descriptor      `json:"layers"`
+	Annotations   map[string]string `json:"annotations,omitempty"`
 }
 
 // IsOCIReference reports whether the validator input is the OCI reference of an
@@ -423,6 +424,22 @@ func ValidateRegistry(
 	}
 
 	//--------------------------------------------------
+	// MARGO-APP-REG-002 / MARGO-APP-REG-004
+	//--------------------------------------------------
+
+	validateManifestPushed(
+		repo,
+		body,
+		&manifest,
+		report,
+	)
+
+	validateTagListFormat(
+		repo,
+		report,
+	)
+
+	//--------------------------------------------------
 	// REG-009 / REG-010 / REG-011 /
 	// REG-012 / REG-013 / REG-014 /
 	// REG-015 / REG-016 / REG-019
@@ -448,14 +465,30 @@ func ValidateRegistry(
 	// MARGO-APP-REG-005
 	//--------------------------------------------------
 
+	//--------------------------------------------------
+	// MARGO-APP-REG-007
+	//--------------------------------------------------
+
+	validatePackagePointers(
+		repo,
+		&manifest,
+		raw,
+		report,
+	)
+
 	validateTags(
 		repo,
 		digest,
 		app.Metadata.Version,
 		report,
 	)
-	ValidateComposeArchives(
-		app,
+
+	//--------------------------------------------------
+	// MARGO-APP-REG-008
+	//--------------------------------------------------
+
+	validateManifestPerVersion(
+		repo,
 		report,
 	)
 }
@@ -1062,99 +1095,4 @@ func orMissing(
 	}
 
 	return s
-}
-
-func ValidateComposeArchives(
-	app *ApplicationDescription,
-	report *ValidationReport,
-) {
-	for _, profile := range app.DeploymentProfile {
-
-		if profile.Type != "compose" {
-			continue
-		}
-
-		for _, component := range profile.Components {
-
-			repository, _ := component.Properties["repository"].(string)
-			revision, _ := component.Properties["revision"].(string)
-
-			if repository == "" || revision == "" {
-				continue
-			}
-
-			dir, err := os.MkdirTemp("", "compose-check-*")
-			if err != nil {
-				continue
-			}
-
-			defer os.RemoveAll(dir)
-
-			err = PullApplicationPackage(
-				repository+":"+revision,
-				dir,
-			)
-
-			if err != nil {
-				continue
-			}
-
-			ValidateComposeArchiveNames(
-				dir,
-				report,
-			)
-		}
-	}
-}
-func ValidateComposeArchiveNames(
-	dir string,
-	report *ValidationReport,
-) {
-	report.Check(
-		"MARGO-APP-REG-029, CAND-APP-REG-006",
-		"Compose file name",
-		"archive",
-		"compose.yaml only",
-	)
-
-	var invalidFiles []string
-
-	filepath.Walk(
-		dir,
-		func(path string, info os.FileInfo, err error) error {
-
-			if err != nil || info.IsDir() {
-				return nil
-			}
-
-			name := strings.ToLower(info.Name())
-
-			if name == "compose.yml" ||
-				name == "docker-compose.yml" ||
-				name == "docker-compose.yaml" {
-
-				invalidFiles = append(
-					invalidFiles,
-					name,
-				)
-			}
-
-			return nil
-		},
-	)
-
-	if len(invalidFiles) > 0 {
-
-		report.Fail(
-			strings.Join(invalidFiles, ", "),
-			"Compose Archives MUST NOT use compose.yml, docker-compose.yml or docker-compose.yaml.",
-		)
-
-		return
-	}
-
-	report.Pass(
-		"compose.yaml",
-		"Compose Archive uses the required compose.yaml filename.",
-	)
 }

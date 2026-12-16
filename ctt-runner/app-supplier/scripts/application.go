@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -128,6 +129,10 @@ const (
 	// Extensibility requirements
 	crExt001 = "MARGO-APP-EXT-001"
 	crExt007 = "MARGO-APP-EXT-007"
+
+	// Optional naming permissions
+	crAppDesc055 = "MARGO-APP-APPDESC-055"
+	crAppDesc058 = "MARGO-APP-APPDESC-058"
 )
 
 // ValidateAppDescription validates the application description against configured rules and messages
@@ -178,6 +183,7 @@ func ValidateAppDescription(
 	ValidateCapacityConstraints(raw, report)
 	ValidateOptionalAppDescriptionFeatures(raw, report)
 	ValidateExtensionOptionalNames(raw, report)
+	ValidateOptionalNameDashes(raw, report)
 
 	return nil
 }
@@ -212,6 +218,22 @@ var capabilityFields = map[string]map[string]string{
 	},
 }
 
+// isArrayIndex reports whether a JSON Pointer token is an array index
+// (RFC 6901: "0" or digits without a leading zero).
+func isArrayIndex(token string) bool {
+	if token == "" || (len(token) > 1 && token[0] == '0') {
+		return false
+	}
+
+	for _, r := range token {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+
+	return true
+}
+
 func resolveCapabilityType(pointer string) (string, string) {
 	if pointer == "" {
 		return dataTypeObject, "known"
@@ -236,6 +258,19 @@ func resolveCapabilityType(pointer string) (string, string) {
 
 	if len(parts) == 1 {
 		return kind, "known"
+	}
+
+	// Below the top level the pointer must index an array entry.
+	if !isArrayIndex(parts[1]) {
+		return "", "invalid"
+	}
+
+	// One entry of a string array (e.g. /supportedRuntimes/0) is a string.
+	if kind == "array[string]" {
+		if len(parts) == 2 {
+			return dataTypeString, "known"
+		}
+		return "", "invalid"
 	}
 
 	fields, hasFields := capabilityFields[parts[0]]
@@ -1338,6 +1373,13 @@ func ValidateExtensions(
 	var walkExtensions func(any)
 
 	walkExtensions = func(node any) {
+		if list, ok := node.([]any); ok {
+			for _, child := range list {
+				walkExtensions(child)
+			}
+			return
+		}
+
 		fields, ok := node.(map[string]any)
 		if !ok {
 			return
@@ -1404,7 +1446,7 @@ func ValidateSchemaOptionsDataType(
 ) {
 	msg := messages["configuration.schema.options.datatype"]
 
-	schemas := GetValues(raw, "configuration.schema")
+	schemas := configurationSchemas(raw)
 
 	for _, schemaRaw := range schemas {
 		schema, ok := schemaRaw.(map[string]any)
@@ -1582,6 +1624,23 @@ func ValidateReleaseNotesFile(
 	}
 }
 
+// configurationSchemas returns every entry of configuration.schema.
+// GetValues returns the schema list as one value, so it is flattened here.
+func configurationSchemas(raw map[string]any) []any {
+	var schemas []any
+
+	for _, value := range GetValues(raw, "configuration.schema") {
+		if list, ok := value.([]any); ok {
+			schemas = append(schemas, list...)
+			continue
+		}
+
+		schemas = append(schemas, value)
+	}
+
+	return schemas
+}
+
 func ValidateSelectSchemaOptions(
 	raw map[string]any,
 	report *ValidationReport,
@@ -1589,7 +1648,7 @@ func ValidateSelectSchemaOptions(
 ) {
 	msg := messages["configuration.schema.options"]
 
-	schemas := GetValues(raw, "configuration.schema")
+	schemas := configurationSchemas(raw)
 
 	for _, schemaRaw := range schemas {
 		schema, ok := schemaRaw.(map[string]any)
@@ -1782,58 +1841,46 @@ func ValidateExtensionPlacement(
 	found := false
 	var invalid []string
 
-	var walk func(node any, path string, extensionAllowed bool)
+	// rc.3 allows extensions at the root of the Application Description,
+	// at the root of a deployment profile and at the root of a component.
+	allowedPath := regexp.MustCompile(
+		`^(` + fieldDeploymentProfiles + `\[\d+\](\.components\[\d+\])?)?$`,
+	)
 
-	walk = func(node any, path string, extensionAllowed bool) {
+	var walk func(node any, path string)
+
+	walk = func(node any, path string) {
 		switch value := node.(type) {
 		case map[string]any:
 			for key, child := range value {
 				if strings.HasPrefix(key, extensionPrefix) {
 					found = true
 
-					if !extensionAllowed {
+					if !allowedPath.MatchString(path) {
 						invalid = append(invalid, path+"."+key)
 					}
+
+					// Extension content is free-form.
 					continue
 				}
 
-				walk(child, path+"."+key, false)
+				childPath := key
+				if path != "" {
+					childPath = path + "." + key
+				}
+
+				walk(child, childPath)
 			}
 
 		case []any:
-			for _, child := range value {
-				walk(child, path, false)
+			for index, child := range value {
+				walk(child, fmt.Sprintf("%s[%d]", path, index))
 			}
 		}
 	}
 
-	for key, value := range raw {
-		if strings.HasPrefix(key, extensionPrefix) {
-			found = true
-			continue
-		}
-
-		walk(value, key, false)
-	}
-
-	profiles, ok := raw[fieldDeploymentProfiles].([]any)
-	if ok {
-		for _, profileRaw := range profiles {
-			profile, ok := profileRaw.(map[string]any)
-			if !ok {
-				continue
-			}
-
-			for key, value := range profile {
-				if strings.HasPrefix(key, extensionPrefix) {
-					found = true
-					continue
-				}
-
-				walk(value, fieldDeploymentProfiles, false)
-			}
-		}
-	}
+	walk(raw, "")
+	sort.Strings(invalid)
 
 	if !found {
 		report.Mark(
@@ -3033,5 +3080,64 @@ func ValidateExtensionOptionalNames(
 		statusInfo,
 		strings.Join(extensionNames, ", "),
 		"Extension names containing digits or dashes are permitted.",
+	)
+}
+
+// ValidateOptionalNameDashes reports the use of two MAY permissions:
+// dashes in the Application Description id (MARGO-APP-APPDESC-055) and
+// dashes in component names (MARGO-APP-APPDESC-058). The naming rules
+// themselves are judged by the id and component name checks.
+func ValidateOptionalNameDashes(
+	raw map[string]any,
+	report *ValidationReport,
+) {
+	id, _ := raw["id"].(string)
+
+	report.Check(
+		crAppDesc055,
+		"id",
+		"string",
+		"MAY contain dashes",
+	)
+
+	if strings.Contains(id, "-") {
+		report.Mark(statusInfo, id, "The id uses dashes.")
+	} else {
+		report.Mark(statusInfo, orMissing(id), "The id does not use dashes.")
+	}
+
+	var dashed []string
+
+	profiles, _ := raw[fieldDeploymentProfiles].([]any)
+	for _, profileRaw := range profiles {
+		profile, _ := profileRaw.(map[string]any)
+		components, _ := profile["components"].([]any)
+
+		for _, componentRaw := range components {
+			component, _ := componentRaw.(map[string]any)
+			name, _ := component["name"].(string)
+
+			if strings.Contains(name, "-") {
+				dashed = append(dashed, name)
+			}
+		}
+	}
+
+	report.Check(
+		crAppDesc058,
+		"deploymentProfiles.components.name",
+		"string",
+		"MAY contain dashes",
+	)
+
+	if len(dashed) == 0 {
+		report.Mark(statusInfo, "none", "No component name uses dashes.")
+		return
+	}
+
+	report.Mark(
+		statusInfo,
+		strings.Join(dedupe(dashed), ", "),
+		"Component names use dashes.",
 	)
 }
