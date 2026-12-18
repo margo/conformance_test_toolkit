@@ -34,6 +34,7 @@ const path = require('path');
 const http = require('http');
 const https = require('https');
 const crypto = require('crypto');
+const zlib = require('zlib');
 const { execFileSync } = require('child_process');
 
 const arg = (name, fallback) => {
@@ -160,6 +161,13 @@ function discovery() {
 //   ctt/margo-ctt-bad-version:1.0  utils/fixtures/margo-ctt-bad-version/margo.yaml
 //                                  (apiVersion v99, must be rejected: VER-001)
 //   ctt/ctt-sample-compose:1.0.0   Compose Archive of the samples' components
+//   ctt/margo-ctt-archives:1.0     utils/fixtures/margo-ctt-archives/margo.yaml: one profile
+//                                  per Compose Archive below (WFM REG-005..007)
+//   ctt/ctt-archive-<name>:1.0.0   Compose Archives with one defect each: symlink,
+//                                  hardlink, absolute, traversal (security constraints),
+//                                  digest (blob does not match its digest), dirname
+//                                  (valid, top-level directory not named after the
+//                                  component); guard is valid
 const FIXTURES = path.join(__dirname, '..', 'utils', 'fixtures');
 const PKG_REPO = 'ctt/margo-ctt-package';
 const PKG_TAG = '1.0';
@@ -213,6 +221,58 @@ addRepo('ctt/ctt-sample-compose', '1.0.0', {
   layers: [blob(fs.readFileSync(path.join(DIR, 'ctt-sample-compose.tar.gz')), 'application/vnd.org.margo.component.compose.tar+gzip',
     { 'org.margo.component.type': 'compose', 'org.margo.component.version': '1.0.0', ...title('ctt-sample-compose.tar.gz') })],
 });
+// Compose Archives for the WFM's archive checks, written entry by entry (ustar)
+// so that each one breaks exactly one rule of the Compose Archive Structure.
+function tarGz(entries) {
+  const blocks = [];
+  for (const e of entries) {
+    const data = Buffer.from(e.data || '');
+    const h = Buffer.alloc(512);
+    const put = (text, at, len) => h.write(text, at, len, 'latin1');
+    const oct = (n, len) => (n.toString(8).padStart(len - 1, '0') + '\0');
+    put(e.name, 0, 100);
+    put(oct(e.mode || (e.type === 'dir' ? 0o755 : 0o644), 8), 100, 8);
+    put(oct(0, 8), 108, 8); put(oct(0, 8), 116, 8);
+    put(oct(e.type === 'file' ? data.length : 0, 12), 124, 12);
+    put(oct(1765843200, 12), 136, 12);
+    put({ file: '0', link: '1', symlink: '2', dir: '5' }[e.type], 156, 1);
+    put(e.linkname || '', 157, 100);
+    put('ustar\0', 257, 6); put('00', 263, 2);
+    put('        ', 148, 8);
+    let sum = 0; for (const b of h) sum += b;
+    put(sum.toString(8).padStart(6, '0') + '\0 ', 148, 8);
+    blocks.push(h);
+    if (e.type === 'file') blocks.push(data, Buffer.alloc((512 - (data.length % 512)) % 512));
+  }
+  blocks.push(Buffer.alloc(1024));
+  return zlib.gzipSync(Buffer.concat(blocks));
+}
+const composeFor = (svc) => `services:\n  ${svc}:\n    image: busybox:1.36\n    command: ["sleep", "infinity"]\n`;
+const archiveEntries = (dir, extra = []) => [{ name: `${dir}/`, type: 'dir' }, { name: `${dir}/compose.yaml`, type: 'file', data: composeFor(dir) }, ...extra];
+const ARCHIVES = {
+  guard: archiveEntries('arch-guard'),
+  dirname: archiveEntries('ctt-unrelated-directory-name'),
+  symlink: archiveEntries('arch-symlink', [{ name: 'arch-symlink/passwd', type: 'symlink', linkname: '/etc/passwd' }]),
+  hardlink: archiveEntries('arch-hardlink', [{ name: 'arch-hardlink/passwd', type: 'link', linkname: '/etc/passwd' }]),
+  absolute: archiveEntries('arch-absolute', [{ name: '/tmp/ctt-absolute.txt', type: 'file', data: 'absolute path\n' }]),
+  traversal: archiveEntries('arch-traversal', [{ name: 'arch-traversal/../ctt-traversal.txt', type: 'file', data: 'path traversal\n' }]),
+  digest: archiveEntries('arch-digest'),
+};
+const archiveDigests = {};
+for (const [name, entries] of Object.entries(ARCHIVES)) {
+  const bytes = tarGz(entries);
+  const layer = blob(bytes, 'application/vnd.org.margo.component.compose.tar+gzip',
+    { 'org.margo.component.type': 'compose', 'org.margo.component.version': '1.0.0', ...title(`ctt-archive-${name}.tar.gz`) });
+  // digest: the registry serves other bytes (another compose.yaml) under the layer's digest.
+  if (name === 'digest') blobs.set(layer.digest, tarGz(archiveEntries('arch-digest', [{ name: 'arch-digest/changed.txt', type: 'file', data: 'not the published archive\n' }])));
+  archiveDigests[`ctt/ctt-archive-${name}`] = layer.digest;
+  addRepo(`ctt/ctt-archive-${name}`, '1.0.0', { artifactType: 'application/vnd.org.margo.component.compose+json',
+    config: blob(Buffer.from('{}'), 'application/vnd.oci.empty.v1+json'), layers: [layer] });
+}
+const ARCHIVES_REPO = 'ctt/margo-ctt-archives';
+const archivesDescription = fixture('margo-ctt-archives');
+appPackage(ARCHIVES_REPO, archivesDescription);
+
 function serveRegistry(req, res, p) {
   const ociError = (status, code) => { record(req, status); send(res, status, { errors: [{ code, message: code.toLowerCase() }] }); };
   if (p === '/v2/' || p === '/v2') { record(req, 200); return send(res, 200, {}); }
@@ -287,7 +347,8 @@ const app = https.createServer(secureContext(server), (req, res) => {
       ca: tlsCa.cert, sample: { reference: `${hostPort(PORT)}/${SAMPLE_REPO}:${PKG_TAG}`, description: sampleDescription },
       eligibility: { reference: `${hostPort(PORT)}/${ELIG_REPO}:${PKG_TAG}`, description: eligDescription },
       params: { reference: `${hostPort(PORT)}/ctt/margo-ctt-params:${PKG_TAG}`, description: paramsDescription,
-        badVersion: `${hostPort(PORT)}/ctt/margo-ctt-bad-version:${PKG_TAG}` } });
+        badVersion: `${hostPort(PORT)}/ctt/margo-ctt-bad-version:${PKG_TAG}` },
+      archives: { reference: `${hostPort(PORT)}/${ARCHIVES_REPO}:${PKG_TAG}`, description: archivesDescription, blobs: archiveDigests } });
   }
   if (p === '/ctt/aia/intermediate.der') {
     const der = path.join(DIR, 'crafted', 'aia-intermediate.der');

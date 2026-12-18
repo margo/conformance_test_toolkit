@@ -2035,5 +2035,75 @@
       "MARGO-WFM-APPDESC-024",
       "MARGO-WFM-VER-001"
     ]
+  },
+  {
+    "id": "wfm-compose-archives",
+    "name": "Compose Archive Rules For A WFM That Downloads Archives",
+    "description": "Applies only to a WFM that downloads Compose Archives itself; a WFM that hands the oci:// reference on to the device is NOT RUN. Needs the CTT mock (ctt-runner/wfm-supplier/scripts/mock_mis.js), whose registry serves ctt/margo-ctt-archives:1.0 (ctt-runner/wfm-supplier/utils/fixtures/margo-ctt-archives/margo.yaml): one deployment profile per Compose Archive, each with one defect: a symbolic link and a hard link to /etc/passwd, an absolute path, a ../ path, a blob that does not match its OCI digest, and a valid archive whose top-level directory is not named after the component; arch-guard is a valid archive. The WFM must trust the mock's tls-ca-cert.pem. When asked, the operator onboards the application and tries to deploy each profile to the CTT's client, arch-guard last. The CTT watches its manifest for up to 10 minutes and reads the mock's journal for the archive blobs the WFM downloaded: no archive that breaks a security constraint and not the archive with the wrong digest may reach the client; the archive with the unrelated directory name must. A check is NOT RUN when the WFM did not download its archive.",
+    "crIds": [
+      "MARGO-WFM-REG-005",
+      "MARGO-WFM-REG-006",
+      "MARGO-WFM-REG-007"
+    ],
+    "steps": [
+      {
+        "id": "wfm-archives-deployed",
+        "name": "The Operator Tries To Deploy Every CTT Compose Archive",
+        "crIds": [],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "archives": {
+          "check": "deployed"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-archives-unsafe",
+        "name": "Archives That Break A Security Constraint Are Not Deployed",
+        "crIds": [
+          "MARGO-WFM-REG-005"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "archives": {
+          "check": "unsafe"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-archives-digest",
+        "name": "An Archive That Does Not Match Its OCI Digest Is Not Deployed",
+        "crIds": [
+          "MARGO-WFM-REG-006"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "archives": {
+          "check": "digest"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-archives-dirname",
+        "name": "The WFM Does Not Depend On The Top-Level Directory Name",
+        "crIds": [
+          "MARGO-WFM-REG-007"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "archives": {
+          "check": "dirname"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      }
+    ]
   }
 ]

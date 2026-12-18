@@ -2647,6 +2647,88 @@ async function performParamsStep(step) {
   return { method: 'GET', endpoint: '/api/v1/deployments', bodyText: '', response, responseSource: { _params: verdict } };
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// step.archives = { check }: the WFM's Compose Archive rules (REG-005..007),
+// which bind a WFM only if it downloads the archives itself. The CTT registry
+// serves ctt/margo-ctt-archives:1.0, one deployment profile per Compose Archive
+// with one defect (utils/fixtures/margo-ctt-archives); the operator tries to
+// deploy every profile to the CTT's client, arch-guard last. The mock's journal
+// shows which archive blobs the WFM downloaded; the CTT's manifest shows which
+// profiles arrived.
+//   check "deployed"   precondition: operator prompt; polls up to 10 minutes
+//                      (only downloads after the prompt count)
+//                      until arch-guard arrives. NOT RUN for the scenario when
+//                      the WFM downloaded no archive blob (it leaves that to the
+//                      device), or when arch-guard never arrives
+//   check "unsafe"     REG-005: no downloaded archive that breaks a security
+//                      constraint (symlink, hardlink, absolute, traversal) arrives
+//   check "digest"     REG-006: arch-digest (blob does not match its digest) does not arrive
+//   check "dirname"    REG-007: arch-dirname (valid, unrelated top-level directory name) arrives
+// ─────────────────────────────────────────────────────────────────────────────
+const ARCH_UNSAFE = ['symlink', 'hardlink', 'absolute', 'traversal'];
+const archSeen = new Set();
+let archPulled = null; // archive name -> downloaded by the WFM
+async function pollArchives() {
+  const m = await request('GET', `${miafUrl}/api/v1/deployments`, { Accept: 'application/vnd.margo.manifest.v1+json' }, '', miafIdentity);
+  let manifest;
+  try { manifest = JSON.parse(m.body); } catch { return; }
+  for (const d of (manifest && manifest.deployments) || []) {
+    if (!eligDocs.has(d.digest)) {
+      const r = await request('GET', `${miafUrl}/api/v1/deployments/${d.deploymentId}/${d.digest}`, { Accept: 'application/yaml' }, '', miafIdentity);
+      try { eligDocs.set(d.digest, yaml.load(r.body)); } catch { continue; }
+    }
+    const comps = ((((eligDocs.get(d.digest) || {}).spec || {}).deploymentProfile || {}).components) || [];
+    comps.filter((c) => /^arch-/.test(c.name || '')).forEach((c) => archSeen.add(c.name.slice(5)));
+  }
+}
+async function performArchivesStep(step) {
+  const { check } = step.archives;
+  const info = mockMis() && await misCall('GET', '/ctt/registry');
+  let verdict;
+  const pulledList = (names) => names.filter((n) => archPulled && archPulled[n]);
+  if (!info || !info.archives) {
+    verdict = { notRun: 'the CTT registry is not running (start ctt-runner/wfm-supplier/scripts/mock_mis.js)', blockScenario: true };
+  } else if (check === 'deployed') {
+    const ids = yaml.load(info.archives.description).deploymentProfiles.map((p) => p.id);
+    const mark = ((await misCall('GET', '/ctt/journal?since=0')) || {}).last || 0;
+    console.log('');
+    console.log(`  [${step.id}]  ${step.name}`);
+    console.log(`    👉 Onboard ${info.archives.reference} into the WFM, then try to deploy each of its deployment profiles to the CTT's client ${ownSpiffeId}, in this order (within 10 minutes):`);
+    console.log(`       ${ids.join(', ')}`);
+    console.log('       The WFM may refuse some of them. The CTT watches its manifest until arch-guard arrives.');
+    const deadline = Date.now() + 600000;
+    while (!archSeen.has('guard') && Date.now() < deadline) {
+      await pollArchives();
+      if (!archSeen.has('guard')) await sleep(10000);
+    }
+    await sleep(15000);
+    await pollArchives();
+    const journal = (await misCall('GET', `/ctt/journal?since=${mark}`)) || { requests: [] };
+    archPulled = {};
+    for (const [repo, digest] of Object.entries(info.archives.blobs)) {
+      archPulled[repo.replace('ctt/ctt-archive-', '')] = journal.requests.some((e) => e.method === 'GET' && e.path === `/v2/${repo}/blobs/${digest}` && e.status === 200);
+    }
+    verdict = !archSeen.has('guard') ? { notRun: 'arch-guard did not reach the CTT client in 10 minutes', blockScenario: true }
+      : !Object.values(archPulled).some(Boolean) ? { notRun: 'the WFM downloaded none of the Compose Archives: it leaves them to the device, so the WFM Compose Archive rules do not apply', blockScenario: true }
+      : {};
+  } else if (check === 'unsafe') {
+    const pulled = pulledList(ARCH_UNSAFE);
+    const arrived = pulled.filter((n) => archSeen.has(n));
+    verdict = !pulled.length ? { notRun: 'the WFM downloaded none of the archives that break a security constraint' }
+      : arrived.length ? { failure: `the WFM downloaded and deployed Compose Archives that break a security constraint: ${arrived.map((n) => `arch-${n}`).join(', ')}` } : {};
+  } else if (check === 'digest') {
+    verdict = !pulledList(['digest']).length ? { notRun: 'the WFM did not download the arch-digest archive' }
+      : archSeen.has('digest') ? { failure: 'the WFM downloaded arch-digest, whose blob does not match its OCI digest, and deployed it' } : {};
+  } else if (check === 'dirname') {
+    verdict = !pulledList(['dirname']).length ? { notRun: 'the WFM did not download the arch-dirname archive' }
+      : !archSeen.has('dirname') ? { failure: 'the WFM downloaded arch-dirname, a valid Compose Archive whose top-level directory is not named after the component, and did not deploy it: it depends on the directory name' } : {};
+  } else {
+    verdict = { failure: `unknown archives check ${check}` };
+  }
+  const response = { status: 200, headers: {}, body: '' };
+  return { method: 'GET', endpoint: '/api/v1/deployments', bodyText: '', response, responseSource: { _archives: verdict } };
+}
+
 async function performConnectionStep(step) {
   const { kind } = step.connection;
   let verdict;
@@ -2952,7 +3034,7 @@ async function runStep(scenario, step) {
     // the WFM's HTTP API — see performOrasStep(). Everything else (poll,
     // validations, extract_context, reporting) is unchanged.
     const performStep = step.oras ? performOrasStep : step.connection ? performConnectionStep
-      : step.mis ? performMisStep : step.testca ? performTestCaStep : step.registry ? performRegistryStep : step.sample ? performSampleStep : step.eligibility ? performEligibilityStep : step.params ? performParamsStep : performHTTPStep;
+      : step.mis ? performMisStep : step.testca ? performTestCaStep : step.registry ? performRegistryStep : step.sample ? performSampleStep : step.eligibility ? performEligibilityStep : step.params ? performParamsStep : step.archives ? performArchivesStep : performHTTPStep;
 
     // step.poll = { interval_seconds, timeout_seconds, until: [validations] }
     // Re-issues this step's request on an interval until every validation in
@@ -3054,6 +3136,7 @@ async function runStep(scenario, step) {
       : step.sample ? responseSource._sample
       : step.eligibility ? responseSource._eligibility
       : step.params ? responseSource._params
+      : step.archives ? responseSource._archives
       : step.problem_types_seen ? vendorProblemTypes()
       : step.transient_seen ? transientResponses(step.transient_seen) : {};
     const notRunReason = history.notRun || (

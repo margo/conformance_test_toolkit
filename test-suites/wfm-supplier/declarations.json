@@ -413,30 +413,6 @@
       "evidence": ""
     },
     {
-      "id": "MARGO-WFM-REG-005",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "WFM implementations MUST validate the Compose Archive security constraints before extracting or deploying the archive.",
-      "check": "The CTT registry serves a Compose Archive that breaks one rule (security constraint, digest, top-level directory name); the CTT checks whether the WFM still deploys it.",
-      "needs": "CTT registry"
-    },
-    {
-      "id": "MARGO-WFM-REG-006",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "WFM implementations MUST verify the OCI digest of a pulled Compose Archive blob before extracting it.",
-      "check": "The CTT registry serves a Compose Archive that breaks one rule (security constraint, digest, top-level directory name); the CTT checks whether the WFM still deploys it.",
-      "needs": "CTT registry"
-    },
-    {
-      "id": "MARGO-WFM-REG-007",
-      "strength": "MUST NOT",
-      "kind": "planned",
-      "requirement": "WFM implementations MUST NOT depend on the Compose Archive top-level directory name for discovery.",
-      "check": "The CTT registry serves a Compose Archive that breaks one rule (security constraint, digest, top-level directory name); the CTT checks whether the WFM still deploys it.",
-      "needs": "CTT registry"
-    },
-    {
       "id": "MARGO-WFM-REG-008",
       "strength": "MUST NOT",
       "kind": "conditional",
