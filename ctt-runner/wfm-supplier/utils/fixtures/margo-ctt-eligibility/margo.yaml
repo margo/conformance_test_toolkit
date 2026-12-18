@@ -2,6 +2,8 @@
 # ctt/margo-ctt-eligibility:1.0. The CTT's client reports capabilities.json; the operator
 # tries to deploy every profile to the CTT's client in this order (elig-rules-match last).
 # Profiles marked 'Must not arrive' must never reach the client; the two 'Must arrive' must.
+# elig-label-type and elig-label-done belong to a second round, after the client reports
+# label ctt.example/extra as an object (APPDESC-013).
 apiVersion: v1
 id: ctt-eligibility-app
 metadata:
@@ -277,6 +279,36 @@ deploymentProfiles:
           - 3
   components:
   - name: elig-rules-match
+    properties:
+      repository: oci://{{CTT_REGISTRY}}/ctt/ctt-sample-compose
+      revision: 1.0.0
+      wait: false
+- type: compose
+  id: elig-label-type
+  description: 'Second round only: the CTT client then reports label ctt.example/extra as an object, an unsupported type. The expression is false although NotIn would hold. Must not arrive (APPDESC-013).'
+  deviceConstraints:
+    eligibilityRules:
+    - labelSelector:
+        matchExpressions:
+        - key: ctt.example/extra
+          operator: NotIn
+          values:
+          - none
+  components:
+  - name: elig-label-type
+    properties:
+      repository: oci://{{CTT_REGISTRY}}/ctt/ctt-sample-compose
+      revision: 1.0.0
+      wait: false
+- type: compose
+  id: elig-label-done
+  description: 'Second round only, deployed last: the device meets it, so its arrival shows the operator is done.'
+  deviceConstraints:
+    capacityRequirements:
+      cpu:
+        cores: 1
+  components:
+  - name: elig-label-done
     properties:
       repository: oci://{{CTT_REGISTRY}}/ctt/ctt-sample-compose
       revision: 1.0.0

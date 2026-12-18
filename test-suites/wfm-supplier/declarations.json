@@ -20,14 +20,6 @@
       "evidence": ""
     },
     {
-      "id": "MARGO-WFM-APPDESC-013",
-      "strength": "MUST",
-      "kind": "planned",
-      "requirement": "A label selector that resolves to an unsupported JSON type MUST evaluate to false.",
-      "check": "The CTT reports a device that does or does not meet the sample app's deviceConstraints, the operator deploys the app, and the CTT checks whether the deployment reaches its device. Applies only when the WFM implements eligibility matching (APPDESC-027).",
-      "needs": "CTT sample app, deployed by the operator"
-    },
-    {
       "id": "MARGO-WFM-APPDESC-027",
       "strength": "MAY",
       "kind": "optional",

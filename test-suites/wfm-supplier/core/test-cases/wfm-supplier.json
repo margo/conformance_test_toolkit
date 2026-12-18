@@ -4757,7 +4757,7 @@
   {
     "id": "wfm-eligibility-matching",
     "name": "Device Eligibility Matching",
-    "description": "Device eligibility matching is optional for a WFM (MAY); once it matches, the rules are MUSTs. Needs the CTT mock (ctt-runner/wfm-supplier/scripts/mock_mis.js), whose registry serves the CTT eligibility application as <mock host:port>/ctt/margo-ctt-eligibility:1.0 (ctt-runner/wfm-supplier/utils/fixtures/margo-ctt-eligibility/margo.yaml; the WFM must trust the mock's tls-ca-cert.pem). The CTT client first reports the capabilities in capabilities.json next to it (two cpus entries of 2 cores, 8Gi memory, 64Gi storage, labels ctt.example/Tier and ctt.example/slots). When asked, the operator onboards the application and tries to deploy each of its 12 deployment profiles to the CTT's client in the listed order, elig-rules-match last; the WFM may refuse some. The CTT watches its manifest for up to 10 minutes. If the control profile (1024 cores) arrives, the WFM does no eligibility matching and the scenario is NOT RUN. Each profile that the device does not meet (one rule broken per profile) must never arrive; the two the device meets must arrive.",
+    "description": "Device eligibility matching is optional for a WFM (MAY); once it matches, the rules are MUSTs. Needs the CTT mock (ctt-runner/wfm-supplier/scripts/mock_mis.js), whose registry serves the CTT eligibility application as <mock host:port>/ctt/margo-ctt-eligibility:1.0 (ctt-runner/wfm-supplier/utils/fixtures/margo-ctt-eligibility/margo.yaml; the WFM must trust the mock's tls-ca-cert.pem). The CTT client first reports the capabilities in capabilities.json next to it (two cpus entries of 2 cores, 8Gi memory, 64Gi storage, labels ctt.example/Tier and ctt.example/slots). When asked, the operator onboards the application and tries to deploy each of its 12 deployment profiles to the CTT's client in the listed order, elig-rules-match last; the WFM may refuse some. The CTT watches its manifest for up to 10 minutes. If the control profile (1024 cores) arrives, the WFM does no eligibility matching and the scenario is NOT RUN. Each profile that the device does not meet (one rule broken per profile) must never arrive; the two the device meets must arrive. In a second round the CTT client reports label ctt.example/extra as an object, a type labels do not allow (NOT RUN if the WFM refuses that report), and the operator tries to deploy elig-label-type (ctt.example/extra NotIn [none]) and then elig-label-done: elig-label-type must not arrive, because a label selector that resolves to an unsupported type evaluates to false. The clean capabilities are then reported again.",
     "steps": [
       {
         "id": "wfm-elig-capabilities",
@@ -4974,6 +4974,34 @@
         "expected_status": 200,
         "validations": [],
         "extract_context": {}
+      },
+      {
+        "id": "wfm-elig-odd-label-reported",
+        "name": "The CTT Client Reports A Label Of An Unsupported Type",
+        "crIds": [],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "eligibility": {
+          "check": "odd-reported"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-elig-label-unsupported-type",
+        "name": "A Label Selector On An Unsupported Type Evaluates To False",
+        "crIds": [
+          "MARGO-WFM-APPDESC-013"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "eligibility": {
+          "check": "odd-label"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
       }
     ],
     "crIds": [
@@ -4988,6 +5016,7 @@
       "MARGO-WFM-APPDESC-010",
       "MARGO-WFM-APPDESC-011",
       "MARGO-WFM-APPDESC-012",
+      "MARGO-WFM-APPDESC-013",
       "MARGO-WFM-APPDESC-014",
       "MARGO-WFM-APPDESC-015",
       "MARGO-WFM-APPDESC-022",

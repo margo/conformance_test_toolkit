@@ -2447,8 +2447,33 @@ async function performSampleStep(step) {
 //                        does no eligibility matching) or nothing arrives
 //   check "arrives"      the eligible profile reached the client
 //   check "not-arrives"  the ineligible profile never reached the client
+//   check "odd-reported" second round: the client reports label ctt.example/extra
+//                        as an object, a type labels do not allow (NOT RUN if
+//                        the WFM refuses that report)
+//   check "odd-label"    APPDESC-013: operator prompt; elig-label-type (NotIn on
+//                        that label) must not arrive; elig-label-done (deployed
+//                        last) shows the operator is done. Then the clean
+//                        capabilities are reported again.
 // ─────────────────────────────────────────────────────────────────────────────
 const ELIG_DIR = path.join(__dirname, '..', 'utils', 'fixtures', 'margo-ctt-eligibility');
+const ELIG_SECOND_ROUND = ['elig-label-type', 'elig-label-done'];
+let oddReported = false;
+async function reportEligCaps(extraLabel) {
+  const caps = JSON.parse(fs.readFileSync(path.join(ELIG_DIR, 'capabilities.json'), 'utf8'));
+  if (extraLabel) caps.labels['ctt.example/extra'] = extraLabel;
+  const r = await request('PUT', `${miafUrl}/api/v1/capabilities/${caps.properties.id}`, { 'Content-Type': 'application/json' }, JSON.stringify(caps), miafIdentity);
+  return { ok: [200, 201].includes(r.status), how: r.transportError || `HTTP ${r.status}`, id: caps.properties.id };
+}
+// Component names of the deployments that are new since the digests in "known".
+async function newEligComponents(known) {
+  await pollEligibility();
+  const names = new Set();
+  for (const [digest, doc] of eligDocs) {
+    if (known.has(digest)) continue;
+    ((((doc || {}).spec || {}).deploymentProfile || {}).components || []).forEach((c) => names.add(c.name));
+  }
+  return names;
+}
 const eligSeen = new Set();
 const eligDocs = new Map();
 async function pollEligibility() {
@@ -2471,12 +2496,10 @@ async function performEligibilityStep(step) {
   if (!info || !info.eligibility) {
     verdict = { notRun: 'the CTT registry is not running (start ctt-runner/wfm-supplier/scripts/mock_mis.js)', blockScenario: true };
   } else if (check === 'reported') {
-    const caps = fs.readFileSync(path.join(ELIG_DIR, 'capabilities.json'), 'utf8');
-    const id = JSON.parse(caps).properties.id;
-    const r = await request('PUT', `${miafUrl}/api/v1/capabilities/${id}`, { 'Content-Type': 'application/json' }, caps, miafIdentity);
-    verdict = [200, 201].includes(r.status) ? {} : { notRun: `the WFM did not accept the CTT client's capabilities for ${id} (${r.transportError || `HTTP ${r.status}`})`, blockScenario: true };
+    const r = await reportEligCaps(null);
+    verdict = r.ok ? {} : { notRun: `the WFM did not accept the CTT client's capabilities for ${r.id} (${r.how})`, blockScenario: true };
   } else if (check === 'deployed') {
-    const ids = yaml.load(info.eligibility.description).deploymentProfiles.map((p) => p.id);
+    const ids = yaml.load(info.eligibility.description).deploymentProfiles.map((p) => p.id).filter((id) => !ELIG_SECOND_ROUND.includes(id));
     console.log('');
     console.log(`  [${step.id}]  ${step.name}`);
     console.log(`    👉 Onboard ${info.eligibility.reference} into the WFM, then try to deploy each of its deployment profiles to the CTT's client ${ownSpiffeId}, in this order (within 10 minutes):`);
@@ -2491,6 +2514,36 @@ async function performEligibilityStep(step) {
     await pollEligibility();
     verdict = eligSeen.has('elig-control') ? { notRun: 'the control profile elig-control (1024 cores) reached the CTT client: the WFM does no device eligibility matching (a MAY)', blockScenario: true }
       : !eligSeen.size ? { notRun: 'no profile of the CTT eligibility application reached the CTT client in 10 minutes', blockScenario: true } : {};
+  } else if (check === 'odd-reported') {
+    const r = await reportEligCaps({ kind: 'ctt' });
+    oddReported = r.ok;
+    verdict = r.ok ? {} : { notRun: `the WFM refused a capabilities report whose label ctt.example/extra is an object, a type labels do not allow (${r.how}), so a selector on it cannot be evaluated` };
+  } else if (check === 'odd-label') {
+    if (!oddReported) {
+      verdict = { notRun: 'the capabilities report with the object-valued label was not accepted (step "odd-reported")' };
+    } else {
+      try {
+        const known = new Set(eligDocs.keys());
+        console.log('');
+        console.log(`  [${step.id}]  ${step.name}`);
+        console.log(`    👉 The CTT's client now reports label ctt.example/extra as an object. Try to deploy these profiles of ${info.eligibility.reference} to it, in this order (within 10 minutes):`);
+        console.log(`       ${ELIG_SECOND_ROUND.join(', ')}`);
+        console.log('       The CTT watches its manifest until elig-label-done arrives.');
+        let seen = new Set();
+        const deadline = Date.now() + 600000;
+        while (!seen.has('elig-label-done') && Date.now() < deadline) {
+          seen = await newEligComponents(known);
+          if (!seen.has('elig-label-done')) await sleep(10000);
+        }
+        await sleep(15000);
+        seen = await newEligComponents(known);
+        verdict = seen.has('elig-label-type') ? { failure: 'elig-label-type reached the CTT client: its label selector (ctt.example/extra NotIn [none]) resolves to an object, an unsupported type, and must evaluate to false' }
+          : !seen.has('elig-label-done') ? { notRun: 'elig-label-done did not reach the CTT client in 10 minutes, so the operator may not have tried elig-label-type' } : {};
+      } finally {
+        const back = await reportEligCaps(null);
+        if (!back.ok) console.log(`    ⚠ the clean capabilities could not be reported again (${back.how})`);
+      }
+    }
   } else if (check === 'arrives') {
     verdict = eligSeen.has(profile) ? {} : { failure: `the eligible profile ${profile} did not reach the CTT client (the device meets its deviceConstraints)` };
   } else if (check === 'not-arrives') {
