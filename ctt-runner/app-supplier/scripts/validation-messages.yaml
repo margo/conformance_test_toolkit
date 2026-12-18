@@ -38,7 +38,7 @@ metadata.name:
     invalid: Application name does not conform to the required naming convention.
 
 metadata.version:
-  # MARGO-APP-APPLICATIONREGISTRY-002 (tag == metadata.version) is judged by
+  # MARGO-APP-REG-005 (tag == metadata.version) is judged by
   # the Application Registry check (registry.go), not by this presence check.
   crId: MARGO-APP-APPDESC-006
   check:

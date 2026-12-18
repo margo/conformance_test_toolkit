@@ -292,9 +292,9 @@ func sha256Digest(
 }
 
 // ValidateRegistry checks the Application Package in the Application Registry:
-// MARGO-APP-APPLICATIONREGISTRY-001 (parts are blobs), -002 (tags are
-// metadata.version), -003 (manifest pushed per the OCI Distribution
-// Specification) and -004 (Margo-specific manifest constraints).
+// MARGO-APP-REG-001 (parts are blobs), -005 (tags are metadata.version),
+// -003 and -006 (the manifest) and the Margo-specific manifest constraints
+// (-009 to -019).
 func ValidateRegistry(
 	ref string,
 	app *ApplicationDescription,
@@ -491,7 +491,7 @@ func ValidateRegistry(
 }
 
 // validateManifestConstraints checks the Margo-specific constraints of the
-// Application Package Manifest (MARGO-APP-APPLICATIONREGISTRY-004).
+// Application Package Manifest (MARGO-APP-REG-009 to -019).
 func validateManifestConstraints(
 	manifest *Manifest,
 	raw map[string]any,
@@ -701,7 +701,7 @@ func validateManifestConstraints(
 }
 
 // validateBlobs downloads every blob of the manifest by digest and compares its
-// digest and size with the descriptor (MARGO-APP-APPLICATIONREGISTRY-001).
+// digest and size with the descriptor (MARGO-APP-REG-001).
 func validateBlobs(
 	repo *remote.Repository,
 	manifest *Manifest,
@@ -780,7 +780,7 @@ func fetchBlob(
 
 // validateTags checks that every tag of the Application Package's manifest is
 // the metadata.version of its Application Description
-// (MARGO-APP-APPLICATIONREGISTRY-002).
+// (MARGO-APP-REG-005).
 func validateTags(
 	repo *remote.Repository,
 	digest string,
@@ -864,24 +864,13 @@ func validateTags(
 	}
 }
 
-// ValidateSigning reports the package signing requirements:
+// ValidateSigning reports CAND-APP-REG-002: a signature is attached to each
+// Compose package in the registry (RECOMMENDED). The earlier PGP signing rule
+// left the specification with margo/specification #200 and has no PR3 ID.
 func ValidateSigning(
 	app *ApplicationDescription,
 	report *ValidationReport,
 ) {
-
-	report.Check(
-		"MARGO-APP-APPLICATIONDESCRIPTION-004",
-		"Package signature (PGP)",
-		"signature",
-		"When signing the package, PGP MUST be used",
-	)
-
-	report.Mark(
-		"N/A",
-		"-",
-		"Not applicable: the Compose fields packageLocation and keyLocation (the public key of a PGP-signed package) were removed from the Application Description by margo/specification #200 \"Compose the OCI way\" (2026-08-21). Packages are now signed as OCI artifacts (e.g. cosign); see MARGO-APP-APPLICATIONDESCRIPTION-008.",
-	)
 
 	composeComponents := 0
 

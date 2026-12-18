@@ -62,8 +62,8 @@ type workloadFacts struct {
 }
 
 // ValidateObservability renders each component of the Application Description
-// and reports MARGO-APP-OBSERVABILITY-004 and -008 per component, plus one row
-// for the optional (-001, -002, -007) and the not yet covered (-003, -005, -006)
+// and reports MARGO-APP-OBS-001 and -004 per component, plus one row for the
+// optional (-006, -007) and the supplier-declared (-002, -003, -005)
 // observability requirements.
 func ValidateObservability(
 	app *ApplicationDescription,
@@ -140,7 +140,7 @@ func ValidateObservability(
 	)
 }
 
-// validateOTLP reports MARGO-APP-OBSERVABILITY-004 for one component: when the
+// validateOTLP reports MARGO-APP-OBS-001 for one component: when the
 // workload configures OpenTelemetry, its exporters and protocol are OTLP.
 func validateOTLP(
 	report *ValidationReport,
@@ -213,7 +213,7 @@ func validateOTLP(
 	)
 }
 
-// validateAutoInstrumentation reports MARGO-APP-OBSERVABILITY-008 for one
+// validateAutoInstrumentation reports MARGO-APP-OBS-004 for one
 // component: the workload does not rely on auto-instrumentation injected by the
 // OpenTelemetry Operator.
 func validateAutoInstrumentation(
