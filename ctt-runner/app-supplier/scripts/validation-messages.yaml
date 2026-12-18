@@ -50,6 +50,18 @@ metadata.version:
 
   fail:
     missing: Application version is required but was not provided.
+metadata.catalog:
+  crId: MARGO-APP-APPDESC-007
+  check:
+    datatype: object
+    expected: Required
+
+  pass:
+    description: The Application Description metadata includes catalog.
+
+  fail:
+    missing: The Application Description metadata MUST include catalog.
+
 metadata.catalog.organization:
   crId: MARGO-APP-APPDESC-008
   check:
@@ -75,7 +87,7 @@ metadata.catalog.organization.name:
     missing: Organization name is required but was not provided.
 
 deploymentProfiles:
-  crId:
+  crId: MARGO-APP-APPDESC-004
   check:
     datatype: array
     expected: At least one deployment profile

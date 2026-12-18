@@ -134,9 +134,9 @@ func ValidateObservability(
 		"Alternative observability framework, export without the collector",
 		"observability",
 		"Self-contained alternative framework; no export outside the device without the end user's approval",
-		"NOT RUN",
-		"-",
-		"Not covered yet: this requires observing the network traffic of the running workload, or a declaration of the supplier.",
+		statusInfo,
+		"declared",
+		"Declared by the supplier: what the running workload sends cannot be read from the Application Package, so the supplier declares that it meets this requirement.",
 	)
 }
 

@@ -115,7 +115,9 @@ const (
 	crAppDesc017 = "MARGO-APP-APPDESC-017"
 	crAppDesc044 = "MARGO-APP-APPDESC-044"
 	crAppDesc045 = "MARGO-APP-APPDESC-045"
+	crAppDesc038 = "MARGO-APP-APPDESC-038"
 	crAppDesc046 = "MARGO-APP-APPDESC-046"
+	crAppDesc047 = "MARGO-APP-APPDESC-047"
 	crAppDesc050 = "MARGO-APP-APPDESC-050"
 	crAppDesc051 = "MARGO-APP-APPDESC-051"
 	crAppDesc052 = "MARGO-APP-APPDESC-052"
@@ -183,6 +185,7 @@ func ValidateAppDescription(
 
 	ValidateCustomProfiles(app, report)
 	ValidateExtensionPlacement(raw, report)
+	ValidateConfigurationParts(raw, report)
 	ValidateCustomProfileEligibilityRules(raw, report)
 	ValidateHelmComponents(app, report)
 
@@ -1827,25 +1830,49 @@ func validateCustomComponent(
 	)
 }
 
+// ValidateConfigurationParts reports MARGO-APP-APPDESC-038: when configuration
+// is present, it includes sections and schema. It reads configuration's own
+// keys only (the rule engine would also find the schema of a setting).
+func ValidateConfigurationParts(
+	raw map[string]any,
+	report *ValidationReport,
+) {
+	config, present := raw["configuration"]
+
+	for _, part := range []string{"sections", "schema"} {
+		report.Check(crAppDesc038, "configuration."+part, "array", "Required when configuration is present")
+
+		if !present {
+			report.Mark(statusNA, "-", "No configuration in the Application Description.")
+			continue
+		}
+
+		fields, _ := config.(map[string]any)
+		value, ok := fields[part]
+		if !ok {
+			report.Fail("(missing)", "When configuration is present, it MUST include "+part+".")
+			continue
+		}
+
+		report.Pass(formatActual(value), "configuration includes "+part+".")
+	}
+}
+
 func ValidateExtensionPlacement(
 	raw map[string]any,
 	report *ValidationReport,
 ) {
-	report.Check(
-		crAppDesc046,
-		"Extension placement",
-		"extensions",
-		"Root, deployment profile root, or component root",
+	// rc.3: an extension defined by a WFM supplier sits at the root of the
+	// Application Description (MARGO-APP-APPDESC-046); one defined by a device
+	// supplier sits at the root of a deployment profile or of a component
+	// (MARGO-APP-APPDESC-047). Who defined an extension is not visible, so an
+	// extension inside deploymentProfiles is judged against APPDESC-047 and any
+	// other one against APPDESC-046.
+	deviceRoot := regexp.MustCompile(
+		`^` + fieldDeploymentProfiles + `\[\d+\](\.components\[\d+\])?$`,
 	)
 
-	found := false
-	var invalid []string
-
-	// rc.3 allows extensions at the root of the Application Description,
-	// at the root of a deployment profile and at the root of a component.
-	allowedPath := regexp.MustCompile(
-		`^(` + fieldDeploymentProfiles + `\[\d+\](\.components\[\d+\])?)?$`,
-	)
+	var wfm, device, wfmBad, deviceBad []string
 
 	var walk func(node any, path string)
 
@@ -1854,10 +1881,21 @@ func ValidateExtensionPlacement(
 		case map[string]any:
 			for key, child := range value {
 				if strings.HasPrefix(key, extensionPrefix) {
-					found = true
+					where := key
+					if path != "" {
+						where = path + "." + key
+					}
 
-					if !allowedPath.MatchString(path) {
-						invalid = append(invalid, path+"."+key)
+					if strings.HasPrefix(path, fieldDeploymentProfiles) {
+						device = append(device, where)
+						if !deviceRoot.MatchString(path) {
+							deviceBad = append(deviceBad, where)
+						}
+					} else {
+						wfm = append(wfm, where)
+						if path != "" {
+							wfmBad = append(wfmBad, where)
+						}
 					}
 
 					// Extension content is free-form.
@@ -1880,29 +1918,30 @@ func ValidateExtensionPlacement(
 	}
 
 	walk(raw, "")
-	sort.Strings(invalid)
 
-	if !found {
-		report.Mark(
-			statusNA,
-			"-",
-			"No extensions defined.",
-		)
-		return
+	placement := func(crId, field, expected string, found, bad []string, rule string) {
+		report.Check(crId, field, "extensions", expected)
+
+		if len(found) == 0 {
+			report.Mark(statusNA, "-", "No extensions defined here.")
+			return
+		}
+
+		if len(bad) > 0 {
+			sort.Strings(bad)
+			report.Fail(strings.Join(bad, ", "), rule)
+			return
+		}
+
+		report.Pass("valid placement", "Extensions are declared only in allowed locations.")
 	}
 
-	if len(invalid) > 0 {
-		report.Fail(
-			strings.Join(invalid, ", "),
-			"WFM extensions MUST be at the root; device extensions at deployment profile or component root.",
-		)
-		return
-	}
-
-	report.Pass(
-		"valid placement",
-		"Extensions are declared only in allowed locations.",
-	)
+	placement(crAppDesc046, "Extension placement (WFM supplier extensions)",
+		"Root of the Application Description", wfm, wfmBad,
+		"A specification extension defined by a WFM supplier MUST be added at the root of the Application Description.")
+	placement(crAppDesc047, "Extension placement (device supplier extensions)",
+		"Root of a deployment profile or component", device, deviceBad,
+		"A specification extension defined by a device supplier MUST be added at the root of a deploymentProfile or component object.")
 }
 
 func WithPulledHelmChart(

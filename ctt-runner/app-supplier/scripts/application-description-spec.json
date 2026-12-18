@@ -29,6 +29,13 @@
     "expected": "Required (non-empty)"
   },
 
+  "metadata.catalog": {
+    "type": "object",
+    "required": true,
+    "displayName": "metadata.catalog",
+    "expected": "Required"
+  },
+
   "metadata.catalog.organization": {
     "type": "array",
     "required": true,
