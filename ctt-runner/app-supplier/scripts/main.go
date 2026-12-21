@@ -400,6 +400,14 @@ func main() {
 				)
 			}
 
+		case deploymentTypeCustom:
+
+			// Checked by ValidateCustomProfiles and
+			// ValidateCustomProfileEligibilityRules.
+			fmt.Println(
+				"Custom deployment profile: format agreed between application and device suppliers",
+			)
+
 		default:
 
 			fmt.Printf(
@@ -433,19 +441,25 @@ func main() {
 
 	} else {
 
-		report.Check(
-			"MARGO-APP-REG-001, MARGO-APP-REG-003, MARGO-APP-REG-005, MARGO-APP-REG-006, MARGO-APP-REG-007, MARGO-APP-REG-009, MARGO-APP-REG-010, MARGO-APP-REG-011, MARGO-APP-REG-012, MARGO-APP-REG-013, MARGO-APP-REG-014, MARGO-APP-REG-015, MARGO-APP-REG-016, MARGO-APP-REG-019",
+		report.MarkEach(
+			append([]string{"MARGO-APP-REG-003"}, registryPackageIDs...),
 			"Application Registry checks",
 			"registry",
 			"Application Package in the Application Registry",
-		)
-
-		report.Mark(
 			"NOT RUN",
 			"local package",
 			"The input is a local folder or archive. Give the OCI reference of the Application Package (oci://<host>/<repository>:<metadata.version>) to run the Application Registry checks.",
 		)
 	}
+
+	//--------------------------------------------------
+	// Compose components (Component Registry)
+	//--------------------------------------------------
+
+	ValidateComposeComponents(
+		&app,
+		report,
+	)
 
 	//--------------------------------------------------
 	// Observability
