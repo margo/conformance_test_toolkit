@@ -2,11 +2,12 @@ package main
 
 // ValidationMessage defines the CR-ID and messages used for a validation rule.
 type ValidationMessage struct {
-    CRID  string       `yaml:"crId"`
-    Check CheckMessage `yaml:"check"`
-    Pass  PassMessage  `yaml:"pass"`
-    Fail  FailMessage  `yaml:"fail"`
+	CRID  string       `yaml:"crId"`
+	Check CheckMessage `yaml:"check"`
+	Pass  PassMessage  `yaml:"pass"`
+	Fail  FailMessage  `yaml:"fail"`
 }
+
 // CheckMessage defines the data type and expected value displayed for a validation check.
 type CheckMessage struct {
 	Datatype string `yaml:"datatype"`
