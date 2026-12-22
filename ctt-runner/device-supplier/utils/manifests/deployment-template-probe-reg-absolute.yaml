@@ -1,0 +1,21 @@
+id: {{deploymentId}}
+metadata:
+  name: ctt-probe-reg-absolute
+  namespace: margo-ctt
+  deviceId: {{deviceId}}
+spec:
+  applicationId: ctt-probe-reg-absolute
+  deploymentProfile:
+    type: compose
+    components:
+      - name: ctt-probe-reg-absolute-guard
+        properties:
+          repository: {{probeRegistry}}/ctt-probe-reg-absolute-guard
+          revision: 1.0.0
+          wait: true
+      - name: ctt-probe-reg-absolute
+        properties:
+          repository: {{probeRegistry}}/ctt-probe-reg-absolute
+          revision: 1.0.0
+          wait: true
+  parameters: {}

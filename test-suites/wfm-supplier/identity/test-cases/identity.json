@@ -3,8 +3,11 @@
     "id": "wfm-identity-trust-bundle",
     "name": "MIAF Identity — Trust Bundle Fetch and mTLS Handshake",
     "crIds": [
-      "MARGO-WFM-MANAGEMENTINTERFACE-MIAF-001",
-      "MARGO-WFM-MANAGEMENTINTERFACE-MIAF-002"
+      "MARGO-WFM-IDENT-084",
+      "MARGO-WFM-IDENT-090",
+      "MARGO-WFM-IDENT-091",
+      "MARGO-WFM-IDENT-121",
+      "MARGO-WFM-MGMT-004"
     ],
     "description": "The mTLS handshake: the WFM presents an SVID that chains to the MIS CA and carries the SPIFFE ID of the WFM this client belongs to, and accepts the CTT's client SVID; it refuses a connection without a client certificate and one with a certificate the MIS did not issue.",
     "steps": [
@@ -12,8 +15,8 @@
         "id": "wfm-identity-tb-1",
         "name": "mTLS Handshake Both Ways — The WFM Presents Its SVID And Accepts The CTT's SVID",
         "crIds": [
-          "MARGO-WFM-MANAGEMENTINTERFACE-MIAF-001",
-          "MARGO-WFM-MANAGEMENTINTERFACE-MIAF-002"
+          "MARGO-WFM-IDENT-084",
+          "MARGO-WFM-IDENT-090"
         ],
         "method": "GET",
         "endpoint": "/api/v1/deployments",
@@ -35,7 +38,8 @@
         "id": "wfm-identity-tb-2",
         "name": "WFM Rejects Connection Without Client Certificate",
         "crIds": [
-          "MARGO-WFM-MANAGEMENTINTERFACE-MIAF-001"
+          "MARGO-WFM-IDENT-121",
+          "MARGO-WFM-MGMT-004"
         ],
         "method": "GET",
         "endpoint": "/api/v1/deployments",
@@ -55,7 +59,8 @@
         "id": "wfm-identity-tb-3",
         "name": "WFM Refuses A Client Certificate The MIS Did Not Issue",
         "crIds": [
-          "MARGO-WFM-MANAGEMENTINTERFACE-MIAF-002"
+          "MARGO-WFM-IDENT-091",
+          "MARGO-WFM-MGMT-004"
         ],
         "method": "GET",
         "endpoint": "/api/v1/deployments",
@@ -75,10 +80,910 @@
     ]
   },
   {
+    "id": "wfm-identity-tls",
+    "name": "MIAF Identity — WFM SVID, TLS Version And Transport",
+    "crIds": [
+      "MARGO-WFM-IDENT-001",
+      "MARGO-WFM-IDENT-003",
+      "MARGO-WFM-IDENT-004",
+      "MARGO-WFM-IDENT-005",
+      "MARGO-WFM-IDENT-006",
+      "MARGO-WFM-IDENT-007",
+      "MARGO-WFM-IDENT-008",
+      "MARGO-WFM-IDENT-009",
+      "MARGO-WFM-IDENT-024",
+      "MARGO-WFM-IDENT-029",
+      "MARGO-WFM-IDENT-031",
+      "MARGO-WFM-IDENT-032",
+      "MARGO-WFM-IDENT-043",
+      "MARGO-WFM-IDENT-080",
+      "MARGO-WFM-IDENT-081",
+      "MARGO-WFM-IDENT-085",
+      "MARGO-WFM-IDENT-098",
+      "MARGO-WFM-IDENT-111",
+      "MARGO-WFM-IDENT-117",
+      "MARGO-WFM-MGMT-002",
+      "MARGO-WFM-MGMT-003"
+    ],
+    "description": "What the mTLS connection to the WFM shows: the SPIFFE ID, chain and key of the SVID the WFM presents, the TLS version it negotiates (TLS 1.3 by default, nothing older than TLS 1.2), and HTTP/1.1 on port 443. Key-type checks that do not apply to the WFM's key are NOT RUN.",
+    "steps": [
+      {
+        "id": "wfm-identity-tls-spiffe-margo",
+        "name": "WFM SPIFFE ID Path Begins With /margo/",
+        "crIds": [
+          "MARGO-WFM-IDENT-001"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "mtls": true,
+        "headers": {
+          "Accept": "application/vnd.margo.manifest.v1+json"
+        },
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "_tls.peerSpiffeId",
+            "operation": "matches_regex",
+            "value": "^spiffe://[^/]+/margo/"
+          }
+        ],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-identity-tls-chain",
+        "name": "WFM Chain Verifies Against The Trust Bundle Alone (leaf + intermediates presented)",
+        "crIds": [
+          "MARGO-WFM-IDENT-003"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "mtls": true,
+        "headers": {
+          "Accept": "application/vnd.margo.manifest.v1+json"
+        },
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "_tls.authorized",
+            "operation": "equals",
+            "value": true
+          }
+        ],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-identity-tls-ec-curve",
+        "name": "WFM ECDSA Key Uses P-256 Or P-384",
+        "crIds": [
+          "MARGO-WFM-IDENT-004"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "mtls": true,
+        "headers": {
+          "Accept": "application/vnd.margo.manifest.v1+json"
+        },
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "_tls.ec.curve",
+            "operation": "one_of",
+            "value": [
+              "prime256v1",
+              "secp384r1"
+            ]
+          }
+        ],
+        "extract_context": {},
+        "applies_if": {
+          "field": "_tls.ec",
+          "reason": "the WFM's SVID key is not ECDSA"
+        }
+      },
+      {
+        "id": "wfm-identity-tls-eddsa-curve",
+        "name": "WFM EdDSA Key Uses Ed25519",
+        "crIds": [
+          "MARGO-WFM-IDENT-005"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "mtls": true,
+        "headers": {
+          "Accept": "application/vnd.margo.manifest.v1+json"
+        },
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "_tls.eddsa.type",
+            "operation": "equals",
+            "value": "ed25519"
+          }
+        ],
+        "extract_context": {},
+        "applies_if": {
+          "field": "_tls.eddsa",
+          "reason": "the WFM's SVID key is not EdDSA"
+        }
+      },
+      {
+        "id": "wfm-identity-tls-rsa-bits",
+        "name": "WFM RSA Key Modulus Is At Least 3072 Bits",
+        "crIds": [
+          "MARGO-WFM-IDENT-006"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "mtls": true,
+        "headers": {
+          "Accept": "application/vnd.margo.manifest.v1+json"
+        },
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "_tls.rsa.bits",
+            "operation": "gte",
+            "value": 3072
+          }
+        ],
+        "extract_context": {},
+        "applies_if": {
+          "field": "_tls.rsa",
+          "reason": "the WFM's SVID key is not RSA"
+        }
+      },
+      {
+        "id": "wfm-identity-tls-rsa-sha256",
+        "name": "RSA Signature On The WFM SVID Uses SHA-256",
+        "crIds": [
+          "MARGO-WFM-IDENT-007"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "mtls": true,
+        "headers": {
+          "Accept": "application/vnd.margo.manifest.v1+json"
+        },
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "_tls.rsaSignature",
+            "operation": "matches_regex",
+            "value": "[Ss][Hh][Aa]256"
+          }
+        ],
+        "extract_context": {},
+        "applies_if": {
+          "field": "_tls.rsaSignature",
+          "reason": "the WFM's SVID is not signed with RSA"
+        }
+      },
+      {
+        "id": "wfm-identity-tls-over-tls",
+        "name": "Management Interface Traffic Runs Over TLS",
+        "crIds": [
+          "MARGO-WFM-IDENT-029"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "mtls": true,
+        "headers": {
+          "Accept": "application/vnd.margo.manifest.v1+json"
+        },
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "_tls.protocol",
+            "operation": "matches_regex",
+            "value": "^TLSv1\\.[23]$"
+          }
+        ],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-identity-tls-no-plain-http",
+        "name": "Management Interface Port Does Not Serve Plain HTTP",
+        "crIds": [
+          "MARGO-WFM-IDENT-029",
+          "MARGO-WFM-IDENT-111"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "mtls": true,
+        "headers": {
+          "Accept": "application/vnd.margo.manifest.v1+json"
+        },
+        "expected_status": 0,
+        "validations": [],
+        "extract_context": {},
+        "plain_http": true,
+        "expect_transport_error": true,
+        "accepted_statuses": [
+          400
+        ]
+      },
+      {
+        "id": "wfm-identity-tls-p256-validated",
+        "name": "WFM Validates An ECDSA P-256 / SHA-256 Client SVID",
+        "crIds": [
+          "MARGO-WFM-IDENT-009"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "mtls": true,
+        "headers": {
+          "Accept": "application/vnd.margo.manifest.v1+json"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {},
+        "applies_if": {
+          "field": "_tls.client.p256sha256",
+          "reason": "the CTT's client SVID is not ECDSA P-256 with SHA-256"
+        }
+      },
+      {
+        "id": "wfm-identity-tls-anchor-form",
+        "name": "WFM Accepts The Client SVID Chain With The Trust Anchor Included Or Omitted",
+        "crIds": [
+          "MARGO-WFM-IDENT-024"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "mtls": true,
+        "headers": {
+          "Accept": "application/vnd.margo.manifest.v1+json"
+        },
+        "expected_status": 200,
+        "svid_source": "anchor-toggled",
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-identity-tls-rsa-pss",
+        "name": "RSA-Keyed WFM Signs The TLS 1.2 Handshake With RSASSA-PSS Only",
+        "crIds": [
+          "MARGO-WFM-IDENT-008"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "mtls": true,
+        "headers": {
+          "Accept": "application/vnd.margo.manifest.v1+json"
+        },
+        "expected_status": 0,
+        "validations": [],
+        "extract_context": {},
+        "applies_if_wfm_key": "rsa",
+        "tls_max_version": "TLSv1.2",
+        "tls_sigalgs": "rsa_pkcs1_sha256:rsa_pkcs1_sha384:rsa_pkcs1_sha512:ecdsa_secp256r1_sha256:ecdsa_secp384r1_sha384",
+        "expect_transport_error": true,
+        "not_run_if": {
+          "error": "protocol version|unsupported protocol|wrong version number",
+          "reason": "the WFM does not accept TLS 1.2; TLS 1.3 always signs the handshake with RSASSA-PSS"
+        }
+      },
+      {
+        "id": "wfm-identity-tls-tls13-default",
+        "name": "WFM Negotiates TLS 1.3 When The Client Offers TLS 1.2 And 1.3",
+        "crIds": [
+          "MARGO-WFM-IDENT-031"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "mtls": true,
+        "headers": {
+          "Accept": "application/vnd.margo.manifest.v1+json"
+        },
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "_tls.protocol",
+            "operation": "equals",
+            "value": "TLSv1.3"
+          }
+        ],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-identity-tls-no-legacy",
+        "name": "WFM Refuses A Client That Offers Only TLS 1.1 Or Older",
+        "crIds": [
+          "MARGO-WFM-IDENT-043"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "mtls": true,
+        "headers": {
+          "Accept": "application/vnd.margo.manifest.v1+json"
+        },
+        "expected_status": 0,
+        "validations": [],
+        "extract_context": {},
+        "tls_max_version": "TLSv1.1",
+        "expect_transport_error": true
+      },
+      {
+        "id": "wfm-identity-tls-tls12-rfc9325",
+        "name": "TLS 1.2 Follows RFC 9325 — WFM Refuses NULL-Encryption Cipher Suites",
+        "crIds": [
+          "MARGO-WFM-IDENT-032",
+          "MARGO-WFM-IDENT-117"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "mtls": true,
+        "headers": {
+          "Accept": "application/vnd.margo.manifest.v1+json"
+        },
+        "expected_status": 0,
+        "validations": [],
+        "extract_context": {},
+        "tls_max_version": "TLSv1.2",
+        "tls_ciphers": "eNULL:!aNULL@SECLEVEL=0",
+        "expect_transport_error": true,
+        "not_run_if": {
+          "error": "protocol version|unsupported protocol|wrong version number",
+          "reason": "the WFM does not accept TLS 1.2 at all, so the TLS 1.2 (RFC 9325) rules do not apply"
+        }
+      },
+      {
+        "id": "wfm-identity-tls-wfm-id-not-empty",
+        "name": "WFM wfm-id Segment Is Not Empty",
+        "crIds": [
+          "MARGO-WFM-IDENT-080"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "mtls": true,
+        "headers": {
+          "Accept": "application/vnd.margo.manifest.v1+json"
+        },
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "_tls.peerSpiffeId",
+            "operation": "matches_regex",
+            "value": "^spiffe://[^/]+/margo/wfm/[^/]+"
+          }
+        ],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-identity-tls-wfm-id-chars",
+        "name": "WFM wfm-id Has Only Letters, Digits, Dots, Dashes And Underscores",
+        "crIds": [
+          "MARGO-WFM-IDENT-081"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "mtls": true,
+        "headers": {
+          "Accept": "application/vnd.margo.manifest.v1+json"
+        },
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "_tls.peerSpiffeId",
+            "operation": "matches_regex",
+            "value": "^spiffe://[^/]+/margo/wfm/[A-Za-z0-9._-]+$"
+          }
+        ],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-identity-tls-wfm-id-not-dots",
+        "name": "WFM wfm-id Is Not . Or ..",
+        "crIds": [
+          "MARGO-WFM-IDENT-098"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "mtls": true,
+        "headers": {
+          "Accept": "application/vnd.margo.manifest.v1+json"
+        },
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "_tls.peerSpiffeId",
+            "operation": "matches_regex",
+            "value": "^spiffe://[^/]+/margo/wfm/(?!\\.{1,2}$)[^/]+$"
+          }
+        ],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-identity-tls-wfm-id-same",
+        "name": "WFM Uses The Same wfm-id As The Client SVIDs It Accepts",
+        "crIds": [
+          "MARGO-WFM-IDENT-085"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "mtls": true,
+        "headers": {
+          "Accept": "application/vnd.margo.manifest.v1+json"
+        },
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "_tls.sameWfmId",
+            "operation": "equals",
+            "value": true
+          }
+        ],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-identity-tls-http11",
+        "name": "Management Interface Is Served Over HTTP/1.1",
+        "crIds": [
+          "MARGO-WFM-MGMT-002"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "mtls": true,
+        "headers": {
+          "Accept": "application/vnd.margo.manifest.v1+json"
+        },
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "_tls.httpVersion",
+            "operation": "equals",
+            "value": "1.1"
+          }
+        ],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-identity-tls-port-443",
+        "name": "Management Interface Uses Port 443",
+        "crIds": [
+          "MARGO-WFM-MGMT-003"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "mtls": true,
+        "headers": {
+          "Accept": "application/vnd.margo.manifest.v1+json"
+        },
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "_tls.port",
+            "operation": "equals",
+            "value": 443
+          }
+        ],
+        "extract_context": {}
+      }
+    ]
+  },
+  {
+    "id": "wfm-identity-client-auth",
+    "name": "MIAF Identity — Client SVID Validation, Authorization And Forwarded Identity Headers",
+    "crIds": [
+      "MARGO-WFM-IDENT-014",
+      "MARGO-WFM-IDENT-015",
+      "MARGO-WFM-IDENT-030",
+      "MARGO-WFM-IDENT-035",
+      "MARGO-WFM-IDENT-036",
+      "MARGO-WFM-IDENT-037",
+      "MARGO-WFM-IDENT-040",
+      "MARGO-WFM-IDENT-041",
+      "MARGO-WFM-IDENT-042",
+      "MARGO-WFM-IDENT-092",
+      "MARGO-WFM-IDENT-093",
+      "MARGO-WFM-IDENT-096",
+      "MARGO-WFM-IDENT-097",
+      "MARGO-WFM-IDENT-101",
+      "MARGO-WFM-IDENT-106",
+      "MARGO-WFM-IDENT-108",
+      "MARGO-WFM-IDENT-112",
+      "MARGO-WFM-IDENT-114",
+      "MARGO-WFM-IDENT-115",
+      "MARGO-WFM-IDENT-116",
+      "MARGO-WFM-IDENT-118",
+      "MARGO-WFM-IDENT-119",
+      "MARGO-WFM-IDENT-120",
+      "MARGO-WFM-IDENT-125",
+      "MARGO-WFM-MGMT-019",
+      "MARGO-WFM-MGMT-023"
+    ],
+    "description": "How the WFM authenticates the caller: every Management Interface endpoint refuses a request without a client certificate; the client SVID must chain to the Trust Bundle through CA certificates (a self-signed substitute and a leaf signed by an SVID are refused); a validly issued SVID of another wfm-id is refused (NOT RUN unless that SVID is placed in the cert folder); and forged RFC 9440 Client-Cert / Client-Cert-Chain headers never authenticate a request.",
+    "steps": [
+      {
+        "id": "wfm-identity-ca-nocert-capabilities",
+        "name": "No Client Certificate — PUT Capabilities Is Refused",
+        "crIds": [
+          "MARGO-WFM-IDENT-120"
+        ],
+        "method": "PUT",
+        "endpoint": "/api/v1/capabilities/wfm-core-device",
+        "mtls": true,
+        "headers": {},
+        "expected_status": 0,
+        "validations": [],
+        "extract_context": {},
+        "request_body": {
+          "properties": {
+            "id": "wfm-core-device",
+            "vendor": "Conformance Test Suite",
+            "modelNumber": "CTS-WFMCORE-1",
+            "serialNumber": "SN-WFMCORE-001",
+            "cpus": [
+              {
+                "cores": 4,
+                "architecture": "amd64"
+              }
+            ],
+            "memory": "16Gi",
+            "storage": "256Gi",
+            "interfaces": [
+              {
+                "type": "ethernet"
+              }
+            ],
+            "peripherals": [],
+            "otelCollector": true,
+            "supportedRuntimes": [
+              "oci"
+            ],
+            "supportedDeploymentTypes": [
+              "compose"
+            ]
+          }
+        },
+        "expect_transport_error": true,
+        "accepted_statuses": [
+          401,
+          403
+        ],
+        "svid_source": "none"
+      },
+      {
+        "id": "wfm-identity-ca-nocert-deployments",
+        "name": "No Client Certificate — GET Desired State Manifest Is Refused",
+        "crIds": [
+          "MARGO-WFM-IDENT-120"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "mtls": true,
+        "headers": {
+          "Accept": "application/vnd.margo.manifest.v1+json"
+        },
+        "expected_status": 0,
+        "validations": [],
+        "extract_context": {},
+        "expect_transport_error": true,
+        "accepted_statuses": [
+          401,
+          403
+        ],
+        "svid_source": "none"
+      },
+      {
+        "id": "wfm-identity-ca-nocert-deployment",
+        "name": "No Client Certificate — GET Deployment Is Refused",
+        "crIds": [
+          "MARGO-WFM-IDENT-120"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments/ctt-unknown-deployment/sha256:0000000000000000000000000000000000000000000000000000000000000000",
+        "mtls": true,
+        "headers": {},
+        "expected_status": 0,
+        "validations": [],
+        "extract_context": {},
+        "expect_transport_error": true,
+        "accepted_statuses": [
+          401,
+          403
+        ],
+        "svid_source": "none"
+      },
+      {
+        "id": "wfm-identity-ca-nocert-bundle",
+        "name": "No Client Certificate — GET Bundle Is Refused",
+        "crIds": [
+          "MARGO-WFM-IDENT-120"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/bundles/sha256:0000000000000000000000000000000000000000000000000000000000000000",
+        "mtls": true,
+        "headers": {},
+        "expected_status": 0,
+        "validations": [],
+        "extract_context": {},
+        "expect_transport_error": true,
+        "accepted_statuses": [
+          401,
+          403
+        ],
+        "svid_source": "none"
+      },
+      {
+        "id": "wfm-identity-ca-nocert-status",
+        "name": "No Client Certificate — POST Deployment Status Is Refused",
+        "crIds": [
+          "MARGO-WFM-IDENT-120"
+        ],
+        "method": "POST",
+        "endpoint": "/api/v1/deployments/ctt-unknown-deployment/status",
+        "mtls": true,
+        "headers": {},
+        "expected_status": 0,
+        "validations": [],
+        "extract_context": {},
+        "request_body": {
+          "deploymentId": "ctt-unknown-deployment",
+          "adoptedManifestVersion": 1,
+          "status": {
+            "state": "pending"
+          },
+          "components": [
+            {
+              "name": "ctt-component",
+              "state": "pending"
+            }
+          ]
+        },
+        "expect_transport_error": true,
+        "accepted_statuses": [
+          401,
+          403
+        ],
+        "svid_source": "none"
+      },
+      {
+        "id": "wfm-identity-ca-chain-accepted",
+        "name": "Client SVID That Chains To The Trust Bundle Is Accepted",
+        "crIds": [
+          "MARGO-WFM-IDENT-014"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "mtls": true,
+        "headers": {
+          "Accept": "application/vnd.margo.manifest.v1+json"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-identity-ca-substituted-cert",
+        "name": "Substituted Client Certificate (same SPIFFE ID, not issued by the MIS) Is Refused",
+        "crIds": [
+          "MARGO-WFM-IDENT-030",
+          "MARGO-WFM-IDENT-112",
+          "MARGO-WFM-IDENT-114"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "mtls": true,
+        "headers": {
+          "Accept": "application/vnd.margo.manifest.v1+json"
+        },
+        "expected_status": 0,
+        "validations": [],
+        "extract_context": {},
+        "expect_transport_error": true,
+        "accepted_statuses": [
+          401,
+          403
+        ],
+        "svid_source": "untrusted"
+      },
+      {
+        "id": "wfm-identity-ca-forged-chain",
+        "name": "Leaf Signed By An SVID (cA=false) Is Refused Even Though The Chain Reaches The Trust Bundle",
+        "crIds": [
+          "MARGO-WFM-IDENT-014",
+          "MARGO-WFM-IDENT-030",
+          "MARGO-WFM-IDENT-035",
+          "MARGO-WFM-IDENT-112"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "mtls": true,
+        "headers": {
+          "Accept": "application/vnd.margo.manifest.v1+json"
+        },
+        "expected_status": 0,
+        "validations": [],
+        "extract_context": {},
+        "expect_transport_error": true,
+        "accepted_statuses": [
+          401,
+          403
+        ],
+        "svid_source": "forged-chain"
+      },
+      {
+        "id": "wfm-identity-ca-other-wfm",
+        "name": "Valid SVID Of Another wfm-id Is Not Authorized",
+        "crIds": [
+          "MARGO-WFM-IDENT-093",
+          "MARGO-WFM-IDENT-108",
+          "MARGO-WFM-IDENT-118"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "mtls": true,
+        "headers": {
+          "Accept": "application/vnd.margo.manifest.v1+json"
+        },
+        "expected_status": 0,
+        "validations": [],
+        "extract_context": {},
+        "expect_transport_error": true,
+        "accepted_statuses": [
+          401,
+          403
+        ],
+        "svid_source": "other-wfm"
+      },
+      {
+        "id": "wfm-identity-ca-non-client",
+        "name": "SVID Without The Client Path (WFM-Shaped SPIFFE ID) Is Not Treated As A Client",
+        "crIds": [
+          "MARGO-WFM-IDENT-092",
+          "MARGO-WFM-IDENT-093",
+          "MARGO-WFM-IDENT-101"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "mtls": true,
+        "headers": {
+          "Accept": "application/vnd.margo.manifest.v1+json"
+        },
+        "expected_status": 0,
+        "validations": [],
+        "extract_context": {},
+        "expect_transport_error": true,
+        "accepted_statuses": [
+          401,
+          403
+        ],
+        "svid_source": "non-client"
+      },
+      {
+        "id": "wfm-identity-ca-expired",
+        "name": "Expired Client SVID (the CTT's own SPIFFE ID) Is Refused",
+        "crIds": [
+          "MARGO-WFM-IDENT-015",
+          "MARGO-WFM-IDENT-036",
+          "MARGO-WFM-IDENT-037"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "mtls": true,
+        "headers": {
+          "Accept": "application/vnd.margo.manifest.v1+json"
+        },
+        "expected_status": 0,
+        "validations": [],
+        "extract_context": {},
+        "expect_transport_error": true,
+        "accepted_statuses": [
+          401,
+          403
+        ],
+        "svid_source": "expired"
+      },
+      {
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "mtls": true,
+        "headers": {
+          "Accept": "application/vnd.margo.manifest.v1+json"
+        },
+        "svid_source": "retired-client",
+        "extract_context": {},
+        "id": "wfm-identity-ca-retired",
+        "name": "Request From A Retired Client With A Still-Valid SVID Is Denied By Local Policy",
+        "crIds": [
+          "MARGO-WFM-MGMT-023",
+          "MARGO-WFM-IDENT-106",
+          "MARGO-WFM-IDENT-125",
+          "MARGO-WFM-IDENT-097",
+          "MARGO-WFM-IDENT-119",
+          "MARGO-WFM-IDENT-096"
+        ],
+        "expected_status": 0,
+        "expect_transport_error": true,
+        "accepted_statuses": [
+          401,
+          403
+        ],
+        "validations": []
+      },
+      {
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "mtls": true,
+        "headers": {
+          "Accept": "application/vnd.margo.manifest.v1+json"
+        },
+        "svid_source": "retired-client",
+        "extract_context": {},
+        "id": "wfm-identity-ca-retired-403",
+        "name": "Local Policy Denial Is 403 Forbidden With The not-authorized Problem Type",
+        "crIds": [
+          "MARGO-WFM-MGMT-019"
+        ],
+        "expected_status": 403,
+        "validations": [
+          {
+            "field": "_headers.content-type",
+            "operation": "contains",
+            "value": "application/problem+json"
+          },
+          {
+            "field": "type",
+            "operation": "equals",
+            "value": "https://docs.margo.org/specification/problem-types#not-authorized"
+          }
+        ]
+      },
+      {
+        "id": "wfm-identity-ca-header-no-cert",
+        "name": "Forged Client-Cert Header Without A Client Certificate Is Refused",
+        "crIds": [
+          "MARGO-WFM-IDENT-040",
+          "MARGO-WFM-IDENT-041",
+          "MARGO-WFM-IDENT-042",
+          "MARGO-WFM-IDENT-115",
+          "MARGO-WFM-IDENT-116"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "mtls": true,
+        "headers": {
+          "Accept": "application/vnd.margo.manifest.v1+json"
+        },
+        "expected_status": 0,
+        "validations": [],
+        "extract_context": {},
+        "expect_transport_error": true,
+        "accepted_statuses": [
+          401,
+          403
+        ],
+        "client_cert_header": "own",
+        "svid_source": "none"
+      },
+      {
+        "id": "wfm-identity-ca-header-with-cert",
+        "name": "Forged Client-Cert Header Is Ignored — The Request Is Served For The mTLS Identity",
+        "crIds": [
+          "MARGO-WFM-IDENT-040",
+          "MARGO-WFM-IDENT-041",
+          "MARGO-WFM-IDENT-115"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "mtls": true,
+        "headers": {
+          "Accept": "application/vnd.margo.manifest.v1+json"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {},
+        "client_cert_header": "untrusted"
+      }
+    ]
+  },
+  {
     "id": "wfm-identity-svid-refresh",
     "name": "MIAF Identity — SVID Rotation Continuity",
     "crIds": [
-      "MARGO-WFM-MANAGEMENTINTERFACE-MIAF-003"
+      "MARGO-WFM-IDENT-090",
+      "MARGO-WFM-IDENT-091"
     ],
     "description": "Verifies that after SVID rotation the WFM continues to accept the client without re-registration: a request with the pre-rotation SVID and a request with the re-issued SVID (same SPIFFE ID) must both succeed. Runs only once the CTT's client SVID has been re-issued and installed again through Setup MIAF Identity, which keeps the SVID it replaces; until then both steps are reported as NOT RUN.",
     "steps": [
@@ -86,7 +991,8 @@
         "id": "wfm-identity-svid-1",
         "name": "Authenticate With The Pre-Rotation SVID (baseline)",
         "crIds": [
-          "MARGO-WFM-MANAGEMENTINTERFACE-MIAF-003"
+          "MARGO-WFM-IDENT-090",
+          "MARGO-WFM-IDENT-091"
         ],
         "method": "GET",
         "endpoint": "/api/v1/deployments",
@@ -109,7 +1015,8 @@
         "id": "wfm-identity-svid-2",
         "name": "Authenticate With Refreshed SVID (after rotation)",
         "crIds": [
-          "MARGO-WFM-MANAGEMENTINTERFACE-MIAF-003"
+          "MARGO-WFM-IDENT-090",
+          "MARGO-WFM-IDENT-091"
         ],
         "method": "GET",
         "endpoint": "/api/v1/deployments",
@@ -128,6 +1035,661 @@
         ],
         "extract_context": {}
       }
+    ]
+  },
+  {
+    "id": "wfm-connection-lifetime",
+    "name": "A Connection Does Not Outlive The Client SVID That Authenticated It",
+    "crIds": [
+      "MARGO-WFM-IDENT-047",
+      "MARGO-WFM-IDENT-048",
+      "MARGO-WFM-IDENT-049",
+      "MARGO-WFM-IDENT-051",
+      "MARGO-WFM-IDENT-102",
+      "MARGO-WFM-IDENT-123"
+    ],
+    "description": "Needs the optional short-lived-client-svid (cert folder: short-lived-client-svid-cert.pem and -key.pem), minted by the operator just before the run with the CTT's own client SPIFFE ID and a TTL of a few minutes (it must expire 1 to 20 minutes after the run reaches this scenario). The CTT keeps one keep-alive connection authenticated by it and sends a manifest request every 5 seconds until the SVID has expired: the WFM must not answer on that connection afterwards (it closes it, refuses the request, or the new handshake fails). If the WFM still answers on that connection after the SVID expired, the CTT keeps using it: the WFM should stop within a quarter of the SVID's lifetime (rc.3 gives no number; the same rule as the device checks). Then the CTT resumes the TLS session of that handshake: the WFM must not serve the request on a resumed session whose client SVID expired. NOT RUN without the SVID; the resumption step is NOT RUN when the WFM issues no session ticket.",
+    "steps": [
+      {
+        "id": "wfm-connection-kept-past-expiry",
+        "name": "The WFM Does Not Keep Serving A Connection After The Client SVID That Authenticated It Expired",
+        "crIds": [
+          "MARGO-WFM-IDENT-048",
+          "MARGO-WFM-IDENT-102",
+          "MARGO-WFM-IDENT-123"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "mtls": true,
+        "headers": {
+          "Accept": "application/vnd.margo.manifest.v1+json"
+        },
+        "connection": {
+          "kind": "kept"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {},
+        "svid_source": "short-lived"
+      },
+      {
+        "id": "wfm-connection-limit-short",
+        "name": "The Connection Lifetime Limit Is Short Relative To The SVID Lifetime",
+        "crIds": [
+          "MARGO-WFM-IDENT-049"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "connection": {
+          "kind": "limit"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-connection-resumed-past-expiry",
+        "name": "The WFM Does Not Serve A Resumed TLS Session Whose Client SVID Expired",
+        "crIds": [
+          "MARGO-WFM-IDENT-047",
+          "MARGO-WFM-IDENT-051"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "mtls": true,
+        "headers": {
+          "Accept": "application/vnd.margo.manifest.v1+json"
+        },
+        "connection": {
+          "kind": "resumed"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      }
+    ]
+  },
+  {
+    "id": "wfm-client-removed",
+    "name": "A Client Removed From The WFM's Accepted Clients Is Denied On Its Open Connection",
+    "crIds": [
+      "MARGO-WFM-IDENT-050",
+      "MARGO-WFM-IDENT-094"
+    ],
+    "description": "Needs the optional second-client-svid. The CTT keeps a keep-alive connection of the second client and asks the operator to remove that client from the WFM's accepted clients (without restarting the WFM). Every 5 seconds it sends a request on the open connection and one on a new connection: once the WFM refuses the new connection, it must also deny the open one, since it authorizes each request with its local policy. NOT RUN when the client is still accepted on a new connection after 3 minutes (the client was not removed). Add the client back after the run.",
+    "steps": [
+      {
+        "id": "wfm-client-removed-open-connection",
+        "name": "After The Client Is Removed, Requests On Its Open Connection Are Denied",
+        "crIds": [
+          "MARGO-WFM-IDENT-094",
+          "MARGO-WFM-IDENT-050"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "mtls": true,
+        "headers": {
+          "Accept": "application/vnd.margo.manifest.v1+json"
+        },
+        "connection": {
+          "kind": "removed"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {},
+        "svid_source": "second-client"
+      }
+    ]
+  },
+  {
+    "id": "wfm-trust-bundle-client",
+    "name": "The WFM As A Trust Bundle And Discovery Client",
+    "description": "Needs the CTT mock MIS: start ctt-runner/wfm-supplier/scripts/mock_mis.js --host <address the WFM reaches this host by>, point the WFM's MIS endpoint at it and its MIS TLS trust at the mock's tls-ca-cert.pem (cert folder, mock-mis/), and restart the WFM. The mock serves the discovery document and a SPIFFE bundle with the real MIS trust anchors (so the run works as usual), spiffe_refresh_hint 20 s, an ETag and Cache-Control: max-age=86400. The CTT reads the mock's request journal: the WFM must ask for application/json, refresh the bundle at the refresh hint, and not let HTTP caching defer that refresh. NOT RUN when the WFM fetches nothing from the mock. Then the mock answers in one fault mode per step and goes back to normal (the WFM must fetch the normal bundle again before the next step). The CTT's own SVID chains only to a real MIS anchor, so a fresh mTLS request with it shows which bundle the WFM validates against: a bundle with only the CTT test CA must make the WFM refuse it (anchors replaced), a valid bundle with a jwt-svid key and unknown fields must then be adopted (the CTT's SVID is accepted again), and a bundle without X.509 anchors, an unusable one or one for another trust domain must leave the current bundle in use. MIS TLS from a CA the WFM was not given, for another DNS name, or from the CTT test CA (in the bundle) must be refused; an http:// trustBundleUri and one on another origin must not be followed; discovery 404 should fall back to the operator-configured Trust Bundle URI (configure it as the mock's /.well-known/spiffe/bundle.json for the run); a 503 with Retry-After: 45 should not be retried sooner; while the MIS is unavailable the cached bundle should stay in use. The bundle checks are NOT RUN when the bundle swap shows no effect.",
+    "steps": [
+      {
+        "id": "wfm-mis-fetches",
+        "name": "The WFM Fetches Its Trust Bundle From The CTT Mock MIS",
+        "crIds": [],
+        "method": "GET",
+        "endpoint": "/.well-known/spiffe/bundle.json",
+        "mis": {
+          "check": "fetches"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-mis-accept-discovery",
+        "name": "The WFM Requests The Discovery Document In application/json",
+        "crIds": [
+          "MARGO-WFM-IDENT-070"
+        ],
+        "method": "GET",
+        "endpoint": "/.well-known/spiffe/bundle.json",
+        "mis": {
+          "check": "accept-discovery"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-mis-accept-bundle",
+        "name": "The WFM Requests The Trust Bundle In application/json",
+        "crIds": [
+          "MARGO-WFM-IDENT-074"
+        ],
+        "method": "GET",
+        "endpoint": "/.well-known/spiffe/bundle.json",
+        "mis": {
+          "check": "accept-bundle"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-mis-refresh-hint",
+        "name": "The WFM Refreshes The Trust Bundle At spiffe_refresh_hint",
+        "crIds": [
+          "MARGO-WFM-IDENT-076"
+        ],
+        "method": "GET",
+        "endpoint": "/.well-known/spiffe/bundle.json",
+        "mis": {
+          "check": "refresh-hint"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-mis-refresh-not-deferred",
+        "name": "HTTP Caching (ETag, Cache-Control) Does Not Defer The Required Refresh",
+        "crIds": [
+          "MARGO-WFM-IDENT-068"
+        ],
+        "method": "GET",
+        "endpoint": "/.well-known/spiffe/bundle.json",
+        "mis": {
+          "check": "refresh-not-deferred"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-mis-bundle-replaced",
+        "name": "A Retrieved Trust Bundle Replaces The Current Anchors",
+        "crIds": [
+          "MARGO-WFM-IDENT-067"
+        ],
+        "method": "GET",
+        "endpoint": "/.well-known/spiffe/bundle.json",
+        "mis": {
+          "check": "adopts",
+          "mode": "test-ca-only"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-mis-bundle-extras",
+        "name": "A Bundle With A jwt-svid Key And Unknown Fields Is Adopted",
+        "crIds": [
+          "MARGO-WFM-IDENT-057",
+          "MARGO-WFM-IDENT-059",
+          "MARGO-WFM-IDENT-064"
+        ],
+        "method": "GET",
+        "endpoint": "/.well-known/spiffe/bundle.json",
+        "mis": {
+          "check": "accepted",
+          "mode": "extras"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-mis-bundle-no-anchors",
+        "name": "A Bundle Without X.509 Anchors Is Rejected And The Current Bundle Kept",
+        "crIds": [
+          "MARGO-WFM-IDENT-062",
+          "MARGO-WFM-IDENT-063",
+          "MARGO-WFM-IDENT-065"
+        ],
+        "method": "GET",
+        "endpoint": "/.well-known/spiffe/bundle.json",
+        "mis": {
+          "check": "kept",
+          "mode": "no-anchors"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-mis-bundle-unusable",
+        "name": "An Unusable Bundle Is Rejected (Fail Closed)",
+        "crIds": [
+          "MARGO-WFM-IDENT-066",
+          "MARGO-WFM-IDENT-110"
+        ],
+        "method": "GET",
+        "endpoint": "/.well-known/spiffe/bundle.json",
+        "mis": {
+          "check": "kept",
+          "mode": "unusable"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-mis-trust-domain-mismatch",
+        "name": "A Discovery Document For Another Trust Domain Is Not Used",
+        "crIds": [
+          "MARGO-WFM-IDENT-073"
+        ],
+        "method": "GET",
+        "endpoint": "/.well-known/spiffe/bundle.json",
+        "mis": {
+          "check": "kept",
+          "mode": "other-domain"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-mis-tls-untrusted-ca",
+        "name": "MIS TLS From A CA Outside The Initial Trust Is Refused",
+        "crIds": [
+          "MARGO-WFM-IDENT-033",
+          "MARGO-WFM-IDENT-034",
+          "MARGO-WFM-IDENT-038",
+          "MARGO-WFM-IDENT-044"
+        ],
+        "method": "GET",
+        "endpoint": "/.well-known/spiffe/bundle.json",
+        "mis": {
+          "check": "refused",
+          "mode": "untrusted-ca"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-mis-tls-wrong-name",
+        "name": "MIS TLS Certificate For Another Name Is Refused",
+        "crIds": [
+          "MARGO-WFM-IDENT-039"
+        ],
+        "method": "GET",
+        "endpoint": "/.well-known/spiffe/bundle.json",
+        "mis": {
+          "check": "refused",
+          "mode": "wrong-name"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-mis-tls-bundle-ca",
+        "name": "The Trust Bundle Does Not Replace MIS TLS Validation",
+        "crIds": [
+          "MARGO-WFM-IDENT-046"
+        ],
+        "method": "GET",
+        "endpoint": "/.well-known/spiffe/bundle.json",
+        "mis": {
+          "check": "refused",
+          "mode": "bundle-ca-cert"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-mis-http-bundle-uri",
+        "name": "A trustBundleUri With http Is Rejected",
+        "crIds": [
+          "MARGO-WFM-IDENT-061"
+        ],
+        "method": "GET",
+        "endpoint": "/.well-known/spiffe/bundle.json",
+        "mis": {
+          "check": "not-followed",
+          "mode": "http-uri"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-mis-other-origin",
+        "name": "A trustBundleUri On Another Origin Needs The Initial Trust",
+        "crIds": [
+          "MARGO-WFM-IDENT-060"
+        ],
+        "method": "GET",
+        "endpoint": "/.well-known/spiffe/bundle.json",
+        "mis": {
+          "check": "not-followed",
+          "mode": "other-origin"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-mis-discovery-fallback",
+        "name": "Discovery Not Found Falls Back To The Configured Bundle URI",
+        "crIds": [
+          "MARGO-WFM-MGMT-104"
+        ],
+        "method": "GET",
+        "endpoint": "/.well-known/spiffe/bundle.json",
+        "mis": {
+          "check": "fallback",
+          "mode": "discovery-404"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-mis-retry-after",
+        "name": "Bundle Retrieval Honours Retry-After",
+        "crIds": [
+          "MARGO-WFM-MGMT-105"
+        ],
+        "method": "GET",
+        "endpoint": "/.well-known/spiffe/bundle.json",
+        "mis": {
+          "check": "retry-after",
+          "mode": "retry-after"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-mis-offline",
+        "name": "The Cached Bundle Is Used While The MIS Is Unavailable",
+        "crIds": [
+          "MARGO-WFM-IDENT-077"
+        ],
+        "method": "GET",
+        "endpoint": "/.well-known/spiffe/bundle.json",
+        "mis": {
+          "check": "offline",
+          "mode": "down"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      }
+    ],
+    "crIds": [
+      "MARGO-WFM-IDENT-033",
+      "MARGO-WFM-IDENT-034",
+      "MARGO-WFM-IDENT-038",
+      "MARGO-WFM-IDENT-039",
+      "MARGO-WFM-IDENT-044",
+      "MARGO-WFM-IDENT-046",
+      "MARGO-WFM-IDENT-057",
+      "MARGO-WFM-IDENT-059",
+      "MARGO-WFM-IDENT-060",
+      "MARGO-WFM-IDENT-061",
+      "MARGO-WFM-IDENT-062",
+      "MARGO-WFM-IDENT-063",
+      "MARGO-WFM-IDENT-064",
+      "MARGO-WFM-IDENT-065",
+      "MARGO-WFM-IDENT-066",
+      "MARGO-WFM-IDENT-067",
+      "MARGO-WFM-IDENT-068",
+      "MARGO-WFM-IDENT-070",
+      "MARGO-WFM-IDENT-073",
+      "MARGO-WFM-IDENT-074",
+      "MARGO-WFM-IDENT-076",
+      "MARGO-WFM-IDENT-077",
+      "MARGO-WFM-IDENT-110",
+      "MARGO-WFM-MGMT-104",
+      "MARGO-WFM-MGMT-105"
+    ]
+  },
+  {
+    "id": "wfm-test-ca-svids",
+    "name": "The WFM Validates Client SVIDs Against Its Trust Bundle",
+    "description": "Needs the CTT mock MIS, as in the Trust Bundle scenario: start ctt-runner/wfm-supplier/scripts/mock_mis.js, point the WFM's MIS endpoint at it and its MIS TLS trust at the mock's tls-ca-cert.pem, and restart the WFM. The mock's bundle carries the real MIS trust anchors plus two CTT test CAs (EC and RSA). The CTT signs client SVIDs with them, each with its own client SPIFFE ID and exactly one defect, and calls GET /api/v1/deployments with each over a new mTLS connection. A valid SVID from the test CA must be accepted (else the scenario is NOT RUN: the WFM does not use the mock's bundle). RSA SVIDs signed with RSASSA-PSS and with PKCS#1 v1.5 must both be accepted (NOT RUN when the WFM takes no RSA at all). A broken signature, a leaf with cA true, a leaf with keyCertSign/cRLSign, a SPIFFE ID without a path, two URI SANs, another trust domain, a DNS name without a SPIFFE ID, and a leaf whose intermediate is only named in its AIA extension (the WFM must not fetch it) must each be refused: a TLS refusal or HTTP 401/403.",
+    "steps": [
+      {
+        "id": "wfm-testca-valid",
+        "name": "A Valid Client SVID From The CTT Test CA Is Accepted",
+        "crIds": [],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "testca": {
+          "leaf": "valid",
+          "expect": "accepted"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-testca-rsa",
+        "name": "RSA Client SVIDs Signed With RSASSA-PSS And PKCS#1 v1.5 Are Both Accepted",
+        "crIds": [
+          "MARGO-WFM-IDENT-011"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "testca": {
+          "leaf": "rsa",
+          "expect": "accepted"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-testca-bad-signature",
+        "name": "A Client SVID With A Broken Signature Is Refused",
+        "crIds": [
+          "MARGO-WFM-IDENT-010"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "testca": {
+          "leaf": "bad-signature",
+          "expect": "refused"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-testca-leaf-is-ca",
+        "name": "A Leaf SVID With cA True Is Refused",
+        "crIds": [
+          "MARGO-WFM-IDENT-016",
+          "MARGO-WFM-IDENT-017"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "testca": {
+          "leaf": "leaf-is-ca",
+          "expect": "refused"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-testca-key-cert-sign",
+        "name": "A Leaf SVID With keyCertSign Or cRLSign Is Refused",
+        "crIds": [
+          "MARGO-WFM-IDENT-016",
+          "MARGO-WFM-IDENT-022"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "testca": {
+          "leaf": "key-cert-sign",
+          "expect": "refused"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-testca-root-path",
+        "name": "A Leaf SVID Whose SPIFFE ID Has No Path Is Refused",
+        "crIds": [
+          "MARGO-WFM-IDENT-016",
+          "MARGO-WFM-IDENT-018"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "testca": {
+          "leaf": "root-path",
+          "expect": "refused"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-testca-two-uri-sans",
+        "name": "A Leaf SVID With Two URI SANs Is Refused",
+        "crIds": [
+          "MARGO-WFM-IDENT-016",
+          "MARGO-WFM-IDENT-019"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "testca": {
+          "leaf": "two-uri-sans",
+          "expect": "refused"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-testca-other-domain",
+        "name": "A Client SVID For Another Trust Domain Is Refused",
+        "crIds": [
+          "MARGO-WFM-IDENT-013",
+          "MARGO-WFM-IDENT-113",
+          "MARGO-WFM-IDENT-122"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "testca": {
+          "leaf": "other-domain",
+          "expect": "refused"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-testca-dns-only",
+        "name": "A Certificate With A DNS Name And No SPIFFE ID Is Refused",
+        "crIds": [
+          "MARGO-WFM-IDENT-020"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "testca": {
+          "leaf": "dns-only",
+          "expect": "refused"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-testca-aia-only",
+        "name": "An SVID Whose Intermediate Is Only Reachable Through AIA Is Refused",
+        "crIds": [
+          "MARGO-WFM-IDENT-021"
+        ],
+        "method": "GET",
+        "endpoint": "/api/v1/deployments",
+        "testca": {
+          "leaf": "aia-only",
+          "expect": "refused"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      }
+    ],
+    "crIds": [
+      "MARGO-WFM-IDENT-010",
+      "MARGO-WFM-IDENT-011",
+      "MARGO-WFM-IDENT-013",
+      "MARGO-WFM-IDENT-016",
+      "MARGO-WFM-IDENT-017",
+      "MARGO-WFM-IDENT-018",
+      "MARGO-WFM-IDENT-019",
+      "MARGO-WFM-IDENT-020",
+      "MARGO-WFM-IDENT-021",
+      "MARGO-WFM-IDENT-022",
+      "MARGO-WFM-IDENT-113",
+      "MARGO-WFM-IDENT-122"
+    ]
+  },
+  {
+    "id": "wfm-mis-first-fetch",
+    "name": "First Trust Bundle Fetch After A WFM Restart",
+    "description": "Needs the CTT mock MIS set up as for wfm-trust-bundle-client (the WFM's MIS endpoint at mock_mis.js, its MIS TLS trust at the mock's tls-ca-cert.pem). The mock switches to an MIS TLS certificate from a CA the WFM was not given, and the operator restarts the WFM without a Trust Bundle stored from before; the CTT sees the restart when the WFM's MI port stops answering. On its first discovery or bundle fetch the WFM must not complete the TLS handshake (the mock is its only source of a bundle). Still without a bundle, the WFM must not accept the CTT's own SVID (refusing the connection, or not serving the MI at all, both count). Then the mock goes back to normal; if the WFM stopped, the operator restarts it again, and the CTT waits up to 5 minutes for it to accept the CTT's SVID.",
+    "steps": [
+      {
+        "id": "wfm-mis-first-fetch",
+        "name": "The First Trust Bundle Fetch Is Authenticated, Not Trusted On First Use",
+        "crIds": [
+          "MARGO-WFM-IDENT-045",
+          "MARGO-WFM-IDENT-109"
+        ],
+        "method": "GET",
+        "endpoint": "/.well-known/spiffe/bundle.json",
+        "mis": {
+          "check": "first-fetch"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      },
+      {
+        "id": "wfm-mis-no-bundle",
+        "name": "No SVID Is Accepted Without A Trust Bundle",
+        "crIds": [
+          "MARGO-WFM-MGMT-100"
+        ],
+        "method": "GET",
+        "endpoint": "/.well-known/spiffe/bundle.json",
+        "mis": {
+          "check": "no-bundle"
+        },
+        "expected_status": 200,
+        "validations": [],
+        "extract_context": {}
+      }
+    ],
+    "crIds": [
+      "MARGO-WFM-IDENT-045",
+      "MARGO-WFM-IDENT-109",
+      "MARGO-WFM-MGMT-100"
     ]
   }
 ]

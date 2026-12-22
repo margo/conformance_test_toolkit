@@ -1,0 +1,21 @@
+id: {{deploymentId}}
+metadata:
+  name: ctt-probe-reg-traversal
+  namespace: margo-ctt
+  deviceId: {{deviceId}}
+spec:
+  applicationId: ctt-probe-reg-traversal
+  deploymentProfile:
+    type: compose
+    components:
+      - name: ctt-probe-reg-traversal-guard
+        properties:
+          repository: {{probeRegistry}}/ctt-probe-reg-traversal-guard
+          revision: 1.0.0
+          wait: true
+      - name: ctt-probe-reg-traversal
+        properties:
+          repository: {{probeRegistry}}/ctt-probe-reg-traversal
+          revision: 1.0.0
+          wait: true
+  parameters: {}

@@ -1,0 +1,84 @@
+# CTT Compose Archive application (rc.3). Served by the CTT registry in mock_mis.js as
+# ctt/margo-ctt-archives:1.0. Each profile's component is a Compose Archive in the CTT
+# registry (ctt/ctt-archive-<name>:1.0.0) with exactly one defect, for the WFM Compose
+# Archive rules (REG-005..007); they apply only to a WFM that downloads the archives itself.
+# The operator tries to deploy every profile to the CTT's client, arch-guard last.
+apiVersion: v1
+id: ctt-archives-app
+metadata:
+  name: CTT Compose Archive Application
+  description: Deployment profiles for the Compose Archive checks of the Margo Conformance Test Tool
+  version: '1.0'
+  catalog:
+    application:
+      icon: ./resources/opentelemtry-logo.png
+      tagline: One Compose Archive defect per deployment profile.
+      descriptionFile: ./resources/description.md
+      releaseNotes: ./resources/release-notes.md
+      licenseFile: ./resources/license.txt
+    organization:
+    - name: Margo Conformance Test Tool
+deploymentProfiles:
+- type: compose
+  id: arch-symlink
+  description: 'Its Compose Archive holds a symlink to /etc/passwd, outside the top-level directory (security constraints). Must not arrive if the WFM downloads the archive (REG-005).'
+  components:
+  - name: arch-symlink
+    properties:
+      repository: oci://{{CTT_REGISTRY}}/ctt/ctt-archive-symlink
+      revision: 1.0.0
+      wait: false
+- type: compose
+  id: arch-hardlink
+  description: 'Its Compose Archive holds a hard link to /etc/passwd, outside the top-level directory (security constraints). Must not arrive if the WFM downloads the archive (REG-005).'
+  components:
+  - name: arch-hardlink
+    properties:
+      repository: oci://{{CTT_REGISTRY}}/ctt/ctt-archive-hardlink
+      revision: 1.0.0
+      wait: false
+- type: compose
+  id: arch-absolute
+  description: 'Its Compose Archive holds an entry with an absolute path, /tmp/ctt-absolute.txt (security constraints). Must not arrive if the WFM downloads the archive (REG-005).'
+  components:
+  - name: arch-absolute
+    properties:
+      repository: oci://{{CTT_REGISTRY}}/ctt/ctt-archive-absolute
+      revision: 1.0.0
+      wait: false
+- type: compose
+  id: arch-traversal
+  description: 'Its Compose Archive holds an entry named arch-traversal/../ctt-traversal.txt (path traversal, security constraints). Must not arrive if the WFM downloads the archive (REG-005).'
+  components:
+  - name: arch-traversal
+    properties:
+      repository: oci://{{CTT_REGISTRY}}/ctt/ctt-archive-traversal
+      revision: 1.0.0
+      wait: false
+- type: compose
+  id: arch-digest
+  description: 'The registry serves other bytes than the published archive: the blob does not match its OCI digest. Must not arrive if the WFM downloads the archive (REG-006).'
+  components:
+  - name: arch-digest
+    properties:
+      repository: oci://{{CTT_REGISTRY}}/ctt/ctt-archive-digest
+      revision: 1.0.0
+      wait: false
+- type: compose
+  id: arch-dirname
+  description: 'A valid Compose Archive whose top-level directory is named ctt-unrelated-directory-name, not after the component. Must arrive (REG-007).'
+  components:
+  - name: arch-dirname
+    properties:
+      repository: oci://{{CTT_REGISTRY}}/ctt/ctt-archive-dirname
+      revision: 1.0.0
+      wait: false
+- type: compose
+  id: arch-guard
+  description: 'A valid Compose Archive. Deployed last: its arrival shows the operator is done. Must arrive.'
+  components:
+  - name: arch-guard
+    properties:
+      repository: oci://{{CTT_REGISTRY}}/ctt/ctt-archive-guard
+      revision: 1.0.0
+      wait: false

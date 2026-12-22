@@ -1,0 +1,56 @@
+# CTT application with an unknown apiVersion (v99): a WFM must reject it on import (VER-001).
+# Served by the CTT registry in mock_mis.js as ctt/margo-ctt-bad-version:1.0 with
+# {{CTT_REGISTRY}} = the registry host:port. Otherwise the CTT sample application.
+apiVersion: v99
+id: ctt-bad-version-app
+metadata:
+  name: CTT Unknown apiVersion Application
+  description: Sample application of the Margo Conformance Test Tool
+  version: "1.0"
+  catalog:
+    application:
+      icon: ./resources/opentelemtry-logo.png
+      tagline: Checks what the WFM copies into the ApplicationDeployment.
+      descriptionFile: ./resources/description.md
+      releaseNotes: ./resources/release-notes.md
+      licenseFile: ./resources/license.txt
+    organization:
+      - name: Margo Conformance Test Tool
+# WFM-targeted specification extension (unknown to every WFM): must be ignored
+# on import and never sent to the device (APPDESC-019/025/026).
+x-ctt-wfm-extensions:
+  purpose: must not reach the device
+deploymentProfiles:
+  - type: compose
+    id: ctt-sample-compose-profile
+    deviceConstraints:
+      capacityRequirements:
+        cpu:
+          cores: 1
+        memory: 1Gi
+        storage: 1Gi
+      eligibilityRules:
+        - propertySelector:
+            matchExpressions:
+              - key: /supportedDeploymentTypes
+                operator: In
+                values: ["compose"]
+        - labelSelector:
+            matchExpressions:
+              - key: ctt.example/Sample-Label
+                operator: DoesNotExist
+    # Device-targeted specification extensions: copied unchanged into the
+    # ApplicationDeployment's deploymentProfile and component (APPDESC-021, MGMT-082).
+    x-ctt-device-extensions:
+      level: deploymentProfile
+      values: [1, 2, 3]
+    components:
+      - name: ctt-sample
+        properties:
+          repository: oci://{{CTT_REGISTRY}}/ctt/ctt-sample-compose-v99
+          revision: 1.0.0
+          wait: false
+        x-ctt-device-extensions:
+          level: component
+          nested:
+            key: value

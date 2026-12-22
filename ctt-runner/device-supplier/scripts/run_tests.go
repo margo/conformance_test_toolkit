@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -133,6 +134,13 @@ type TestStep struct {
 	// Observe: instead of sending a request, judge what a real device sent to
 	// the mock WFM (see observe.go).
 	Observe *ObserveSpec `json:"observe,omitempty"`
+	// Operator: the person running the CTT changes a device setting the
+	// device does not report, and confirms it (see operator_prompt.go).
+	Operator *OperatorSpec `json:"operator,omitempty"`
+	// SkipScenarioOnStatus: when the answer has one of these status codes
+	// (e.g. "409"), the rest of the scenario is NOT RUN with the given reason
+	// (a test-control step that finds the mock cannot do what the scenario needs).
+	SkipScenarioOnStatus map[string]string `json:"skip_scenario_on_status,omitempty"`
 	// Poll retries this step until all Until conditions are met or TimeoutSeconds
 	// elapses. Mirrors the wfm-supplier JS runner's poll field.
 	Poll *PollConfig `json:"poll,omitempty"`
@@ -191,6 +199,17 @@ const (
 // ===== MAIN TEST RUNNER =====
 
 func main() {
+	// --declarations-summary [cert-dir]: for the CTT CLI, before it asks the
+	// person running the CTT to confirm the declarations (see declarations.go).
+	if len(os.Args) > 1 && os.Args[1] == "--declarations-summary" {
+		dir := "certs"
+		if len(os.Args) > 2 {
+			dir = os.Args[2]
+		}
+		printDeclarationSummary(dir)
+		return
+	}
+
 	// CLI flags for filtering
 	urlFlag := flag.String("url", WFMServer, "Mock WFM Server base URL (e.g. https://192.168.1.10:3001/v1alpha2/margo)")
 	miafURLFlag := flag.String("miaf-url", "", "MIAF mTLS base URL for mtls:true steps (e.g. https://192.168.1.10:3003/v1alpha2/margo); defaults to -url if unset")
@@ -227,6 +246,15 @@ func main() {
 
 	if len(scenarios) == 0 {
 		log.Fatal("No test scenarios found")
+	}
+	// Declarations belong to a device under test: only groups with observe
+	// steps judge one (self-check groups test the CTT's own device client).
+	for _, sc := range scenarios {
+		for _, st := range sc.Steps {
+			if st.Observe != nil {
+				runJudgesRealDevice = true
+			}
+		}
 	}
 
 	fmt.Println(`
@@ -336,7 +364,7 @@ func runScenarioSteps(scenario TestScenario, ctx *TestContext, stepFilter string
 			}
 		}
 
-		if result.Status == "pass" && step.Observe != nil {
+		if result.Status == "pass" && (step.Observe != nil || step.Operator != nil) {
 			fmt.Printf("    ✅ PASS - %s\n", result.Reason)
 			pass++
 		} else if result.Status == "pass" {
@@ -428,6 +456,12 @@ func runFlexibleOrder(scenarios []TestScenario, scenarioFilter, stepFilter strin
 // runStep wraps executeStep with optional poll/retry logic (step.Poll).
 // When Poll is nil it behaves identically to a direct executeStep call.
 func runStep(step TestStep, ctx *TestContext) TestResult {
+	if r, failed := failedScenario(step, ctx); failed {
+		return r
+	}
+	if step.Operator != nil {
+		return runOperator(step, ctx)
+	}
 	if step.Observe != nil {
 		return runObserve(step, ctx)
 	}
@@ -435,12 +469,20 @@ func runStep(step TestStep, ctx *TestContext) TestResult {
 		return TestResult{StepID: step.ID, StepName: step.Name, Method: step.Method, Endpoint: step.Endpoint,
 			Timestamp: time.Now().UTC().Format(time.RFC3339), Status: "skip", Reason: "not applicable: " + reason}
 	}
-	// A change made through the test-control endpoints starts a new observation window.
+	// A change made through the test-control endpoints starts a new observation
+	// window. The mark is taken once the change is made: a device request
+	// answered just before it belongs to the old state and must not be judged
+	// against the new one.
 	if strings.Contains(step.Endpoint, "/api/v1/test/") {
-		markJournal(ctx)
+		defer markJournal(ctx)
 	}
 	if step.Poll == nil {
-		return executeStep(step, ctx)
+		result := executeStep(step, ctx)
+		if reason, ok := step.SkipScenarioOnStatus[strconv.Itoa(result.StatusCode)]; ok {
+			ctx.Data[skipScenarioKey] = reason
+			result.Status, result.Reason = "skip", "not applicable: "+reason
+		}
+		return result
 	}
 
 	interval := time.Duration(step.Poll.IntervalSeconds) * time.Second
@@ -1114,6 +1156,9 @@ func saveResults(results []TestResult) {
 		return
 	}
 	fmt.Printf("📊 Test report saved: %s\n", filename)
+	if declarationConsoleLine != "" {
+		fmt.Println(declarationConsoleLine)
+	}
 }
 
 // mergeCRIds returns the sorted, de-duplicated union of the given CR-ID lists.
@@ -1198,6 +1243,13 @@ const reportCSS = `
     table.steps th, table.steps td { padding: 5px 6px; }
     table.steps td { overflow-wrap: anywhere; }
     td.id, td.pass, td.fail, td.skip { white-space: nowrap; }
+    /* Declared Requirements / Not Applicable: fixed widths; long requirement texts wrap. */
+    table.decl { table-layout: fixed; font-size: 11px; }
+    table.decl th, table.decl td { padding: 5px 6px; }
+    table.decl td { overflow-wrap: anywhere; }
+    table.decl td.pass, table.decl td.fail, table.decl td.skip, table.decl td.strength { white-space: normal; overflow-wrap: normal; }
+    table.decl tr { break-inside: avoid; page-break-inside: avoid; }
+    span.pass { color: #166534; font-weight: 700; } span.fail { color: #b91c1c; font-weight: 700; } span.skip { color: #6b7280; font-weight: 700; }
     td.pass { color: #166534; font-weight: 700; }
     td.fail, tr.fail td.reason { color: #b91c1c; font-weight: 700; }
     td.skip, tr.skip td.reason { color: #6b7280; font-weight: 700; }
@@ -1226,7 +1278,8 @@ var reportWord = map[string]string{"pass": "PASS", "fail": "FAIL", "skip": "NOT 
 // The CLI turns this HTML into the signed PDF (ctt-runner/reports/scripts/pdf_ops.sh).
 //
 // Sections: header (persona, group, versions, system under test, run time),
-// result line, Requirements Coverage, Scenario Summary, Step Details.
+// result line, Requirements Coverage, Declared Requirements, Not Yet Tested,
+// Not Applicable to a Device (declarations.go), Scenario Summary, Step Details.
 // A requirement is FAIL when any step that cites it failed, PASS when at
 // least one such step passed and none failed, NOT RUN when none of them ran.
 func generateHTMLReport(results []TestResult) string {
@@ -1342,6 +1395,13 @@ func generateHTMLReport(results []TestResult) string {
 		}
 		b.WriteString("    </tbody>\n  </table>\n")
 	}
+
+	// Declared Requirements, Not Yet Tested, Not Applicable to a Device.
+	tested := map[string]bool{}
+	for _, id := range reqIDs {
+		tested[id] = true
+	}
+	b.WriteString(declarationSectionsHTML(tested))
 
 	// Scenario summary
 	b.WriteString(`

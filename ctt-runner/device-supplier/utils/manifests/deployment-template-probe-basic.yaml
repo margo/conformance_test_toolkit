@@ -1,0 +1,16 @@
+id: {{deploymentId}}
+metadata:
+  name: ctt-probe-basic
+  namespace: margo-ctt
+  deviceId: {{deviceId}}
+spec:
+  applicationId: ctt-probe-basic
+  deploymentProfile:
+    type: compose
+    components:
+      - name: ctt-probe-basic
+        properties:
+          repository: {{probeRegistry}}/ctt-probe-basic
+          revision: 1.0.0
+          wait: true
+  parameters: {}

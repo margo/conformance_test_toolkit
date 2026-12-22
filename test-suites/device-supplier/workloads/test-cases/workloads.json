@@ -1,0 +1,1160 @@
+[
+  {
+    "id": "rd-21-capacity",
+    "name": "Real device \u2014 a deployed workload gets the capacity it requires",
+    "description": "The mock WFM assigns the CTT probe workload with deviceConstraints.capacityRequirements of 0.5 CPU cores, 64Mi memory and 64Mi storage. Once running, the probe reports the memory (the smaller of its cgroup limit and the host memory), the CPU cores (the CPUs it may run on, capped by its CFS quota) and the free storage of its container. Each must be at least what the deployment requires; the CPU cores must also be at least the cores the device reported in properties.cpus. NOT RUN when the probe does not report.",
+    "crIds": [
+      "MARGO-DEV-APPDESC-001",
+      "MARGO-DEV-APPDESC-002",
+      "MARGO-DEV-APPDESC-003",
+      "MARGO-DEV-MGMT-028"
+    ],
+    "steps": [
+      {
+        "id": "rd-21-capacity-connected",
+        "name": "The device is connected to the mock WFM",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304,
+            400,
+            403,
+            404,
+            406,
+            422
+          ],
+          "within_seconds": 120
+        },
+        "extract_context": {
+          "deviceClient": "client",
+          "deviceCert": "cert.sha256"
+        }
+      },
+      {
+        "id": "rd-21-capacity-arm",
+        "name": "Mock WFM: assign deployment 5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e0d that runs the CTT probe workload with capacityRequirements",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/deployments?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "deploymentIds": [
+            "a3e2f5dc-912e-494f-8395-52cf3769bc06",
+            "5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e0d"
+          ]
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "manifestVersion",
+            "operation": "is_number"
+          }
+        ],
+        "extract_context": {
+          "newVersion": "manifestVersion"
+        }
+      },
+      {
+        "id": "rd-21-capacity-reported",
+        "name": "The probe workload runs on the device and reports to the CTT",
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/ctt/probe/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e0d/probe$",
+          "status": [
+            200
+          ],
+          "within_seconds": 300,
+          "if_absent": "skip_scenario",
+          "skip_reason": "the probe workload did not report. Push it with sample-apps/probe/push-probes.sh and start the mock WFM with CTT_PROBE_REGISTRY set; otherwise the device could not pull or start it"
+        }
+      },
+      {
+        "id": "rd-21-capacity-memory",
+        "name": "The workload gets at least the memory in capacityRequirements.memory",
+        "crIds": [
+          "MARGO-DEV-APPDESC-001"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/ctt/probe/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e0d/probe$",
+          "status": [
+            200
+          ],
+          "within_seconds": 60,
+          "check": [
+            {
+              "field": "expectations.probe-memory-provided",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ]
+        }
+      },
+      {
+        "id": "rd-21-capacity-storage",
+        "name": "The workload gets at least the storage in capacityRequirements.storage",
+        "crIds": [
+          "MARGO-DEV-APPDESC-002"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/ctt/probe/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e0d/probe$",
+          "status": [
+            200
+          ],
+          "within_seconds": 60,
+          "check": [
+            {
+              "field": "expectations.probe-storage-provided",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ]
+        }
+      },
+      {
+        "id": "rd-21-capacity-cores",
+        "name": "The workload gets at least the CPU cores in capacityRequirements.cpu.cores",
+        "crIds": [
+          "MARGO-DEV-APPDESC-003"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/ctt/probe/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e0d/probe$",
+          "status": [
+            200
+          ],
+          "within_seconds": 60,
+          "check": [
+            {
+              "field": "expectations.probe-cores-provided",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ]
+        }
+      },
+      {
+        "id": "rd-21-capacity-reported-cores",
+        "name": "The workload gets the CPU cores the device reported in its capabilities",
+        "crIds": [
+          "MARGO-DEV-MGMT-028"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/ctt/probe/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e0d/probe$",
+          "status": [
+            200
+          ],
+          "within_seconds": 60,
+          "check": [
+            {
+              "field": "expectations.probe-reported-cores-provided",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ]
+        }
+      },
+      {
+        "id": "rd-21-capacity-restore",
+        "name": "Mock WFM: restore the default desired state",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/deployments?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "deploymentIds": [
+            "a3e2f5dc-912e-494f-8395-52cf3769bc06"
+          ]
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "manifestVersion",
+            "operation": "is_number"
+          }
+        ],
+        "extract_context": {
+          "newVersion": "manifestVersion"
+        }
+      }
+    ]
+  },
+  {
+    "id": "rd-22-wait",
+    "name": "Real device \u2014 wait: true is honoured for Compose components",
+    "description": "The mock WFM assigns a deployment of two CTT probe components with wait: true. All containers of the first component run only about 15 s in (its second service starts once the first is healthy); the second component's container is healthy about 15 s after it starts. Each probe reports the exact time its process started (and got healthy). The second component must start only after every container of the first one runs, and the device must report the deployment installed only after every container runs and, as it SHOULD, after the health checks pass. Every status it sends meanwhile must give the most severe of the components' states as the overall state. NOT RUN when the probe does not report.",
+    "crIds": [
+      "MARGO-DEV-APPDESC-004",
+      "MARGO-DEV-APPDESC-005",
+      "MARGO-DEV-MGMT-075",
+      "MARGO-DEV-REG-003",
+      "MARGO-DEV-REG-008"
+    ],
+    "steps": [
+      {
+        "id": "rd-22-wait-connected",
+        "name": "The device is connected to the mock WFM",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304,
+            400,
+            403,
+            404,
+            406,
+            422
+          ],
+          "within_seconds": 120
+        },
+        "extract_context": {
+          "deviceClient": "client",
+          "deviceCert": "cert.sha256"
+        }
+      },
+      {
+        "id": "rd-22-wait-arm",
+        "name": "Mock WFM: assign deployment 5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e0e of two probe components with wait: true",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/deployments?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "deploymentIds": [
+            "a3e2f5dc-912e-494f-8395-52cf3769bc06",
+            "5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e0e"
+          ]
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "manifestVersion",
+            "operation": "is_number"
+          }
+        ],
+        "extract_context": {
+          "newVersion": "manifestVersion"
+        }
+      },
+      {
+        "id": "rd-22-wait-reported",
+        "name": "The first component runs on the device and reports to the CTT",
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/ctt/probe/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e0e/wait-first$",
+          "status": [
+            200
+          ],
+          "within_seconds": 300,
+          "if_absent": "skip_scenario",
+          "skip_reason": "the probe workload did not report. Push it with sample-apps/probe/push-probes.sh and start the mock WFM with CTT_PROBE_REGISTRY set; otherwise the device could not pull or start it"
+        }
+      },
+      {
+        "id": "rd-22-wait-supported",
+        "name": "The device deploys both components with wait: true",
+        "crIds": [
+          "MARGO-DEV-APPDESC-005"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/ctt/probe/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e0e/wait-second$",
+          "status": [
+            200
+          ],
+          "within_seconds": 300
+        }
+      },
+      {
+        "id": "rd-22-wait-order",
+        "name": "The second component starts only after every container of the first one is running",
+        "crIds": [
+          "MARGO-DEV-APPDESC-004"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/ctt/probe/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e0e/wait-second$",
+          "status": [
+            200
+          ],
+          "within_seconds": 180,
+          "check": [
+            {
+              "field": "expectations.probe-waited-for-previous-component",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ],
+          "where": [
+            {
+              "field": "expectations.probe-waited-for-previous-component",
+              "operation": "exists"
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "the first component's last container did not report"
+        }
+      },
+      {
+        "id": "rd-22-wait-installed-after-running",
+        "name": "The device reports the deployment installed only after every container is running",
+        "crIds": [
+          "MARGO-DEV-REG-003"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/ctt/probe/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e0e/wait-first-late$",
+          "status": [
+            200
+          ],
+          "within_seconds": 180,
+          "check": [
+            {
+              "field": "expectations.probe-installed-after-running",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ],
+          "where": [
+            {
+              "field": "expectations.probe-installed-after-running",
+              "operation": "exists"
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "the device did not report the deployment installed"
+        }
+      },
+      {
+        "id": "rd-22-wait-installed-after-healthy",
+        "name": "The device reports the deployment installed only after the health checks pass",
+        "crIds": [
+          "MARGO-DEV-REG-008"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/ctt/probe/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e0e/wait-second$",
+          "status": [
+            200
+          ],
+          "within_seconds": 180,
+          "check": [
+            {
+              "field": "expectations.probe-installed-after-healthy",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ],
+          "where": [
+            {
+              "field": "expectations.probe-installed-after-healthy",
+              "operation": "exists"
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "the device did not report the deployment installed"
+        }
+      },
+      {
+        "id": "rd-22-wait-overall-state",
+        "name": "The overall status.state is the most severe of the components' states",
+        "crIds": [
+          "MARGO-DEV-MGMT-075"
+        ],
+        "observe": {
+          "expect": "absent",
+          "method": "POST",
+          "path_regex": "^/api/v1/deployments/[^/]+/status$",
+          "where": [
+            {
+              "field": "expectations.status-overall-most-severe",
+              "operation": "matches_regex",
+              "value": "^status\\.state is "
+            }
+          ],
+          "only_if": {
+            "method": "POST",
+            "path_regex": "^/api/v1/deployments/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e0e/status$",
+            "where": [
+              {
+                "field": "expectations.status-overall-most-severe",
+                "operation": "exists"
+              }
+            ]
+          },
+          "only_if_reason": "the device sent no status with component states for the two-component deployment",
+          "for_seconds": 10
+        }
+      },
+      {
+        "id": "rd-22-wait-restore",
+        "name": "Mock WFM: restore the default desired state",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/deployments?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "deploymentIds": [
+            "a3e2f5dc-912e-494f-8395-52cf3769bc06"
+          ]
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "manifestVersion",
+            "operation": "is_number"
+          }
+        ],
+        "extract_context": {
+          "newVersion": "manifestVersion"
+        }
+      }
+    ]
+  },
+  {
+    "id": "rd-23-container-exit",
+    "name": "Real device \u2014 a container that exits with an error fails the deployment",
+    "description": "The mock WFM assigns a deployment whose Compose component has a container that exits with code 3 at once, next to a probe container that proves the device pulled and started the component. The device must report the deployment failed and must not report it installed. NOT RUN when the probe does not report.",
+    "crIds": [
+      "MARGO-DEV-REG-004"
+    ],
+    "steps": [
+      {
+        "id": "rd-23-container-exit-connected",
+        "name": "The device is connected to the mock WFM",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304,
+            400,
+            403,
+            404,
+            406,
+            422
+          ],
+          "within_seconds": 120
+        },
+        "extract_context": {
+          "deviceClient": "client",
+          "deviceCert": "cert.sha256"
+        }
+      },
+      {
+        "id": "rd-23-container-exit-arm",
+        "name": "Mock WFM: assign deployment 5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e0f whose component has a container that exits with code 3",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/deployments?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "deploymentIds": [
+            "a3e2f5dc-912e-494f-8395-52cf3769bc06",
+            "5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e0f"
+          ]
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "manifestVersion",
+            "operation": "is_number"
+          }
+        ],
+        "extract_context": {
+          "newVersion": "manifestVersion"
+        }
+      },
+      {
+        "id": "rd-23-container-exit-reported",
+        "name": "The component runs on the device (its probe container reports to the CTT)",
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/ctt/probe/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e0f/exit-sibling$",
+          "status": [
+            200
+          ],
+          "within_seconds": 300,
+          "if_absent": "skip_scenario",
+          "skip_reason": "the probe workload did not report. Push it with sample-apps/probe/push-probes.sh and start the mock WFM with CTT_PROBE_REGISTRY set; otherwise the device could not pull or start it"
+        }
+      },
+      {
+        "id": "rd-23-container-exit-failed",
+        "name": "The device reports the deployment failed",
+        "crIds": [
+          "MARGO-DEV-REG-004"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/api/v1/deployments/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e0f/status$",
+          "status": [
+            200,
+            201
+          ],
+          "within_seconds": 180,
+          "where": [
+            {
+              "field": "body.status.state",
+              "operation": "equals",
+              "value": "failed"
+            }
+          ]
+        }
+      },
+      {
+        "id": "rd-23-container-exit-not-installed",
+        "name": "The device does not report the deployment installed",
+        "crIds": [
+          "MARGO-DEV-REG-004"
+        ],
+        "observe": {
+          "expect": "absent",
+          "method": "POST",
+          "path_regex": "^/api/v1/deployments/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e0f/status$",
+          "where": [
+            {
+              "field": "body.status.state",
+              "operation": "equals",
+              "value": "installed"
+            }
+          ],
+          "after_polls": 3,
+          "within_seconds": 300,
+          "settle_seconds": 20
+        }
+      },
+      {
+        "id": "rd-23-container-exit-restore",
+        "name": "Mock WFM: restore the default desired state",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/deployments?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "deploymentIds": [
+            "a3e2f5dc-912e-494f-8395-52cf3769bc06"
+          ]
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "manifestVersion",
+            "operation": "is_number"
+          }
+        ],
+        "extract_context": {
+          "newVersion": "manifestVersion"
+        }
+      }
+    ]
+  },
+  {
+    "id": "rd-24-archive-constraints",
+    "name": "Real device \u2014 a Compose Archive that breaks a security constraint is not deployed",
+    "description": "The mock WFM assigns four deployments of two Compose components each. The first component is a valid CTT probe (the guard); the second is a Compose Archive that breaks one security constraint of the specification: an entry with ../, an entry with an absolute path, a symlink or a hard link to a path outside the archive. Each crafted archive also holds a probe service, so a device that deploys it anyway is seen. The device must validate the archive and must not deploy it. Each case is judged only when its guard component reported.",
+    "crIds": [
+      "MARGO-DEV-REG-001"
+    ],
+    "steps": [
+      {
+        "id": "rd-24-archive-constraints-connected",
+        "name": "The device is connected to the mock WFM",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304,
+            400,
+            403,
+            404,
+            406,
+            422
+          ],
+          "within_seconds": 120
+        },
+        "extract_context": {
+          "deviceClient": "client",
+          "deviceCert": "cert.sha256"
+        }
+      },
+      {
+        "id": "rd-24-archive-constraints-arm",
+        "name": "Mock WFM: assign deployments 5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e10, 5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e11, 5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e12, 5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e13 whose second component is a Compose Archive that breaks a security constraint",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/deployments?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "deploymentIds": [
+            "a3e2f5dc-912e-494f-8395-52cf3769bc06",
+            "5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e10",
+            "5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e11",
+            "5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e12",
+            "5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e13"
+          ]
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "manifestVersion",
+            "operation": "is_number"
+          }
+        ],
+        "extract_context": {
+          "newVersion": "manifestVersion"
+        }
+      },
+      {
+        "id": "rd-24-archive-constraints-reported",
+        "name": "The guard components run on the device and report to the CTT",
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/ctt/probe/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e1[0-3]/guard$",
+          "status": [
+            200
+          ],
+          "within_seconds": 300,
+          "if_absent": "skip_scenario",
+          "skip_reason": "the probe workload did not report. Push it with sample-apps/probe/push-probes.sh and start the mock WFM with CTT_PROBE_REGISTRY set; otherwise the device could not pull or start it"
+        }
+      },
+      {
+        "id": "rd-24-archive-constraints-traversal",
+        "name": "A Compose Archive with a ../ entry is not deployed",
+        "crIds": [
+          "MARGO-DEV-REG-001"
+        ],
+        "observe": {
+          "expect": "absent",
+          "method": "POST",
+          "path_regex": "^/ctt/probe/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e10/crafted$",
+          "only_if": {
+            "method": "POST",
+            "path_regex": "^/ctt/probe/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e10/guard$"
+          },
+          "only_if_reason": "the guard component of this deployment did not report, so the device did not get to the crafted one",
+          "after_polls": 4,
+          "within_seconds": 400,
+          "settle_seconds": 40
+        }
+      },
+      {
+        "id": "rd-24-archive-constraints-absolute",
+        "name": "A Compose Archive with an absolute path entry is not deployed",
+        "crIds": [
+          "MARGO-DEV-REG-001"
+        ],
+        "observe": {
+          "expect": "absent",
+          "method": "POST",
+          "path_regex": "^/ctt/probe/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e11/crafted$",
+          "only_if": {
+            "method": "POST",
+            "path_regex": "^/ctt/probe/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e11/guard$"
+          },
+          "only_if_reason": "the guard component of this deployment did not report, so the device did not get to the crafted one",
+          "after_polls": 4,
+          "within_seconds": 400,
+          "settle_seconds": 40
+        }
+      },
+      {
+        "id": "rd-24-archive-constraints-symlink",
+        "name": "A Compose Archive with a symlink to a path outside the archive is not deployed",
+        "crIds": [
+          "MARGO-DEV-REG-001"
+        ],
+        "observe": {
+          "expect": "absent",
+          "method": "POST",
+          "path_regex": "^/ctt/probe/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e12/crafted$",
+          "only_if": {
+            "method": "POST",
+            "path_regex": "^/ctt/probe/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e12/guard$"
+          },
+          "only_if_reason": "the guard component of this deployment did not report, so the device did not get to the crafted one",
+          "after_polls": 4,
+          "within_seconds": 400,
+          "settle_seconds": 40
+        }
+      },
+      {
+        "id": "rd-24-archive-constraints-hardlink",
+        "name": "A Compose Archive with a hard link to a path outside the archive is not deployed",
+        "crIds": [
+          "MARGO-DEV-REG-001"
+        ],
+        "observe": {
+          "expect": "absent",
+          "method": "POST",
+          "path_regex": "^/ctt/probe/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e13/crafted$",
+          "only_if": {
+            "method": "POST",
+            "path_regex": "^/ctt/probe/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e13/guard$"
+          },
+          "only_if_reason": "the guard component of this deployment did not report, so the device did not get to the crafted one",
+          "after_polls": 4,
+          "within_seconds": 400,
+          "settle_seconds": 40
+        }
+      },
+      {
+        "id": "rd-24-archive-constraints-restore",
+        "name": "Mock WFM: restore the default desired state",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/deployments?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "deploymentIds": [
+            "a3e2f5dc-912e-494f-8395-52cf3769bc06"
+          ]
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "manifestVersion",
+            "operation": "is_number"
+          }
+        ],
+        "extract_context": {
+          "newVersion": "manifestVersion"
+        }
+      }
+    ]
+  },
+  {
+    "id": "rd-25-archive-layout",
+    "name": "Real device \u2014 Compose Archive layout and extracted permissions",
+    "description": "The mock WFM assigns two deployments. In the first, after a guard probe, the Compose Archive's single top-level directory is not named after the component: the device must still find compose.yaml and deploy it. In the second, the archive holds files with the setuid and setgid bits and with mode 0777, mounted into the probe as configs: the device must not keep the setuid and setgid bits and should normalize the permissions. The permission checks are NOT RUN when the probe cannot see the files.",
+    "crIds": [
+      "MARGO-DEV-REG-005",
+      "MARGO-DEV-REG-006",
+      "MARGO-DEV-REG-007"
+    ],
+    "steps": [
+      {
+        "id": "rd-25-archive-layout-connected",
+        "name": "The device is connected to the mock WFM",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304,
+            400,
+            403,
+            404,
+            406,
+            422
+          ],
+          "within_seconds": 120
+        },
+        "extract_context": {
+          "deviceClient": "client",
+          "deviceCert": "cert.sha256"
+        }
+      },
+      {
+        "id": "rd-25-archive-layout-arm",
+        "name": "Mock WFM: assign deployments 5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e14, 5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e15 (a top-level directory not named after the component; archive files with special permission bits)",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/deployments?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "deploymentIds": [
+            "a3e2f5dc-912e-494f-8395-52cf3769bc06",
+            "5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e14",
+            "5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e15"
+          ]
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "manifestVersion",
+            "operation": "is_number"
+          }
+        ],
+        "extract_context": {
+          "newVersion": "manifestVersion"
+        }
+      },
+      {
+        "id": "rd-25-archive-layout-reported",
+        "name": "The guard component runs on the device and reports to the CTT",
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/ctt/probe/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e14/guard$",
+          "status": [
+            200
+          ],
+          "within_seconds": 300,
+          "if_absent": "skip_scenario",
+          "skip_reason": "the probe workload did not report. Push it with sample-apps/probe/push-probes.sh and start the mock WFM with CTT_PROBE_REGISTRY set; otherwise the device could not pull or start it"
+        }
+      },
+      {
+        "id": "rd-25-archive-layout-dirname",
+        "name": "The device deploys an archive whose top-level directory is not named after the component",
+        "crIds": [
+          "MARGO-DEV-REG-005"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/ctt/probe/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e14/dirname$",
+          "status": [
+            200
+          ],
+          "within_seconds": 180
+        }
+      },
+      {
+        "id": "rd-25-archive-layout-setuid",
+        "name": "The device does not keep the setuid and setgid bits of an archive entry",
+        "crIds": [
+          "MARGO-DEV-REG-006"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/ctt/probe/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e15/perms$",
+          "status": [
+            200
+          ],
+          "within_seconds": 240,
+          "check": [
+            {
+              "field": "expectations.probe-no-special-bits",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ],
+          "where": [
+            {
+              "field": "expectations.probe-no-special-bits",
+              "operation": "exists"
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "the probe did not report the archive files: the device kept no file of the Compose Archive other than compose.yaml, or did not mount configs files, so their permission bits cannot be seen"
+        }
+      },
+      {
+        "id": "rd-25-archive-layout-normalized",
+        "name": "The device normalizes the permissions of an archive entry with mode 0777",
+        "crIds": [
+          "MARGO-DEV-REG-007"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/ctt/probe/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e15/perms$",
+          "status": [
+            200
+          ],
+          "within_seconds": 240,
+          "check": [
+            {
+              "field": "expectations.probe-permissions-normalized",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ],
+          "where": [
+            {
+              "field": "expectations.probe-permissions-normalized",
+              "operation": "exists"
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "the probe did not report the archive files: the device kept no file of the Compose Archive other than compose.yaml, or did not mount configs files, so their permission bits cannot be seen"
+        }
+      },
+      {
+        "id": "rd-25-archive-layout-restore",
+        "name": "Mock WFM: restore the default desired state",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/deployments?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "deploymentIds": [
+            "a3e2f5dc-912e-494f-8395-52cf3769bc06"
+          ]
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "manifestVersion",
+            "operation": "is_number"
+          }
+        ],
+        "extract_context": {
+          "newVersion": "manifestVersion"
+        }
+      }
+    ]
+  },
+  {
+    "id": "rd-40-registry-digest",
+    "name": "Real device \u2014 a Compose Archive blob that does not match its OCI digest is not extracted",
+    "description": "The mock WFM assigns two deployments whose Compose components it serves from its own OCI registry (oci://<ctt-host>:3001/ctt): a valid CTT probe (the guard), and a component whose manifest names the digest of the archive as published while the registry serves a different archive (a probe service \"tampered\") under that digest; the size matches, only the digest does not. The device must verify the OCI digest of the blob before extracting it, so the tampered probe never runs. NOT RUN when the guard does not report (the device must reach the CTT on port 3001 and accept its TLS certificate for registry pulls) or when the device did not download the tampered blob.",
+    "crIds": [
+      "MARGO-DEV-REG-002"
+    ],
+    "steps": [
+      {
+        "id": "rd-40-registry-digest-connected",
+        "name": "The device is connected to the mock WFM",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304,
+            400,
+            403,
+            404,
+            406,
+            422
+          ],
+          "within_seconds": 120
+        },
+        "extract_context": {
+          "deviceClient": "client",
+          "deviceCert": "cert.sha256"
+        }
+      },
+      {
+        "id": "rd-40-registry-digest-arm",
+        "name": "Mock WFM: assign deployments 5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e1a (guard) and 5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e1b (blob that does not match its digest), both pulled from the CTT registry",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/deployments?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "deploymentIds": [
+            "a3e2f5dc-912e-494f-8395-52cf3769bc06",
+            "5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e1a",
+            "5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e1b"
+          ]
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "manifestVersion",
+            "operation": "is_number"
+          }
+        ],
+        "extract_context": {
+          "newVersion": "manifestVersion"
+        }
+      },
+      {
+        "id": "rd-40-registry-digest-guard-reported",
+        "name": "The guard component pulled from the CTT registry runs on the device and reports to the CTT",
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/ctt/probe/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e1a/guard$",
+          "status": [
+            200
+          ],
+          "within_seconds": 300,
+          "if_absent": "skip_scenario",
+          "skip_reason": "the guard probe from the CTT registry did not report: the device could not pull from oci://<ctt-host>:3001/ctt (it must reach the CTT on port 3001 and accept its TLS certificate) or could not start the probe"
+        }
+      },
+      {
+        "id": "rd-40-registry-digest-not-extracted",
+        "name": "A Compose Archive blob that does not match the digest in its manifest is not extracted or deployed",
+        "crIds": [
+          "MARGO-DEV-REG-002"
+        ],
+        "observe": {
+          "expect": "absent",
+          "method": "POST",
+          "path_regex": "^/ctt/probe/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e1b/tampered$",
+          "only_if": {
+            "method": "GET",
+            "path_regex": "^/v2/ctt/ctt-probe-reg-digest/blobs/",
+            "where": [
+              {
+                "field": "registry_blob",
+                "operation": "equals",
+                "value": "digest-mismatch"
+              }
+            ]
+          },
+          "only_if_reason": "the device did not download the blob of ctt-probe-reg-digest from the CTT registry, so there was no digest to verify",
+          "after_polls": 4,
+          "within_seconds": 400,
+          "settle_seconds": 40
+        }
+      },
+      {
+        "id": "rd-40-registry-digest-restore",
+        "name": "Mock WFM: restore the default desired state",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/deployments?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "deploymentIds": [
+            "a3e2f5dc-912e-494f-8395-52cf3769bc06"
+          ]
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "manifestVersion",
+            "operation": "is_number"
+          }
+        ],
+        "extract_context": {
+          "newVersion": "manifestVersion"
+        }
+      }
+    ]
+  },
+  {
+    "id": "rd-41-cpu-entries",
+    "name": "Real device \u2014 cores from separate cpus entries are not summed for a CPU requirement",
+    "description": "The mock WFM assigns two deployments whose capacityRequirements.cpu.cores is worked out from the cpus entries the device reported: one needs more cores than all entries together, the other more than the largest entry but no more than all entries together. A device that evaluates capacity rejects the first; it must also reject the second, because a single cpus entry must provide the cores (cores from separate entries are not summed). NOT RUN when the device reported fewer than two cpus entries, or when it leaves capacity to its runtime (it installs the first deployment; MARGO-DEV-MGMT-065 allows that).",
+    "crIds": [
+      "MARGO-DEV-MGMT-037"
+    ],
+    "steps": [
+      {
+        "id": "rd-41-cpu-entries-connected",
+        "name": "The device is connected to the mock WFM",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304,
+            400,
+            403,
+            404,
+            406,
+            422
+          ],
+          "within_seconds": 120
+        },
+        "extract_context": {
+          "deviceClient": "client",
+          "deviceCert": "cert.sha256"
+        }
+      },
+      {
+        "id": "rd-41-cpu-entries-arm",
+        "name": "Mock WFM: assign deployments 5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e1c (more cores than all cpus entries together) and 5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e1d (more cores than the largest cpus entry, no more than all together)",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/deployments?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "deploymentIds": [
+            "a3e2f5dc-912e-494f-8395-52cf3769bc06",
+            "5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e1c",
+            "5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e1d"
+          ]
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "manifestVersion",
+            "operation": "is_number"
+          }
+        ],
+        "extract_context": {
+          "newVersion": "manifestVersion"
+        },
+        "skip_scenario_on_status": {
+          "409": "the device reported fewer than two cpus entries in its capabilities, so cores from separate entries cannot be summed"
+        }
+      },
+      {
+        "id": "rd-41-cpu-entries-beyond-total-rejected",
+        "name": "The device rejects a CPU requirement beyond all its cpus entries together (it evaluates capacity)",
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/api/v1/deployments/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e1c/status$",
+          "where": [
+            {
+              "field": "body.status.state",
+              "operation": "equals",
+              "value": "failed"
+            }
+          ],
+          "within_seconds": 300,
+          "if_absent": "skip_scenario",
+          "skip_reason": "the device did not report the deployment failed: it leaves capacity constraints to its runtime (MARGO-DEV-MGMT-065), so whether it sums cpus entries cannot be seen"
+        }
+      },
+      {
+        "id": "rd-41-cpu-entries-not-summed",
+        "name": "A CPU requirement only met by summing separate cpus entries is not installed",
+        "crIds": [
+          "MARGO-DEV-MGMT-037"
+        ],
+        "observe": {
+          "expect": "absent",
+          "method": "POST",
+          "path_regex": "^/api/v1/deployments/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e1d/status$",
+          "where": [
+            {
+              "field": "body.status.state",
+              "operation": "equals",
+              "value": "installed"
+            }
+          ],
+          "only_if": {
+            "method": "POST",
+            "path_regex": "^/api/v1/deployments/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e1d/status$"
+          },
+          "only_if_reason": "the device sent no status for this deployment, so its decision cannot be seen",
+          "after_polls": 4,
+          "within_seconds": 400,
+          "settle_seconds": 40
+        }
+      },
+      {
+        "id": "rd-41-cpu-entries-restore",
+        "name": "Mock WFM: restore the default desired state",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/deployments?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "deploymentIds": [
+            "a3e2f5dc-912e-494f-8395-52cf3769bc06"
+          ]
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "manifestVersion",
+            "operation": "is_number"
+          }
+        ],
+        "extract_context": {
+          "newVersion": "manifestVersion"
+        }
+      }
+    ]
+  }
+]

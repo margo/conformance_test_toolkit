@@ -10,12 +10,14 @@ package main
 // is an RFC 9457 problem+json body with a registered Margo problem type.
 
 import (
+	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -114,25 +116,34 @@ const problemTypeBase = "https://docs.margo.org/specification/problem-types#"
 // respondProblem writes an RFC 9457 problem+json error. problemType is a
 // fragment of the Margo problem-type registry, or "" for about:blank.
 // "error" and errors[].rule_id are extension members (RFC 9457 §3.2) carrying
-// the mock's own diagnostics.
+// the mock's own diagnostics. retryable/backoffStrategy follow the rc.3 retry
+// semantics table: 429, 500 and 503 are retryable with exponential backoff,
+// every other error is not retryable (backoffStrategy none).
 func respondProblem(w http.ResponseWriter, r *http.Request, status int, problemType, title, detail string, errs ...ValidationError) {
 	typeURI := "about:blank"
-	if problemType != "" {
+	if strings.HasPrefix(problemType, "https://") {
+		typeURI = problemType // an absolute vendor type (vendorProblemTypeURI)
+	} else if problemType != "" {
 		typeURI = problemTypeBase + problemType
 	}
 	body := map[string]interface{}{
-		"type":     typeURI,
-		"title":    title,
-		"status":   status,
-		"detail":   detail,
-		"instance": r.URL.Path,
-		"error":    detail,
+		"type":            typeURI,
+		"title":           title,
+		"status":          status,
+		"detail":          detail,
+		"instance":        r.URL.Path,
+		"error":           detail,
+		"retryable":       false,
+		"backoffStrategy": "none",
+	}
+	if status == 429 || status == 500 || status == 503 {
+		body["retryable"], body["backoffStrategy"] = true, "exponential"
 	}
 	reasons := detail
 	if len(errs) > 0 {
 		fieldErrors := make([]map[string]string, 0, len(errs))
 		for _, e := range errs {
-			fieldErrors = append(fieldErrors, map[string]string{"message": e.Error, "rule_id": e.RuleID})
+			fieldErrors = append(fieldErrors, map[string]string{"field": e.Field, "message": e.Error, "rule_id": e.RuleID})
 			reasons += " | " + e.RuleID + ": " + e.Error
 		}
 		body["errors"] = fieldErrors
@@ -163,6 +174,49 @@ func wfmClientID(spiffeID string) string {
 	return spiffeID[strings.LastIndex(spiffeID, "/")+1:]
 }
 
+// MIAFClientsFile keeps each client's desired state (deployments, manifest
+// version, device) across restarts of the mock WFM. A device keeps the
+// manifest version it adopted across its own restarts (MARGO-DEV-MGMT-043);
+// a mock WFM that started again from version 1 would only serve manifests the
+// device must reject. A WFM never lowers the version, so neither does the mock.
+const MIAFClientsFile = "./data/miaf-clients.json"
+
+// loadMIAFClients restores the saved clients. A negative fixture is not
+// restored: after a restart the mock serves conformant content again.
+func loadMIAFClients() error {
+	data, err := os.ReadFile(MIAFClientsFile)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	loaded := map[string]ClientData{}
+	if err := json.Unmarshal(data, &loaded); err != nil {
+		return err
+	}
+	miafClientsMu.Lock()
+	defer miafClientsMu.Unlock()
+	for id, c := range loaded {
+		c.NegativeFixture = FixtureNone
+		miafClients[id] = c
+	}
+	log.Printf("[MIAF] restored %d client(s) from %s", len(loaded), MIAFClientsFile)
+	return nil
+}
+
+// saveMIAFClientsLocked writes the clients to MIAFClientsFile; the caller
+// holds miafClientsMu.
+func saveMIAFClientsLocked() {
+	data, err := json.MarshalIndent(miafClients, "", "  ")
+	if err == nil {
+		err = os.WriteFile(MIAFClientsFile, data, 0644)
+	}
+	if err != nil {
+		log.Printf("[MIAF] ⚠ could not save clients to %s: %v", MIAFClientsFile, err)
+	}
+}
+
 // newMIAFClient is a client's starting state. Its deployments are assigned to
 // deviceID — the device it is reporting capabilities for on first contact, or
 // its wfm-client-id when its first request names no device. The assignment
@@ -187,6 +241,7 @@ func getOrCreateMIAFClient(spiffeID, deviceID string) ClientData {
 		client.DeploymentsData = []string{defaultDeploymentID}
 		client.ManifestVersion = 1
 		miafClients[spiffeID] = client
+		saveMIAFClientsLocked()
 		mu.Lock()
 		ensureDefaultDeployment(spiffeID)
 		mu.Unlock()
@@ -241,6 +296,19 @@ func handleMIAFPutCapabilities(w http.ResponseWriter, r *http.Request) {
 	deviceID := mux.Vars(r)["deviceId"]
 	spiffeID := callerSPIFFEID(r)
 
+	// A see-thru gateway reports itself before any child: a child whose parent
+	// was not reported yet is rejected with 404, as the WFM must.
+	if i := strings.LastIndex(deviceID, "/"); i > 0 {
+		miafKnownDeviceIDsMu.Lock()
+		parentKnown := miafKnownDeviceIDs[miafDeviceKey(spiffeID, deviceID[:i])]
+		miafKnownDeviceIDsMu.Unlock()
+		if !parentKnown {
+			respondProblem(w, r, 404, "gateway-not-found", "Gateway Not Found",
+				"The parent device "+deviceID[:i]+" has not reported its capabilities yet.")
+			return
+		}
+	}
+
 	bodyBytes, err := io.ReadAll(r.Body)
 	if err != nil {
 		respondMalformedBody(w, r, "Invalid request body")
@@ -267,6 +335,7 @@ func handleMIAFPutCapabilities(w http.ResponseWriter, r *http.Request) {
 	client.Capabilities = body
 	miafClientsMu.Lock()
 	miafClients[spiffeID] = client
+	saveMIAFClientsLocked()
 	miafClientsMu.Unlock()
 
 	miafKnownDeviceIDsMu.Lock()
@@ -301,6 +370,9 @@ func handleMIAFDeleteCapabilities(w http.ResponseWriter, r *http.Request) {
 
 // GET /v1alpha2/margo/api/v1/deployments
 func handleMIAFGetDeployments(w http.ResponseWriter, r *http.Request) {
+	if serveFault(w, r, "deployments", "") {
+		return
+	}
 	spiffeID := callerSPIFFEID(r)
 	if !acceptsManifest(r.Header.Get("Accept")) {
 		respondProblem(w, r, 406, "server-cannot-generate-response", "Server Cannot Generate Response",
@@ -322,6 +394,7 @@ func handleMIAFGetDeployments(w http.ResponseWriter, r *http.Request) {
 	if client.NegativeFixture != FixtureNone {
 		manifest = applyNegativeFixture(manifest, client.NegativeFixture)
 	}
+	recordServedVersion(spiffeID, manifest)
 
 	// The ETag is the digest ("sha256:<hex>") of the exact bytes sent as the body.
 	body, err := json.Marshal(manifest)
@@ -357,17 +430,23 @@ func handleMIAFGetBundle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	expectedDigest := sha256Hex(bundleBytes)
-	if strings.TrimPrefix(digest, "sha256:") != expectedDigest {
+	if strings.TrimPrefix(digest, "sha256:") != expectedDigest || client.NegativeFixture == FixtureContentNotFound {
 		respondProblem(w, r, 404, "invalid-bundle", "Invalid Bundle", fmt.Sprintf("Bundle not found for digest: %s", digest))
 		return
 	}
-	if normalizeETag(r.Header.Get("If-None-Match")) == digest && client.NegativeFixture != FixtureBundleContentTampered {
+	// The fixtures that change the served bytes always send them (a 200 is always allowed).
+	if normalizeETag(r.Header.Get("If-None-Match")) == digest && client.NegativeFixture != FixtureBundleContentTampered && client.NegativeFixture != FixtureGzipContentEncoding {
 		w.Header().Set("ETag", quoteETag(digest))
 		w.WriteHeader(304)
 		return
 	}
 	if client.NegativeFixture == FixtureBundleContentTampered {
 		bundleBytes = tamper(bundleBytes)
+	}
+	if client.NegativeFixture == FixtureGzipContentEncoding && acceptsGzip(r.Header.Get("Accept-Encoding")) {
+		bundleBytes = gzipBytes(bundleBytes)
+		w.Header().Set("Content-Encoding", "gzip")
+		w.Header().Set("Vary", "Accept-Encoding")
 	}
 	w.Header().Set("Content-Type", "application/vnd.margo.bundle.v1+tar+gzip")
 	w.Header().Set("ETag", quoteETag(digest))
@@ -397,17 +476,22 @@ func handleMIAFGetDeploymentManifest(w http.ResponseWriter, r *http.Request) {
 
 	yamlBytes := buildDeploymentYAML(client.DeviceID, deploymentID, requestBaseURL(r))
 	expectedDigest := sha256Hex(yamlBytes)
-	if strings.TrimPrefix(digest, "sha256:") != expectedDigest {
+	if strings.TrimPrefix(digest, "sha256:") != expectedDigest || client.NegativeFixture == FixtureContentNotFound {
 		respondProblem(w, r, 404, "deployment-not-found", "Deployment Not Found", fmt.Sprintf("Deployment not found for digest: %s", digest))
 		return
 	}
-	if normalizeETag(r.Header.Get("If-None-Match")) == digest && client.NegativeFixture != FixtureDeploymentContentTampered {
+	// The fixtures that change the served bytes always send them (a 200 is always allowed).
+	if normalizeETag(r.Header.Get("If-None-Match")) == digest && client.NegativeFixture != FixtureDeploymentContentTampered && client.NegativeFixture != FixtureGzipContentEncoding {
 		w.Header().Set("ETag", quoteETag(digest))
 		w.WriteHeader(304)
 		return
 	}
 	if client.NegativeFixture == FixtureDeploymentContentTampered {
 		yamlBytes = tamper(yamlBytes)
+	}
+	if client.NegativeFixture == FixtureGzipContentEncoding && acceptsGzip(r.Header.Get("Accept-Encoding")) {
+		yamlBytes = gzipBytes(yamlBytes)
+		w.Header().Set("Content-Encoding", "gzip")
 	}
 	w.Header().Set("Content-Type", "application/yaml")
 	w.Header().Set("ETag", quoteETag(digest))
@@ -421,6 +505,9 @@ func handleMIAFGetDeploymentManifest(w http.ResponseWriter, r *http.Request) {
 func handleMIAFPostStatus(w http.ResponseWriter, r *http.Request) {
 	spiffeID := callerSPIFFEID(r)
 	deploymentID := mux.Vars(r)["deploymentId"]
+	if serveFault(w, r, "status", deploymentID) {
+		return
+	}
 
 	bodyBytes, err := io.ReadAll(r.Body)
 	if err != nil {
@@ -438,7 +525,7 @@ func handleMIAFPostStatus(w http.ResponseWriter, r *http.Request) {
 	if bodyDeploymentID, ok := getFieldValue(body, "deploymentId"); ok {
 		if s, ok := bodyDeploymentID.(string); !ok || s != deploymentID {
 			respondProblem(w, r, 422, "semantic-error", "Semantic Error", "Request body includes a semantic error.",
-				ValidationError{RuleID: "status-path-001", Error: "deploymentId in body must match deploymentId in path"})
+				ValidationError{RuleID: "status-path-001", Error: "deploymentId in body must match deploymentId in path", Field: "deploymentId"})
 			return
 		}
 	}
@@ -504,6 +591,19 @@ func handleMIAFTestSetDeployments(w http.ResponseWriter, r *http.Request) {
 	if client.ID == "" {
 		client = newMIAFClient(spiffeID, "")
 	}
+	if needsCPUEntries(newIDs) {
+		var newly []string
+		for _, id := range newIDs {
+			if !containsString(client.DeploymentsData, id) || client.ManifestVersion == 0 || body.ResetManifestVersion {
+				newly = append(newly, id)
+			}
+		}
+		if !assignCPURequirements(client.DeviceID, client.Capabilities, newly) {
+			miafClientsMu.Unlock()
+			respondProblem(w, r, 409, "", "Conflict", "The device reported fewer than two cpus entries in its capabilities, so cores from separate entries cannot be summed (MARGO-DEV-MGMT-037 cannot be judged).")
+			return
+		}
+	}
 	if client.ManifestVersion == 0 || body.ResetManifestVersion {
 		// resetManifestVersion is not part of the Margo spec — it exists only
 		// so a scenario that (like the pre-MIAF flow's own dedicated onboarded
@@ -517,8 +617,14 @@ func handleMIAFTestSetDeployments(w http.ResponseWriter, r *http.Request) {
 		client.DeploymentsData = newIDs
 		for _, id := range newIDs {
 			ensureDeployment(spiffeID, id)
+			resetProbeFacts(id)
 		}
 	} else if !stringSetsEqual(client.DeploymentsData, newIDs) {
+		for _, id := range newIDs {
+			if !containsString(client.DeploymentsData, id) {
+				resetProbeFacts(id) // newly assigned: its wait timeline starts now
+			}
+		}
 		client.ManifestVersion++
 		client.DeploymentsData = newIDs
 		for _, id := range newIDs {
@@ -526,7 +632,9 @@ func handleMIAFTestSetDeployments(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	client.NegativeFixture = body.NegativeFixture
+	assignGatewayTargets(spiffeID, client.DeviceID, newIDs)
 	miafClients[spiffeID] = client
+	saveMIAFClientsLocked()
 	version := client.ManifestVersion
 	miafClientsMu.Unlock()
 
@@ -562,12 +670,57 @@ func loadWFMSPIFFEID(certFile, keyFile string) (string, error) {
 	return id, nil
 }
 
+// miafHTTPServer: the mTLS listener, so a test window can close idle
+// connections (closeIdleMIAFConnections).
+var miafHTTPServer *http.Server
+
+// closeIdleMIAFConnections closes the idle keep-alive connections, so the
+// device's next request makes a new handshake and meets the identity the mock
+// WFM presents now.
+func closeIdleMIAFConnections() {
+	if miafHTTPServer != nil {
+		miafHTTPServer.SetKeepAlivesEnabled(false) // closes idle connections
+		miafHTTPServer.SetKeepAlivesEnabled(true)
+	}
+}
+
+// sessionHooks makes the session tickets of a connection carry the notAfter of
+// the WFM SVID that authenticated its full handshake, and makes a resumed
+// connection take that value over (tls-requirements: limits are measured from
+// the full handshake, not from a resumption).
+func sessionHooks(cfg *tls.Config, addr string) {
+	const tag = "ctt-auth-notafter:"
+	cfg.WrapSession = func(cs tls.ConnectionState, ss *tls.SessionState) ([]byte, error) {
+		if v, ok := authNotAfter.Load(addr); ok {
+			ss.Extra = append(ss.Extra, []byte(tag+v.(time.Time).UTC().Format(time.RFC3339Nano)))
+		}
+		return cfg.EncryptTicket(cs, ss)
+	}
+	cfg.UnwrapSession = func(identity []byte, cs tls.ConnectionState) (*tls.SessionState, error) {
+		ss, err := cfg.DecryptTicket(identity, cs)
+		if err == nil && ss != nil {
+			for _, e := range ss.Extra {
+				if t, perr := time.Parse(time.RFC3339Nano, strings.TrimPrefix(string(e), tag)); perr == nil && strings.HasPrefix(string(e), tag) {
+					authNotAfter.Store(addr, t)
+				}
+			}
+		}
+		return ss, err
+	}
+}
+
 // startMIAFServer registers the Management Interface routes and starts the
 // mTLS listener (port 3003) that serves them. The router is shared with the
 // plain-TLS port, where requireSVID turns every one of these routes into a 403.
 func startMIAFServer(router *mux.Router) {
-	router.HandleFunc("/v1alpha2/margo/api/v1/capabilities/{deviceId}", requireSVID(handleMIAFPutCapabilities)).Methods("PUT")
-	router.HandleFunc("/v1alpha2/margo/api/v1/capabilities/{deviceId}", requireSVID(handleMIAFDeleteCapabilities)).Methods("DELETE")
+	// Unknown paths: about:blank 404 with the standard status phrase (rc.3
+	// problem-types), instead of the router's plain-text "404 page not found".
+	router.NotFoundHandler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		respondProblem(w, r, 404, "", "Not Found", fmt.Sprintf("No resource exists at %s.", r.URL.Path))
+	})
+	// {deviceId} is {id}[/{id}...]: a see-thru gateway reports each child as gateway/child.
+	router.HandleFunc("/v1alpha2/margo/api/v1/capabilities/{deviceId:.+}", requireSVID(handleMIAFPutCapabilities)).Methods("PUT")
+	router.HandleFunc("/v1alpha2/margo/api/v1/capabilities/{deviceId:.+}", requireSVID(handleMIAFDeleteCapabilities)).Methods("DELETE")
 	router.HandleFunc("/v1alpha2/margo/api/v1/deployments", requireSVID(handleMIAFGetDeployments)).Methods("GET")
 	router.HandleFunc("/v1alpha2/margo/api/v1/bundles/{digest}", requireSVID(handleMIAFGetBundle)).Methods("GET")
 	router.HandleFunc("/v1alpha2/margo/api/v1/deployments/{deploymentId}/{digest}", requireSVID(handleMIAFGetDeploymentManifest)).Methods("GET")
@@ -575,6 +728,10 @@ func startMIAFServer(router *mux.Router) {
 	router.HandleFunc("/v1alpha2/margo/api/v1/test/deployments", requireSVID(handleMIAFTestSetDeployments)).Methods("PUT")
 	router.HandleFunc("/v1alpha2/margo/api/v1/test/requests", requireSVID(handleTestRequests)).Methods("GET")
 	router.HandleFunc("/v1alpha2/margo/api/v1/test/server-identity", requireSVID(handleTestServerIdentity)).Methods("PUT")
+	router.HandleFunc("/v1alpha2/margo/api/v1/test/fault", requireSVID(handleTestFault)).Methods("PUT")
+	router.HandleFunc("/v1alpha2/margo/api/v1/test/poll-rate", requireSVID(handleTestPollRate)).Methods("PUT")
+	router.HandleFunc("/v1alpha2/margo/api/v1/test/port-443", requireSVID(handleTestPort443)).Methods("GET")
+	router.HandleFunc("/v1alpha2/margo/api/v1/test/mis", requireSVID(handleTestMIS)).Methods("PUT")
 
 	certFile := os.Getenv("MIAF_SERVER_CERT")
 	keyFile := os.Getenv("MIAF_SERVER_KEY")
@@ -597,6 +754,15 @@ func startMIAFServer(router *mux.Router) {
 		log.Fatalf("[MIAF] no valid certificates in trust CA %s", caFile)
 	}
 	wfmSPIFFEID = id
+	wfmPair, err := tls.LoadX509KeyPair(certFile, keyFile)
+	if err != nil {
+		log.Fatalf("[MIAF] cannot load the WFM SVID: %v", err)
+	}
+	if leaf, err := x509.ParseCertificate(wfmPair.Certificate[0]); err == nil {
+		wfmCertKey, _, _ = describeKey(leaf)
+		wfmCertSigAlg = leaf.SignatureAlgorithm.String()
+		wfmCertNotAfter = leaf.NotAfter
+	}
 
 	port := os.Getenv("MIAF_PORT")
 	if port == "" {
@@ -604,9 +770,11 @@ func startMIAFServer(router *mux.Router) {
 	}
 
 	tlsConfig := &tls.Config{
-		ClientAuth: tls.RequireAndVerifyClientCert,
-		ClientCAs:  caPool,
-		MinVersion: tls.VersionTLS12, // TLS 1.3 default per spec; negotiated automatically, 1.2 allowed as fallback
+		// The test windows clone this config, so it carries the SVID itself.
+		Certificates: []tls.Certificate{wfmPair},
+		ClientAuth:   tls.RequireAndVerifyClientCert,
+		ClientCAs:    caPool,
+		MinVersion:   tls.VersionTLS12, // TLS 1.3 default per spec; negotiated automatically, 1.2 allowed as fallback
 		// Recognition by the WFM: reject the connection itself when the chain-valid
 		// SVID is not one of this WFM's clients.
 		VerifyPeerCertificate: func(_ [][]byte, chains [][]*x509.Certificate) error {
@@ -622,27 +790,179 @@ func startMIAFServer(router *mux.Router) {
 	}
 	// For the "untrusted WFM" test the listener can present, for a limited time,
 	// a certificate with this WFM's SPIFFE ID that the MIS did not issue.
+	// The TLS-version tests offer, for a limited time, only TLS 1.0/1.1, or only
+	// TLS 1.2 with RC4 cipher suites (RFC 9325 forbids both).
 	tlsConfig.GetConfigForClient = func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
-		if !untrustedIdentityActive() {
-			return nil, nil
-		}
-		cert, err := untrustedServerCertificate(wfmSPIFFEID)
-		if err != nil {
-			return nil, err
-		}
-		untrustedConns.Store(hello.Conn.RemoteAddr().String(), true)
+		addr := hello.Conn.RemoteAddr().String()
+		recordOffer(addr, hello.SupportedVersions)
+		connStart.Store(addr, time.Now())
 		cfg := tlsConfig.Clone()
 		cfg.GetConfigForClient = nil
-		cfg.Certificates = []tls.Certificate{cert}
+		sw := activeSVIDWindow()
+		switch {
+		case isLoopback(addr):
+			// The runner (on this host, over localhost) reads the journal and arms
+			// the windows during them: the test windows are for the device only.
+			connIdentity.Delete(addr)
+			authNotAfter.Store(addr, wfmCertNotAfter)
+			sessionHooks(cfg, addr)
+			return cfg, nil
+		case untrustedIdentityActive():
+			cert, err := untrustedServerCertificate(wfmSPIFFEID)
+			if err != nil {
+				return nil, err
+			}
+			cfg.Certificates = []tls.Certificate{cert}
+			connIdentity.Store(addr, "untrusted")
+		case sw != nil:
+			cfg.Certificates = []tls.Certificate{*sw.cert}
+			connIdentity.Store(addr, sw.name)
+			authNotAfter.Store(addr, sw.cert.Leaf.NotAfter)
+			sessionHooks(cfg, addr)
+		case legacyTLSActive():
+			cfg.MinVersion, cfg.MaxVersion = tls.VersionTLS10, tls.VersionTLS11
+			connIdentity.Store(addr, "legacy-tls")
+		case rc4Active():
+			cfg.MinVersion, cfg.MaxVersion = tls.VersionTLS12, tls.VersionTLS12
+			cfg.CipherSuites = []uint16{tls.TLS_ECDHE_ECDSA_WITH_RC4_128_SHA, tls.TLS_ECDHE_RSA_WITH_RC4_128_SHA, tls.TLS_RSA_WITH_RC4_128_SHA}
+			connIdentity.Store(addr, "rc4")
+		default:
+			connIdentity.Delete(addr)
+			authNotAfter.Store(addr, wfmCertNotAfter)
+			sessionHooks(cfg, addr)
+		}
+		if (sw != nil && sw.gen != nil) || misFullHandshakes() {
+			// No resumption: the device must validate the certificate presented now.
+			cfg.SessionTicketsDisabled = true
+		}
 		return cfg, nil
 	}
+	// The client handshake secrets let the journal read the client's
+	// CertificateVerify signature scheme (sigscheme.go); clones inherit this.
+	tlsConfig.KeyLogWriter = keyLogRecorder{}
+	// Explicit ticket keys: the per-connection configs above share them, so a
+	// session ticket issued on one connection resumes on another.
+	var ticketKey [32]byte
+	rand.Read(ticketKey[:])
+	tlsConfig.SetSessionTicketKeys([][32]byte{ticketKey})
 	server := &http.Server{Addr: port, Handler: router, TLSConfig: tlsConfig,
 		ErrorLog: log.New(handshakeErrorRecorder{}, "", log.LstdFlags)}
+	miafHTTPServer = server
+	startMockMIS(caPEM, id) // mock MIS for the device's trust material (mis.go)
 
 	go func() {
 		log.Printf("🔐 MIAF (mTLS) listener on https://localhost%s as %s", port, wfmSPIFFEID)
-		if err := server.ListenAndServeTLS(certFile, keyFile); err != nil && err != http.ErrServerClosed {
+		// Same as ListenAndServeTLS, with the client's first bytes kept (sigscheme.go).
+		ln, err := net.Listen("tcp", port)
+		if err != nil {
+			log.Fatalf("[MIAF] listener stopped: %v", err)
+		}
+		if err := server.ServeTLS(capturingListener{ln}, certFile, keyFile); err != nil && err != http.ErrServerClosed {
 			log.Fatalf("[MIAF] listener stopped: %v", err)
 		}
 	}()
+	if port != ":443" {
+		go servePort443(server, certFile, keyFile)
+	}
+}
+
+// MARGO-DEV-MGMT-003: the WFM Client uses port 443 for Management Interface
+// traffic. The mock serves the Management Interface on port 443 as well when
+// it may bind that port (root, CAP_NET_BIND_SERVICE, or
+// net.ipv4.ip_unprivileged_port_start at most 443); the journal records the
+// port of every request.
+var (
+	port443Mu  sync.Mutex
+	port443Err = "not started"
+)
+
+func servePort443(server *http.Server, certFile, keyFile string) {
+	ln, err := net.Listen("tcp", ":443")
+	port443Mu.Lock()
+	if err != nil {
+		port443Err = err.Error()
+	} else {
+		port443Err = ""
+	}
+	port443Mu.Unlock()
+	if err != nil {
+		log.Printf("[MIAF] no listener on port 443 (the port-443 scenario will be NOT RUN): %v", err)
+		return
+	}
+	log.Printf("🔐 MIAF (mTLS) listener also on https://localhost:443")
+	if err := server.ServeTLS(capturingListener{ln}, certFile, keyFile); err != nil && err != http.ErrServerClosed {
+		log.Printf("[MIAF] port 443 listener stopped: %v", err)
+	}
+}
+
+// GET /v1alpha2/margo/api/v1/test/port-443 — NOT part of the Margo spec:
+// 200 when the mock serves the Management Interface on port 443, else 409.
+func handleTestPort443(w http.ResponseWriter, r *http.Request) {
+	port443Mu.Lock()
+	reason := port443Err
+	port443Mu.Unlock()
+	if reason != "" {
+		respondProblem(w, r, 409, "", "Conflict", "The mock WFM does not listen on port 443: "+reason)
+		return
+	}
+	respondJSON(w, 200, map[string]interface{}{"port": 443, "listening": true})
+}
+
+// isLoopback: the connection comes from this host over loopback (the runner).
+func isLoopback(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	ip := net.ParseIP(host)
+	return err == nil && ip != nil && ip.IsLoopback()
+}
+
+// ── Stale connections ──
+// A device keeps its connection open between requests. A connection made under
+// another server certificate than the mock WFM presents now (a test window
+// opened or closed since), or before the device was handed another Trust
+// Bundle (mis.go), is closed after its request ("Connection: close" for
+// HTTP/1.1; an HTTP/2 connection is closed shortly after the response), so the
+// device's next request comes over a new full handshake it must validate.
+
+var connStart sync.Map // remote addr -> time of its handshake
+
+func reconnectStale(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		stale := r.TLS != nil && len(r.TLS.PeerCertificates) > 0 && !isLoopback(r.RemoteAddr) && staleConnection(r.RemoteAddr)
+		if stale {
+			w.Header().Set("Connection", "close")
+		}
+		next.ServeHTTP(w, r)
+		if c, ok := capturedConns.Load(r.RemoteAddr); stale && ok {
+			time.AfterFunc(300*time.Millisecond, func() { c.(*capturingConn).Close() })
+		}
+	})
+}
+
+func staleConnection(addr string) bool {
+	identity := "svid"
+	if v, ok := connIdentity.Load(addr); ok {
+		identity = v.(string)
+	}
+	if identity != currentServerIdentity() {
+		return true
+	}
+	started, ok := connStart.Load(addr)
+	return ok && started.(time.Time).Before(misBundleChangedAt())
+}
+
+// currentServerIdentity: what a new connection gets now (as in GetConfigForClient).
+func currentServerIdentity() string {
+	if untrustedIdentityActive() {
+		return "untrusted"
+	}
+	if sw := activeSVIDWindow(); sw != nil {
+		return sw.name
+	}
+	if legacyTLSActive() {
+		return "legacy-tls"
+	}
+	if rc4Active() {
+		return "rc4"
+	}
+	return "svid"
 }

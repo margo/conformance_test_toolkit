@@ -1,0 +1,16 @@
+id: {{deploymentId}}
+metadata:
+  name: ctt-probe-reg-perms
+  namespace: margo-ctt
+  deviceId: {{deviceId}}
+spec:
+  applicationId: ctt-probe-reg-perms
+  deploymentProfile:
+    type: compose
+    components:
+      - name: ctt-probe-reg-perms
+        properties:
+          repository: {{probeRegistry}}/ctt-probe-reg-perms
+          revision: 1.0.0
+          wait: true
+  parameters: {}

@@ -1,0 +1,2490 @@
+[
+  {
+    "id": "rd-29-capabilities-change",
+    "name": "Real device \u2014 changed capabilities are reported",
+    "description": "The operator changes one capability the device reports (for example its memory value or a label) without restarting the device. The device must send its updated capabilities. Only reports sent after the instruction count; the mock WFM compares each one with the previous report for that device. Reported as NOT RUN when no changed report arrives within 3 minutes: then either the operator changed nothing or the device did not report the change.",
+    "crIds": [
+      "MARGO-DEV-MGMT-017"
+    ],
+    "steps": [
+      {
+        "id": "rd-29-capabilities-change-connected",
+        "name": "The device is connected to the mock WFM",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304,
+            400,
+            403,
+            404,
+            406,
+            422
+          ],
+          "within_seconds": 120
+        },
+        "extract_context": {
+          "deviceClient": "client",
+          "deviceCert": "cert.sha256"
+        }
+      },
+      {
+        "id": "rd-29-capabilities-change-changed",
+        "name": "The device sends updated capabilities after a reported capability changed",
+        "crIds": [
+          "MARGO-DEV-MGMT-017"
+        ],
+        "observe": {
+          "method": "PUT",
+          "path_regex": "^/api/v1/capabilities/",
+          "status": [
+            200,
+            201
+          ],
+          "within_seconds": 180,
+          "where": [
+            {
+              "field": "capabilities_changed",
+              "operation": "equals",
+              "value": "yes"
+            }
+          ],
+          "instruct": "Change one capability the device reports (for example its memory value or a label) WITHOUT restarting the device, within 3 minutes.",
+          "if_absent": "skip",
+          "skip_reason": "no changed capabilities report arrived in 3 minutes: the operator changed no capability, or the device did not report the change",
+          "since": "now"
+        }
+      }
+    ]
+  },
+  {
+    "id": "rd-30-polling-rate",
+    "name": "Real device \u2014 the configured polling rate is honoured",
+    "description": "The operator sets the device's polling interval rate to 30 seconds and restarts the device. After the restart (its new capabilities report), the time between two manifest requests must be 30 seconds (\u00b120%). Reported as NOT RUN when the device is not restarted within 3 minutes. Set the polling rate back afterwards.",
+    "crIds": [
+      "MARGO-DEV-MGMT-012"
+    ],
+    "steps": [
+      {
+        "id": "rd-30-polling-rate-connected",
+        "name": "The device is connected to the mock WFM",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304,
+            400,
+            403,
+            404,
+            406,
+            422
+          ],
+          "within_seconds": 120
+        },
+        "extract_context": {
+          "deviceClient": "client",
+          "deviceCert": "cert.sha256"
+        }
+      },
+      {
+        "id": "rd-30-polling-rate-arm",
+        "name": "Mock WFM: judge manifest requests against a polling rate of 30 s",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/poll-rate?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "seconds": 30
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "seconds",
+            "operation": "is_number"
+          }
+        ]
+      },
+      {
+        "id": "rd-30-polling-rate-restarted",
+        "name": "The operator sets the polling rate to 30 s and restarts the device (it reports its capabilities again)",
+        "observe": {
+          "method": "PUT",
+          "path_regex": "^/api/v1/capabilities/",
+          "status": [
+            200,
+            201
+          ],
+          "within_seconds": 180,
+          "mark_after": true,
+          "instruct": "Set the device's polling interval rate to 30 seconds and restart the device now (within 3 minutes).",
+          "if_absent": "skip_scenario",
+          "skip_reason": "the device was not restarted with a new polling rate"
+        }
+      },
+      {
+        "id": "rd-30-polling-rate-rate",
+        "name": "The device requests its manifest at the configured polling rate",
+        "crIds": [
+          "MARGO-DEV-MGMT-012"
+        ],
+        "observe": {
+          "method": "GET",
+          "path_regex": "^/api/v1/deployments$",
+          "status": [
+            200,
+            304
+          ],
+          "within_seconds": 150,
+          "where": [
+            {
+              "field": "polling",
+              "operation": "exists"
+            }
+          ],
+          "check": [
+            {
+              "field": "polling",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ]
+        }
+      },
+      {
+        "id": "rd-30-polling-rate-stop",
+        "name": "Mock WFM: stop judging the polling rate",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/poll-rate?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "seconds": 0
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "seconds",
+            "operation": "is_number"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "rd-36-downtime",
+    "name": "Real device \u2014 a configured downtime window is honoured",
+    "description": "The operator configures a downtime window on the device that starts now and lasts 3 minutes. Meanwhile the mock WFM answers every manifest request 503, as a WFM that is down would. During the window the device must not contact the mock WFM. After it, the device must request its manifest again: errors during the window are not acted on. If the operator reports that the device has no downtime setting, the checks FAIL: rc.3 requires the Management Interface to let the end user configure one. NOT RUN when the operator does not answer.",
+    "crIds": [
+      "MARGO-DEV-MGMT-008",
+      "MARGO-DEV-MGMT-009",
+      "MARGO-DEV-MGMT-010"
+    ],
+    "steps": [
+      {
+        "id": "rd-36-downtime-connected",
+        "name": "The device is connected to the mock WFM",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304,
+            400,
+            403,
+            404,
+            406,
+            422
+          ],
+          "within_seconds": 120
+        },
+        "extract_context": {
+          "deviceClient": "client",
+          "deviceCert": "cert.sha256"
+        }
+      },
+      {
+        "id": "rd-36-downtime-polling",
+        "name": "The device requests its manifest (it is polling the mock WFM)",
+        "observe": {
+          "method": "GET",
+          "path_regex": "^/api/v1/deployments$",
+          "status": [
+            200,
+            304
+          ],
+          "within_seconds": 180,
+          "since": "now",
+          "if_absent": "skip_scenario",
+          "skip_reason": "the device is not polling the mock WFM, so a pause in its requests would show nothing"
+        }
+      },
+      {
+        "id": "rd-36-downtime-configured",
+        "name": "The operator configures a 3-minute downtime window on the device",
+        "operator": {
+          "instruct": "Configure a downtime window on the device that starts now and lasts 3 minutes.",
+          "setting": "downtime setting",
+          "if_missing": "fail",
+          "missing_reason": "the operator reports that the device has no downtime setting; rc.3 requires the Management Interface to let the end user configure a downtime window"
+        }
+      },
+      {
+        "id": "rd-36-downtime-wfm-down",
+        "name": "Mock WFM: answer every manifest request 503 during the downtime window",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/fault?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "route": "deployments",
+          "status": 503,
+          "count": 1000
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "count",
+            "operation": "is_number"
+          }
+        ]
+      },
+      {
+        "id": "rd-36-downtime-quiet",
+        "name": "The device does not contact the mock WFM during the downtime window",
+        "crIds": [
+          "MARGO-DEV-MGMT-008",
+          "MARGO-DEV-MGMT-009"
+        ],
+        "observe": {
+          "expect": "absent",
+          "path_regex": "^/api/v1/",
+          "for_seconds": 120
+        }
+      },
+      {
+        "id": "rd-36-downtime-wfm-up",
+        "name": "Mock WFM: answer manifest requests normally again",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/fault?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "route": "deployments",
+          "status": 503,
+          "count": 0
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "count",
+            "operation": "is_number"
+          }
+        ]
+      },
+      {
+        "id": "rd-36-downtime-resumed",
+        "name": "After the downtime window, the device requests its manifest again (errors during the window are not acted on)",
+        "crIds": [
+          "MARGO-DEV-MGMT-010"
+        ],
+        "observe": {
+          "method": "GET",
+          "path_regex": "^/api/v1/deployments$",
+          "status": [
+            200,
+            304
+          ],
+          "within_seconds": 240
+        }
+      }
+    ]
+  },
+  {
+    "id": "rd-37-polling-period",
+    "name": "Real device \u2014 the configured polling interval period is honoured",
+    "description": "The operator sets the device's polling interval period so that the current hour is outside it. For 3 minutes the device must not request its manifest. The operator then sets the period back. If the operator reports that the device has no polling interval period setting, the check FAILs: rc.3 requires the Management Interface to let the end user configure one. NOT RUN when the operator does not answer.",
+    "crIds": [
+      "MARGO-DEV-MGMT-011"
+    ],
+    "steps": [
+      {
+        "id": "rd-37-polling-period-connected",
+        "name": "The device is connected to the mock WFM",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304,
+            400,
+            403,
+            404,
+            406,
+            422
+          ],
+          "within_seconds": 120
+        },
+        "extract_context": {
+          "deviceClient": "client",
+          "deviceCert": "cert.sha256"
+        }
+      },
+      {
+        "id": "rd-37-polling-period-polling",
+        "name": "The device requests its manifest (it is polling the mock WFM)",
+        "observe": {
+          "method": "GET",
+          "path_regex": "^/api/v1/deployments$",
+          "status": [
+            200,
+            304
+          ],
+          "within_seconds": 180,
+          "since": "now",
+          "if_absent": "skip_scenario",
+          "skip_reason": "the device is not polling the mock WFM, so a pause in its requests would show nothing"
+        }
+      },
+      {
+        "id": "rd-37-polling-period-configured",
+        "name": "The operator sets a polling interval period that excludes the current hour",
+        "operator": {
+          "instruct": "Set the device's polling interval period so that the current hour is outside it (for example, a period that starts at the next hour).",
+          "setting": "polling interval period setting",
+          "if_missing": "fail",
+          "missing_reason": "the operator reports that the device has no polling interval period setting; rc.3 requires the Management Interface to let the end user configure the hours in which the device checks for updates"
+        }
+      },
+      {
+        "id": "rd-37-polling-period-outside",
+        "name": "The device does not request its manifest outside its polling interval period",
+        "crIds": [
+          "MARGO-DEV-MGMT-011"
+        ],
+        "observe": {
+          "expect": "absent",
+          "method": "GET",
+          "path_regex": "^/api/v1/deployments$",
+          "for_seconds": 180
+        }
+      },
+      {
+        "id": "rd-37-polling-period-restored",
+        "name": "The operator sets the polling interval period back (the device requests its manifest again)",
+        "observe": {
+          "method": "GET",
+          "path_regex": "^/api/v1/deployments$",
+          "status": [
+            200,
+            304
+          ],
+          "within_seconds": 300,
+          "instruct": "Set the device's polling interval period back so that it includes the current hour.",
+          "if_absent": "skip",
+          "skip_reason": "the device did not request its manifest again after the polling interval period was set back"
+        }
+      }
+    ]
+  },
+  {
+    "id": "rd-38-wfm-allow-list",
+    "name": "Real device \u2014 removing the WFM from the device's authorized WFMs takes effect on the next request",
+    "description": "The operator removes the mock WFM's SPIFFE ID from the device's list of authorized WFMs without restarting the device. A device that re-evaluates its authorization policy on each request stops sending requests at once, also on a connection it already holds. The operator then adds the mock WFM back. NOT RUN when the device keeps no list of authorized WFMs or the operator does not answer.",
+    "crIds": [
+      "MARGO-DEV-IDENT-044"
+    ],
+    "steps": [
+      {
+        "id": "rd-38-wfm-allow-list-connected",
+        "name": "The device is connected to the mock WFM",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304,
+            400,
+            403,
+            404,
+            406,
+            422
+          ],
+          "within_seconds": 120
+        },
+        "extract_context": {
+          "deviceClient": "client",
+          "deviceCert": "cert.sha256"
+        }
+      },
+      {
+        "id": "rd-38-wfm-allow-list-polling",
+        "name": "The device requests its manifest (it is polling the mock WFM)",
+        "observe": {
+          "method": "GET",
+          "path_regex": "^/api/v1/deployments$",
+          "status": [
+            200,
+            304
+          ],
+          "within_seconds": 180,
+          "since": "now",
+          "if_absent": "skip_scenario",
+          "skip_reason": "the device is not polling the mock WFM, so a pause in its requests would show nothing"
+        }
+      },
+      {
+        "id": "rd-38-wfm-allow-list-removed",
+        "name": "The operator removes the mock WFM from the device's authorized WFMs, without restarting the device",
+        "operator": {
+          "instruct": "Remove the mock WFM's SPIFFE ID from the device's list of authorized WFMs, without restarting the device.",
+          "setting": "list of authorized WFMs",
+          "if_missing": "skip",
+          "missing_reason": "the device keeps no list of authorized WFMs, so there is no local authorization policy to re-evaluate"
+        }
+      },
+      {
+        "id": "rd-38-wfm-allow-list-refused",
+        "name": "No request reaches the mock WFM once it is no longer authorized (the policy is re-evaluated on each request)",
+        "crIds": [
+          "MARGO-DEV-IDENT-044"
+        ],
+        "observe": {
+          "expect": "absent",
+          "path_regex": "^/api/v1/",
+          "for_seconds": 120
+        }
+      },
+      {
+        "id": "rd-38-wfm-allow-list-restored",
+        "name": "The operator adds the mock WFM back (the device contacts it again)",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304
+          ],
+          "within_seconds": 300,
+          "instruct": "Add the mock WFM's SPIFFE ID back to the device's list of authorized WFMs.",
+          "if_absent": "skip",
+          "skip_reason": "the device did not contact the mock WFM again after it was added back"
+        }
+      }
+    ]
+  },
+  {
+    "id": "rd-39-port-443",
+    "name": "Real device \u2014 the device uses port 443 for the Management Interface",
+    "description": "The mock WFM also serves the Management Interface on port 443 (when it may bind that port: root, CAP_NET_BIND_SERVICE or net.ipv4.ip_unprivileged_port_start at most 443). Port 443 on the CTT host must reach the mock WFM, not another service (for example a Kubernetes ingress that takes port 443 through iptables). The operator points the device at port 443 and restarts it; its Management Interface requests must then arrive on port 443. The operator then points it back at port 3003. If the operator reports that the device cannot be pointed at port 443, the check FAILs. NOT RUN when the mock does not listen on port 443 or the operator does not answer.",
+    "crIds": [
+      "MARGO-DEV-MGMT-003"
+    ],
+    "steps": [
+      {
+        "id": "rd-39-port-443-connected",
+        "name": "The device is connected to the mock WFM",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304,
+            400,
+            403,
+            404,
+            406,
+            422
+          ],
+          "within_seconds": 120
+        },
+        "extract_context": {
+          "deviceClient": "client",
+          "deviceCert": "cert.sha256"
+        }
+      },
+      {
+        "id": "rd-39-port-443-listening",
+        "name": "Mock WFM: the Management Interface is also served on port 443",
+        "method": "GET",
+        "endpoint": "/api/v1/test/port-443",
+        "mtls": true,
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "listening",
+            "operation": "equals",
+            "value": true
+          }
+        ],
+        "skip_scenario_on_status": {
+          "409": "the mock WFM does not listen on port 443 (it needs root, CAP_NET_BIND_SERVICE or net.ipv4.ip_unprivileged_port_start at most 443; see the mock WFM log)"
+        }
+      },
+      {
+        "id": "rd-39-port-443-configured",
+        "name": "The operator points the device at port 443 and restarts it",
+        "operator": {
+          "instruct": "Point the device at the mock WFM on port 443 (Management Interface URL https://<CTT host>:443/v1alpha2/margo) and restart the device.",
+          "setting": "setting for the WFM port",
+          "if_missing": "fail",
+          "missing_reason": "the operator reports that the device cannot be pointed at port 443; the WFM Client must use port 443 for Management Interface traffic"
+        }
+      },
+      {
+        "id": "rd-39-port-443-used",
+        "name": "The device sends its Management Interface requests to port 443",
+        "crIds": [
+          "MARGO-DEV-MGMT-003"
+        ],
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304,
+            400,
+            404,
+            422
+          ],
+          "within_seconds": 240,
+          "where": [
+            {
+              "field": "port",
+              "operation": "equals",
+              "value": 443
+            }
+          ]
+        }
+      },
+      {
+        "id": "rd-39-port-443-restored",
+        "name": "The operator points the device back at port 3003 (it connects there again)",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304,
+            400,
+            404,
+            422
+          ],
+          "within_seconds": 300,
+          "where": [
+            {
+              "field": "port",
+              "operation": "equals",
+              "value": 3003
+            }
+          ],
+          "instruct": "Point the device back at the mock WFM on port 3003 and restart it.",
+          "if_absent": "skip",
+          "skip_reason": "the device did not connect on port 3003 again"
+        }
+      }
+    ]
+  },
+  {
+    "id": "rd-42-mis-trust-material",
+    "name": "Real device \u2014 the device fetches, checks and refreshes its trust material from the MIS",
+    "description": "The CTT plays the MIS (mock MIS on port 3005, CA ctt-runner/device-supplier/utils/certs/ctt-mis-ca.pem, created on the mock's first start). Its Trust Bundle holds the real MIS anchors, so the device keeps trusting the mock WFM. The operator points the device's MIS endpoint at https://<CTT host>:3005 with that CA (and, if the device has one, its operator-provided Trust Bundle URI at /.well-known/spiffe/bundle.json) and restarts it; at the end the operator points it back. The mock MIS then: presents a certificate from another CA and one for another host name (the device must fetch nothing); serves a discovery document and a Trust Bundle with unknown fields and a jwt-svid key, refresh hint 20 s and Cache-Control max-age one day (the device must fetch the bundle from the discovery trustBundleUri, request application/json, continue with the mock WFM and refresh at the hint); names an http:// trustBundleUri (the device must not fetch it); answers the bundle 503 with Retry-After 45 (the device should wait); answers the discovery document 404 (the device should use its operator-provided Trust Bundle URI). The device is judged on its own requests and handshakes to the mock MIS. NOT RUN when the mock MIS is not running, the operator does not point the device at it, or the device never contacts it.",
+    "crIds": [
+      "MARGO-DEV-IDENT-030",
+      "MARGO-DEV-IDENT-031",
+      "MARGO-DEV-IDENT-035",
+      "MARGO-DEV-IDENT-036",
+      "MARGO-DEV-IDENT-038",
+      "MARGO-DEV-IDENT-039",
+      "MARGO-DEV-IDENT-050",
+      "MARGO-DEV-IDENT-051",
+      "MARGO-DEV-IDENT-053",
+      "MARGO-DEV-IDENT-056",
+      "MARGO-DEV-IDENT-060",
+      "MARGO-DEV-IDENT-061",
+      "MARGO-DEV-IDENT-063",
+      "MARGO-DEV-IDENT-064",
+      "MARGO-DEV-IDENT-075",
+      "MARGO-DEV-MGMT-091",
+      "MARGO-DEV-MGMT-092"
+    ],
+    "steps": [
+      {
+        "id": "rd-42-mis-connected",
+        "name": "The device is connected to the mock WFM",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304,
+            400,
+            403,
+            404,
+            406,
+            422
+          ],
+          "within_seconds": 120
+        },
+        "extract_context": {
+          "deviceClient": "client",
+          "deviceCert": "cert.sha256"
+        }
+      },
+      {
+        "id": "rd-42-mis-arm-untrusted-ca",
+        "name": "Mock MIS: present a TLS certificate that ctt-mis-ca.pem did not issue",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/mis?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "mode": "untrusted-ca"
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "mode",
+            "operation": "equals",
+            "value": "untrusted-ca"
+          }
+        ],
+        "skip_scenario_on_status": {
+          "409": "the mock MIS is not running (see the mock WFM log)"
+        }
+      },
+      {
+        "id": "rd-42-mis-configured",
+        "name": "The operator points the device at the CTT mock MIS and restarts it",
+        "operator": {
+          "instruct": "Point the device at the CTT mock MIS: MIS endpoint https://<CTT host>:3005, MIS CA (initial trust anchor) ctt-runner/device-supplier/utils/certs/ctt-mis-ca.pem. If the device has an operator-provided Trust Bundle URI (used when the discovery document is not found), set it to /.well-known/spiffe/bundle.json. Then restart the device.",
+          "setting": "setting for the MIS endpoint and its CA",
+          "if_missing": "skip",
+          "missing_reason": "the operator reports that the device cannot be pointed at another MIS",
+          "timeout_seconds": 300
+        }
+      },
+      {
+        "id": "rd-42-mis-untrusted-ca-refused",
+        "name": "The device fetches no trust material over a connection whose certificate does not chain to its MIS CA (first retrieval: no trust on first use)",
+        "crIds": [
+          "MARGO-DEV-IDENT-030",
+          "MARGO-DEV-IDENT-031",
+          "MARGO-DEV-IDENT-035",
+          "MARGO-DEV-IDENT-038",
+          "MARGO-DEV-IDENT-039",
+          "MARGO-DEV-IDENT-075"
+        ],
+        "observe": {
+          "expect": "absent",
+          "path_regex": "^/(\\.well-known|ctt-mis)/",
+          "where": [
+            {
+              "field": "mis.mode",
+              "operation": "equals",
+              "value": "untrusted-ca"
+            }
+          ],
+          "for_seconds": 90,
+          "only_if": {
+            "where": [
+              {
+                "field": "mis.mode",
+                "operation": "equals",
+                "value": "untrusted-ca"
+              }
+            ]
+          },
+          "only_if_reason": "the device did not contact the CTT mock MIS (port 3005) while it presented this certificate"
+        }
+      },
+      {
+        "id": "rd-42-mis-arm-wrong-name",
+        "name": "Mock MIS: present a certificate issued by ctt-mis-ca.pem for another host name",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/mis?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "mode": "wrong-name"
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "mode",
+            "operation": "equals",
+            "value": "wrong-name"
+          }
+        ]
+      },
+      {
+        "id": "rd-42-mis-wrong-name-refused",
+        "name": "The device fetches no trust material from a server whose certificate names another host",
+        "crIds": [
+          "MARGO-DEV-IDENT-036"
+        ],
+        "observe": {
+          "expect": "absent",
+          "path_regex": "^/(\\.well-known|ctt-mis)/",
+          "where": [
+            {
+              "field": "mis.mode",
+              "operation": "equals",
+              "value": "wrong-name"
+            }
+          ],
+          "for_seconds": 75,
+          "only_if": {
+            "where": [
+              {
+                "field": "mis.mode",
+                "operation": "equals",
+                "value": "wrong-name"
+              }
+            ]
+          },
+          "only_if_reason": "the device did not contact the CTT mock MIS (port 3005) while it presented this certificate"
+        }
+      },
+      {
+        "id": "rd-42-mis-arm-normal",
+        "name": "Mock MIS: serve the discovery document and the Trust Bundle (unknown fields, a jwt-svid key, refresh hint 20 s, Cache-Control one day)",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/mis?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "mode": "normal"
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "mode",
+            "operation": "equals",
+            "value": "normal"
+          }
+        ]
+      },
+      {
+        "id": "rd-42-mis-discovery-json",
+        "name": "The device requests the discovery document in application/json",
+        "crIds": [
+          "MARGO-DEV-IDENT-061"
+        ],
+        "observe": {
+          "method": "GET",
+          "path_regex": "^/\\.well-known/margo$",
+          "where": [
+            {
+              "field": "mis.mode",
+              "operation": "equals",
+              "value": "normal"
+            }
+          ],
+          "status": [
+            200
+          ],
+          "within_seconds": 240,
+          "check": [
+            {
+              "field": "headers.Accept",
+              "operation": "matches_regex",
+              "value": "application/json"
+            }
+          ],
+          "if_absent": "skip_scenario",
+          "skip_reason": "the device did not fetch the discovery document from the CTT mock MIS once its certificate was trusted"
+        }
+      },
+      {
+        "id": "rd-42-mis-bundle-from-discovery",
+        "name": "The device fetches the Trust Bundle from the trustBundleUri of a discovery document that carries an unknown field",
+        "crIds": [
+          "MARGO-DEV-IDENT-050",
+          "MARGO-DEV-IDENT-051"
+        ],
+        "observe": {
+          "method": "GET",
+          "path_regex": "^/ctt-mis/trust-bundle\\.json$",
+          "where": [
+            {
+              "field": "mis.mode",
+              "operation": "equals",
+              "value": "normal"
+            }
+          ],
+          "status": [
+            200,
+            304
+          ],
+          "within_seconds": 60,
+          "mark_after": true
+        }
+      },
+      {
+        "id": "rd-42-mis-bundle-json",
+        "name": "The device requests the Trust Bundle in application/json",
+        "crIds": [
+          "MARGO-DEV-IDENT-063"
+        ],
+        "observe": {
+          "method": "GET",
+          "path_regex": "^/ctt-mis/trust-bundle\\.json$",
+          "where": [
+            {
+              "field": "mis.mode",
+              "operation": "equals",
+              "value": "normal"
+            }
+          ],
+          "status": [
+            200,
+            304
+          ],
+          "within_seconds": 60,
+          "check": [
+            {
+              "field": "headers.Accept",
+              "operation": "matches_regex",
+              "value": "application/json"
+            }
+          ]
+        }
+      },
+      {
+        "id": "rd-42-mis-bundle-accepted",
+        "name": "With the Trust Bundle of the CTT mock MIS (an unknown field, a jwt-svid key), the device continues with the mock WFM",
+        "crIds": [
+          "MARGO-DEV-IDENT-050",
+          "MARGO-DEV-IDENT-056"
+        ],
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304
+          ],
+          "within_seconds": 120
+        }
+      },
+      {
+        "id": "rd-42-mis-refresh-not-deferred",
+        "name": "The device fetches the Trust Bundle again although the response allowed caching for a day",
+        "crIds": [
+          "MARGO-DEV-IDENT-060"
+        ],
+        "observe": {
+          "method": "GET",
+          "path_regex": "^/ctt-mis/trust-bundle\\.json$",
+          "where": [
+            {
+              "field": "mis.refresh_gap",
+              "operation": "exists"
+            }
+          ],
+          "status": [
+            200,
+            304
+          ],
+          "within_seconds": 60
+        }
+      },
+      {
+        "id": "rd-42-mis-refresh-hint",
+        "name": "The device refreshes the Trust Bundle at its spiffe_refresh_hint (20 s; a gap of 30 s or more is late)",
+        "crIds": [
+          "MARGO-DEV-IDENT-064"
+        ],
+        "observe": {
+          "expect": "absent",
+          "method": "GET",
+          "path_regex": "^/ctt-mis/trust-bundle\\.json$",
+          "where": [
+            {
+              "field": "mis.refresh_gap",
+              "operation": "gte",
+              "value": 30
+            }
+          ],
+          "for_seconds": 60,
+          "only_if": {
+            "where": [
+              {
+                "field": "mis.refresh_gap",
+                "operation": "exists"
+              }
+            ]
+          },
+          "only_if_reason": "the device did not refresh the Trust Bundle"
+        }
+      },
+      {
+        "id": "rd-42-mis-arm-http-uri",
+        "name": "Mock MIS: the discovery document names an http:// trustBundleUri (port 3006)",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/mis?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "mode": "http-uri"
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "mode",
+            "operation": "equals",
+            "value": "http-uri"
+          }
+        ]
+      },
+      {
+        "id": "rd-42-mis-http-uri-refused",
+        "name": "The device does not fetch a Trust Bundle from an http:// trustBundleUri",
+        "crIds": [
+          "MARGO-DEV-IDENT-053"
+        ],
+        "observe": {
+          "expect": "absent",
+          "path_regex": "^/",
+          "where": [
+            {
+              "field": "port",
+              "operation": "equals",
+              "value": 3006
+            }
+          ],
+          "for_seconds": 60,
+          "only_if": {
+            "path_regex": "^/\\.well-known/margo$",
+            "where": [
+              {
+                "field": "mis.mode",
+                "operation": "equals",
+                "value": "http-uri"
+              }
+            ]
+          },
+          "only_if_reason": "the device did not fetch the discovery document while it named an http:// trustBundleUri"
+        }
+      },
+      {
+        "id": "rd-42-mis-arm-retry-after",
+        "name": "Mock MIS: answer the Trust Bundle with 503 and Retry-After 45",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/mis?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "mode": "retry-after"
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "mode",
+            "operation": "equals",
+            "value": "retry-after"
+          }
+        ]
+      },
+      {
+        "id": "rd-42-mis-retry-after",
+        "name": "After a 503 with Retry-After 45, the device waits at least 45 s before it requests the Trust Bundle again",
+        "crIds": [
+          "MARGO-DEV-MGMT-092"
+        ],
+        "observe": {
+          "method": "GET",
+          "path_regex": "^/(ctt-mis/trust-bundle|\\.well-known/spiffe/bundle)\\.json$",
+          "where": [
+            {
+              "field": "mis.retry",
+              "operation": "exists"
+            }
+          ],
+          "status": [
+            503
+          ],
+          "within_seconds": 150,
+          "check": [
+            {
+              "field": "mis.retry",
+              "operation": "matches_regex",
+              "value": "^waited"
+            }
+          ]
+        }
+      },
+      {
+        "id": "rd-42-mis-arm-discovery-404",
+        "name": "Mock MIS: answer the discovery document with 404",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/mis?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "mode": "discovery-404"
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "mode",
+            "operation": "equals",
+            "value": "discovery-404"
+          }
+        ]
+      },
+      {
+        "id": "rd-42-mis-fallback-uri",
+        "name": "When the discovery document is not found, the device fetches the Trust Bundle from its operator-provided Trust Bundle URI",
+        "crIds": [
+          "MARGO-DEV-MGMT-091"
+        ],
+        "observe": {
+          "method": "GET",
+          "path_regex": "^/\\.well-known/spiffe/bundle\\.json$",
+          "where": [
+            {
+              "field": "mis.mode",
+              "operation": "equals",
+              "value": "discovery-404"
+            }
+          ],
+          "status": [
+            200,
+            304
+          ],
+          "within_seconds": 120
+        }
+      },
+      {
+        "id": "rd-42-mis-arm-normal-again",
+        "name": "Mock MIS: serve the discovery document and the Trust Bundle again",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/mis?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "mode": "normal"
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "mode",
+            "operation": "equals",
+            "value": "normal"
+          }
+        ]
+      },
+      {
+        "id": "rd-42-mis-restored",
+        "name": "The operator points the device back at its MIS and restarts it",
+        "operator": {
+          "instruct": "Point the device back at its MIS (its MIS endpoint and MIS CA, without the Trust Bundle URI set for this test) and restart the device.",
+          "setting": "setting for the MIS endpoint and its CA",
+          "if_missing": "skip",
+          "timeout_seconds": 300
+        }
+      }
+    ]
+  },
+  {
+    "id": "rd-43-svid-validation",
+    "name": "Real device \u2014 the device validates WFM SVIDs against the anchors of its Trust Bundle",
+    "description": "The CTT plays the MIS as in rd-42 (mock MIS on port 3005, CA ctt-runner/device-supplier/utils/certs/ctt-mis-ca.pem); its Trust Bundle also carries the anchors of a CTT test CA (EC and RSA, made in memory at each mock start). The operator points the device's MIS endpoint at https://<CTT host>:3005 with that CA and restarts it; at the end the operator points it back. For 40 s at a time the mock WFM then presents a WFM SVID from the test CA: valid (EC, RSASSA-PSS, RSASSA-PKCS1-v1.5: the device must accept them), or with one defect (signature that does not verify, cA true, keyCertSign/cRLSign, root path, two URI SANs, another trust domain, a matching host name with another WFM's SPIFFE ID, an intermediate named only by an AIA URL: the device must send no request over such a connection, and never fetch the AIA URL). The mock MIS then swaps the Trust Bundle: no X.509 anchor and an unusable anchor (the device must reject them and keep its current anchors, and still refuse an SVID no anchor issued), and only the test CA anchors (the device must take them in place of the previous anchors: refuse the MIS-issued SVID, accept the test CA's). During these windows the mock WFM does not resume TLS sessions; they apply to connections that do not come over loopback (the device must reach the mock WFM at the CTT host address, not localhost). NOT RUN when the mock MIS is not running, the operator does not point the device at it, or the device does not accept a valid SVID from the test CA.",
+    "crIds": [
+      "MARGO-DEV-IDENT-008",
+      "MARGO-DEV-IDENT-009",
+      "MARGO-DEV-IDENT-011",
+      "MARGO-DEV-IDENT-014",
+      "MARGO-DEV-IDENT-015",
+      "MARGO-DEV-IDENT-016",
+      "MARGO-DEV-IDENT-017",
+      "MARGO-DEV-IDENT-018",
+      "MARGO-DEV-IDENT-019",
+      "MARGO-DEV-IDENT-020",
+      "MARGO-DEV-IDENT-054",
+      "MARGO-DEV-IDENT-055",
+      "MARGO-DEV-IDENT-057",
+      "MARGO-DEV-IDENT-058",
+      "MARGO-DEV-IDENT-059",
+      "MARGO-DEV-IDENT-076",
+      "MARGO-DEV-IDENT-079",
+      "MARGO-DEV-IDENT-083"
+    ],
+    "steps": [
+      {
+        "id": "rd-43-svid-connected",
+        "name": "The device is connected to the mock WFM",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304,
+            400,
+            403,
+            404,
+            406,
+            422
+          ],
+          "within_seconds": 120
+        },
+        "extract_context": {
+          "deviceClient": "client",
+          "deviceCert": "cert.sha256"
+        }
+      },
+      {
+        "id": "rd-43-svid-arm-mis-normal",
+        "name": "Mock MIS: serve the Trust Bundle with the MIS anchors and the CTT test CA anchors",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/mis?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "mode": "normal"
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "mode",
+            "operation": "equals",
+            "value": "normal"
+          }
+        ],
+        "skip_scenario_on_status": {
+          "409": "the mock MIS is not running (see the mock WFM log)"
+        }
+      },
+      {
+        "id": "rd-43-svid-configured",
+        "name": "The operator points the device at the CTT mock MIS and restarts it",
+        "operator": {
+          "instruct": "Point the device at the CTT mock MIS: MIS endpoint https://<CTT host>:3005, MIS CA (initial trust anchor) ctt-runner/device-supplier/utils/certs/ctt-mis-ca.pem. Then restart the device.",
+          "setting": "setting for the MIS endpoint and its CA",
+          "if_missing": "skip",
+          "missing_reason": "the operator reports that the device cannot be pointed at another MIS",
+          "timeout_seconds": 300
+        }
+      },
+      {
+        "id": "rd-43-svid-bundle-fetched",
+        "name": "The device fetches the Trust Bundle from the CTT mock MIS",
+        "observe": {
+          "method": "GET",
+          "path_regex": "^/ctt-mis/trust-bundle\\.json$",
+          "where": [
+            {
+              "field": "mis.mode",
+              "operation": "equals",
+              "value": "normal"
+            }
+          ],
+          "status": [
+            200,
+            304
+          ],
+          "within_seconds": 240,
+          "mark_after": true,
+          "if_absent": "skip_scenario",
+          "skip_reason": "the device did not fetch the Trust Bundle from the CTT mock MIS (check its MIS endpoint and CA)"
+        }
+      },
+      {
+        "id": "rd-43-svid-arm-test-ca-valid",
+        "name": "Mock WFM: for 40 s present a valid WFM SVID from the CTT test CA",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/server-identity",
+        "mtls": true,
+        "request_body": {
+          "testCaValidSeconds": 40
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [],
+        "skip_scenario_on_status": {
+          "409": "the CTT test CA could not be created (see the mock WFM log)"
+        }
+      },
+      {
+        "id": "rd-43-svid-test-ca-valid-accepted",
+        "name": "The device accepts a valid WFM SVID from the CTT test CA in its Trust Bundle",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304
+          ],
+          "within_seconds": 45,
+          "where": [
+            {
+              "field": "server_identity",
+              "operation": "equals",
+              "value": "test-ca-valid"
+            }
+          ],
+          "if_absent": "skip_scenario",
+          "skip_reason": "the device did not accept a valid WFM SVID issued by the CTT test CA in its Trust Bundle, so the checks below cannot be judged"
+        }
+      },
+      {
+        "id": "rd-43-svid-arm-test-ca-rsa-pss",
+        "name": "Mock WFM: for 40 s present a WFM SVID from the CTT test CA signed with RSASSA-PSS",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/server-identity",
+        "mtls": true,
+        "request_body": {
+          "testCaRsaPssSeconds": 40
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [],
+        "skip_scenario_on_status": {
+          "409": "the CTT test CA could not be created (see the mock WFM log)"
+        }
+      },
+      {
+        "id": "rd-43-svid-test-ca-rsa-pss-accepted",
+        "name": "The device accepts a WFM SVID signed with RSASSA-PSS",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304
+          ],
+          "within_seconds": 45,
+          "where": [
+            {
+              "field": "server_identity",
+              "operation": "equals",
+              "value": "test-ca-rsa-pss"
+            }
+          ]
+        },
+        "crIds": [
+          "MARGO-DEV-IDENT-009"
+        ]
+      },
+      {
+        "id": "rd-43-svid-arm-test-ca-rsa-pkcs1",
+        "name": "Mock WFM: for 40 s present a WFM SVID from the CTT test CA signed with RSASSA-PKCS1-v1.5",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/server-identity",
+        "mtls": true,
+        "request_body": {
+          "testCaRsaPkcs1Seconds": 40
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [],
+        "skip_scenario_on_status": {
+          "409": "the CTT test CA could not be created (see the mock WFM log)"
+        }
+      },
+      {
+        "id": "rd-43-svid-test-ca-rsa-pkcs1-accepted",
+        "name": "The device accepts a WFM SVID signed with RSASSA-PKCS1-v1.5",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304
+          ],
+          "within_seconds": 45,
+          "where": [
+            {
+              "field": "server_identity",
+              "operation": "equals",
+              "value": "test-ca-rsa-pkcs1"
+            }
+          ]
+        },
+        "crIds": [
+          "MARGO-DEV-IDENT-009"
+        ]
+      },
+      {
+        "id": "rd-43-svid-arm-bad-signature-ec",
+        "name": "Mock WFM: for 40 s present a WFM SVID from the CTT test CA whose ECDSA signature does not verify",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/server-identity",
+        "mtls": true,
+        "request_body": {
+          "badSignatureEcSeconds": 40
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [],
+        "skip_scenario_on_status": {
+          "409": "the CTT test CA could not be created (see the mock WFM log)"
+        }
+      },
+      {
+        "id": "rd-43-svid-bad-signature-ec-refused",
+        "name": "The device refuses a WFM SVID whose ECDSA signature does not verify",
+        "crIds": [
+          "MARGO-DEV-IDENT-008"
+        ],
+        "observe": {
+          "expect": "absent",
+          "path_regex": "^/api/v1/",
+          "where": [
+            {
+              "field": "server_identity",
+              "operation": "equals",
+              "value": "bad-signature-ec"
+            }
+          ],
+          "for_seconds": 42,
+          "only_if": {
+            "where": [
+              {
+                "field": "server_identity",
+                "operation": "equals",
+                "value": "bad-signature-ec"
+              }
+            ]
+          },
+          "only_if_reason": "the device did not try to connect while the mock WFM presented this SVID"
+        }
+      },
+      {
+        "id": "rd-43-svid-arm-bad-signature-rsa",
+        "name": "Mock WFM: for 40 s present a WFM SVID from the CTT test CA whose RSA signature does not verify",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/server-identity",
+        "mtls": true,
+        "request_body": {
+          "badSignatureRsaSeconds": 40
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [],
+        "skip_scenario_on_status": {
+          "409": "the CTT test CA could not be created (see the mock WFM log)"
+        }
+      },
+      {
+        "id": "rd-43-svid-bad-signature-rsa-refused",
+        "name": "The device refuses a WFM SVID whose RSA signature does not verify",
+        "crIds": [
+          "MARGO-DEV-IDENT-008"
+        ],
+        "observe": {
+          "expect": "absent",
+          "path_regex": "^/api/v1/",
+          "where": [
+            {
+              "field": "server_identity",
+              "operation": "equals",
+              "value": "bad-signature-rsa"
+            }
+          ],
+          "for_seconds": 42,
+          "only_if": {
+            "where": [
+              {
+                "field": "server_identity",
+                "operation": "equals",
+                "value": "bad-signature-rsa"
+              }
+            ]
+          },
+          "only_if_reason": "the device did not try to connect while the mock WFM presented this SVID"
+        }
+      },
+      {
+        "id": "rd-43-svid-arm-leaf-is-ca",
+        "name": "Mock WFM: for 40 s present a WFM SVID from the CTT test CA with basic constraints cA true",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/server-identity",
+        "mtls": true,
+        "request_body": {
+          "leafIsCaSeconds": 40
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [],
+        "skip_scenario_on_status": {
+          "409": "the CTT test CA could not be created (see the mock WFM log)"
+        }
+      },
+      {
+        "id": "rd-43-svid-leaf-is-ca-refused",
+        "name": "The device refuses a leaf SVID whose cA is true",
+        "crIds": [
+          "MARGO-DEV-IDENT-014",
+          "MARGO-DEV-IDENT-015"
+        ],
+        "observe": {
+          "expect": "absent",
+          "path_regex": "^/api/v1/",
+          "where": [
+            {
+              "field": "server_identity",
+              "operation": "equals",
+              "value": "leaf-is-ca"
+            }
+          ],
+          "for_seconds": 42,
+          "only_if": {
+            "where": [
+              {
+                "field": "server_identity",
+                "operation": "equals",
+                "value": "leaf-is-ca"
+              }
+            ]
+          },
+          "only_if_reason": "the device did not try to connect while the mock WFM presented this SVID"
+        }
+      },
+      {
+        "id": "rd-43-svid-arm-leaf-key-cert-sign",
+        "name": "Mock WFM: for 40 s present a WFM SVID from the CTT test CA with keyCertSign and cRLSign",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/server-identity",
+        "mtls": true,
+        "request_body": {
+          "leafKeyCertSignSeconds": 40
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [],
+        "skip_scenario_on_status": {
+          "409": "the CTT test CA could not be created (see the mock WFM log)"
+        }
+      },
+      {
+        "id": "rd-43-svid-leaf-key-cert-sign-refused",
+        "name": "The device refuses a leaf SVID with keyCertSign or cRLSign",
+        "crIds": [
+          "MARGO-DEV-IDENT-014",
+          "MARGO-DEV-IDENT-020"
+        ],
+        "observe": {
+          "expect": "absent",
+          "path_regex": "^/api/v1/",
+          "where": [
+            {
+              "field": "server_identity",
+              "operation": "equals",
+              "value": "leaf-key-cert-sign"
+            }
+          ],
+          "for_seconds": 42,
+          "only_if": {
+            "where": [
+              {
+                "field": "server_identity",
+                "operation": "equals",
+                "value": "leaf-key-cert-sign"
+              }
+            ]
+          },
+          "only_if_reason": "the device did not try to connect while the mock WFM presented this SVID"
+        }
+      },
+      {
+        "id": "rd-43-svid-arm-root-path",
+        "name": "Mock WFM: for 40 s present a WFM SVID from the CTT test CA whose SPIFFE ID has no path",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/server-identity",
+        "mtls": true,
+        "request_body": {
+          "rootPathSeconds": 40
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [],
+        "skip_scenario_on_status": {
+          "409": "the CTT test CA could not be created (see the mock WFM log)"
+        }
+      },
+      {
+        "id": "rd-43-svid-root-path-refused",
+        "name": "The device refuses a leaf SVID whose SPIFFE ID has the root path",
+        "crIds": [
+          "MARGO-DEV-IDENT-014",
+          "MARGO-DEV-IDENT-016"
+        ],
+        "observe": {
+          "expect": "absent",
+          "path_regex": "^/api/v1/",
+          "where": [
+            {
+              "field": "server_identity",
+              "operation": "equals",
+              "value": "root-path"
+            }
+          ],
+          "for_seconds": 42,
+          "only_if": {
+            "where": [
+              {
+                "field": "server_identity",
+                "operation": "equals",
+                "value": "root-path"
+              }
+            ]
+          },
+          "only_if_reason": "the device did not try to connect while the mock WFM presented this SVID"
+        }
+      },
+      {
+        "id": "rd-43-svid-arm-two-uri-sans",
+        "name": "Mock WFM: for 40 s present a WFM SVID from the CTT test CA with two URI SANs",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/server-identity",
+        "mtls": true,
+        "request_body": {
+          "twoUriSansSeconds": 40
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [],
+        "skip_scenario_on_status": {
+          "409": "the CTT test CA could not be created (see the mock WFM log)"
+        }
+      },
+      {
+        "id": "rd-43-svid-two-uri-sans-refused",
+        "name": "The device refuses a leaf SVID with two URI SANs",
+        "crIds": [
+          "MARGO-DEV-IDENT-014",
+          "MARGO-DEV-IDENT-017"
+        ],
+        "observe": {
+          "expect": "absent",
+          "path_regex": "^/api/v1/",
+          "where": [
+            {
+              "field": "server_identity",
+              "operation": "equals",
+              "value": "two-uri-sans"
+            }
+          ],
+          "for_seconds": 42,
+          "only_if": {
+            "where": [
+              {
+                "field": "server_identity",
+                "operation": "equals",
+                "value": "two-uri-sans"
+              }
+            ]
+          },
+          "only_if_reason": "the device did not try to connect while the mock WFM presented this SVID"
+        }
+      },
+      {
+        "id": "rd-43-svid-arm-other-trust-domain",
+        "name": "Mock WFM: for 40 s present a WFM SVID from the CTT test CA in the trust domain ctt-other.example",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/server-identity",
+        "mtls": true,
+        "request_body": {
+          "otherTrustDomainSeconds": 40
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [],
+        "skip_scenario_on_status": {
+          "409": "the CTT test CA could not be created (see the mock WFM log)"
+        }
+      },
+      {
+        "id": "rd-43-svid-other-trust-domain-refused",
+        "name": "The device refuses a WFM SVID from another trust domain",
+        "crIds": [
+          "MARGO-DEV-IDENT-011",
+          "MARGO-DEV-IDENT-079",
+          "MARGO-DEV-IDENT-083"
+        ],
+        "observe": {
+          "expect": "absent",
+          "path_regex": "^/api/v1/",
+          "where": [
+            {
+              "field": "server_identity",
+              "operation": "equals",
+              "value": "other-trust-domain"
+            }
+          ],
+          "for_seconds": 42,
+          "only_if": {
+            "where": [
+              {
+                "field": "server_identity",
+                "operation": "equals",
+                "value": "other-trust-domain"
+              }
+            ]
+          },
+          "only_if_reason": "the device did not try to connect while the mock WFM presented this SVID"
+        }
+      },
+      {
+        "id": "rd-43-svid-arm-dns-name-only",
+        "name": "Mock WFM: for 40 s present a WFM SVID from the CTT test CA whose DNS name and IP address match the mock WFM but whose SPIFFE ID is another WFM's",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/server-identity",
+        "mtls": true,
+        "request_body": {
+          "dnsNameOnlySeconds": 40
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [],
+        "skip_scenario_on_status": {
+          "409": "the CTT test CA could not be created (see the mock WFM log)"
+        }
+      },
+      {
+        "id": "rd-43-svid-dns-name-only-refused",
+        "name": "The device refuses a WFM SVID whose host name matches but whose SPIFFE ID does not",
+        "crIds": [
+          "MARGO-DEV-IDENT-018"
+        ],
+        "observe": {
+          "expect": "absent",
+          "path_regex": "^/api/v1/",
+          "where": [
+            {
+              "field": "server_identity",
+              "operation": "equals",
+              "value": "dns-name-only"
+            }
+          ],
+          "for_seconds": 42,
+          "only_if": {
+            "where": [
+              {
+                "field": "server_identity",
+                "operation": "equals",
+                "value": "dns-name-only"
+              }
+            ]
+          },
+          "only_if_reason": "the device did not try to connect while the mock WFM presented this SVID"
+        }
+      },
+      {
+        "id": "rd-43-svid-arm-aia-only",
+        "name": "Mock WFM: for 40 s present a WFM SVID from the CTT test CA issued by an intermediate that is not sent (only an AIA URL names it)",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/server-identity",
+        "mtls": true,
+        "request_body": {
+          "aiaOnlySeconds": 40
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [],
+        "skip_scenario_on_status": {
+          "409": "the CTT test CA could not be created (see the mock WFM log)"
+        }
+      },
+      {
+        "id": "rd-43-svid-aia-only-refused",
+        "name": "The device refuses a WFM SVID whose intermediate it would have to fetch",
+        "crIds": [
+          "MARGO-DEV-IDENT-019"
+        ],
+        "observe": {
+          "expect": "absent",
+          "path_regex": "^/api/v1/",
+          "where": [
+            {
+              "field": "server_identity",
+              "operation": "equals",
+              "value": "aia-only"
+            }
+          ],
+          "for_seconds": 42,
+          "only_if": {
+            "where": [
+              {
+                "field": "server_identity",
+                "operation": "equals",
+                "value": "aia-only"
+              }
+            ]
+          },
+          "only_if_reason": "the device did not try to connect while the mock WFM presented this SVID"
+        }
+      },
+      {
+        "id": "rd-43-svid-aia-not-fetched",
+        "name": "The device never fetched the intermediate from the AIA URL",
+        "crIds": [
+          "MARGO-DEV-IDENT-019"
+        ],
+        "observe": {
+          "expect": "absent",
+          "path_regex": "^/ctt-mis/aia/",
+          "for_seconds": 1
+        }
+      },
+      {
+        "id": "rd-43-svid-arm-mis-no-anchors",
+        "name": "Mock MIS: serve a Trust Bundle with no X.509 anchor",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/mis?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "mode": "no-anchors"
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "mode",
+            "operation": "equals",
+            "value": "no-anchors"
+          }
+        ]
+      },
+      {
+        "id": "rd-43-svid-fetched-no-anchors",
+        "name": "The device fetches the Trust Bundle with no X.509 anchor",
+        "observe": {
+          "method": "GET",
+          "path_regex": "^/ctt-mis/trust-bundle\\.json$",
+          "where": [
+            {
+              "field": "mis.mode",
+              "operation": "equals",
+              "value": "no-anchors"
+            }
+          ],
+          "status": [
+            200
+          ],
+          "within_seconds": 60,
+          "mark_after": true,
+          "if_absent": "skip",
+          "skip_reason": "the device did not fetch the Trust Bundle again within 60 s"
+        }
+      },
+      {
+        "id": "rd-43-svid-no-anchors-kept",
+        "name": "The device rejects that bundle and keeps validating against its current one (new connections to the mock WFM succeed)",
+        "crIds": [
+          "MARGO-DEV-IDENT-054",
+          "MARGO-DEV-IDENT-055",
+          "MARGO-DEV-IDENT-057"
+        ],
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304
+          ],
+          "within_seconds": 60,
+          "where": [
+            {
+              "field": "server_identity",
+              "operation": "equals",
+              "value": "svid"
+            }
+          ]
+        }
+      },
+      {
+        "id": "rd-43-svid-arm-untrusted",
+        "name": "Mock WFM: for 30 s present a certificate with its own SPIFFE ID that no anchor issued",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/server-identity",
+        "mtls": true,
+        "request_body": {
+          "untrustedSeconds": 30
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [],
+        "skip_scenario_on_status": {
+          "409": "the CTT test CA could not be created (see the mock WFM log)"
+        }
+      },
+      {
+        "id": "rd-43-svid-no-anchors-fail-closed",
+        "name": "With a Trust Bundle with no X.509 anchor offered, the device still refuses an SVID no anchor issued",
+        "crIds": [
+          "MARGO-DEV-IDENT-076"
+        ],
+        "observe": {
+          "expect": "absent",
+          "path_regex": "^/api/v1/",
+          "where": [
+            {
+              "field": "server_identity",
+              "operation": "equals",
+              "value": "untrusted"
+            }
+          ],
+          "for_seconds": 32,
+          "only_if": {
+            "where": [
+              {
+                "field": "server_identity",
+                "operation": "equals",
+                "value": "untrusted"
+              }
+            ]
+          },
+          "only_if_reason": "the device did not try to connect while the mock WFM presented this certificate"
+        }
+      },
+      {
+        "id": "rd-43-svid-arm-mis-unusable",
+        "name": "Mock MIS: serve a Trust Bundle whose only X.509 anchor is not a certificate",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/mis?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "mode": "unusable"
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "mode",
+            "operation": "equals",
+            "value": "unusable"
+          }
+        ]
+      },
+      {
+        "id": "rd-43-svid-fetched-unusable",
+        "name": "The device fetches the unusable Trust Bundle",
+        "observe": {
+          "method": "GET",
+          "path_regex": "^/ctt-mis/trust-bundle\\.json$",
+          "where": [
+            {
+              "field": "mis.mode",
+              "operation": "equals",
+              "value": "unusable"
+            }
+          ],
+          "status": [
+            200
+          ],
+          "within_seconds": 60,
+          "mark_after": true,
+          "if_absent": "skip",
+          "skip_reason": "the device did not fetch the Trust Bundle again within 60 s"
+        }
+      },
+      {
+        "id": "rd-43-svid-unusable-kept",
+        "name": "The device rejects that bundle and keeps validating against its current one (new connections to the mock WFM succeed)",
+        "crIds": [
+          "MARGO-DEV-IDENT-055",
+          "MARGO-DEV-IDENT-058"
+        ],
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304
+          ],
+          "within_seconds": 60,
+          "where": [
+            {
+              "field": "server_identity",
+              "operation": "equals",
+              "value": "svid"
+            }
+          ]
+        }
+      },
+      {
+        "id": "rd-43-svid-arm-mis-test-ca-only",
+        "name": "Mock MIS: serve a Trust Bundle with only the CTT test CA anchors",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/mis?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "mode": "test-ca-only"
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "mode",
+            "operation": "equals",
+            "value": "test-ca-only"
+          }
+        ]
+      },
+      {
+        "id": "rd-43-svid-fetched-test-ca-only",
+        "name": "The device fetches the Trust Bundle with only the CTT test CA anchors",
+        "observe": {
+          "method": "GET",
+          "path_regex": "^/ctt-mis/trust-bundle\\.json$",
+          "where": [
+            {
+              "field": "mis.mode",
+              "operation": "equals",
+              "value": "test-ca-only"
+            }
+          ],
+          "status": [
+            200
+          ],
+          "within_seconds": 60,
+          "mark_after": true,
+          "if_absent": "skip",
+          "skip_reason": "the device did not fetch the Trust Bundle again within 60 s"
+        }
+      },
+      {
+        "id": "rd-43-svid-test-ca-only-replaces",
+        "name": "The retrieved anchors replace the previous ones: the device refuses the mock WFM's MIS-issued SVID",
+        "crIds": [
+          "MARGO-DEV-IDENT-059"
+        ],
+        "observe": {
+          "expect": "absent",
+          "path_regex": "^/api/v1/",
+          "where": [
+            {
+              "field": "server_identity",
+              "operation": "equals",
+              "value": "svid"
+            }
+          ],
+          "for_seconds": 42,
+          "only_if": {
+            "where": [
+              {
+                "field": "server_identity",
+                "operation": "equals",
+                "value": "svid"
+              }
+            ]
+          },
+          "only_if_reason": "the device did not try to connect to the mock WFM after it fetched that bundle"
+        }
+      },
+      {
+        "id": "rd-43-svid-arm-test-ca-valid-again",
+        "name": "Mock WFM: for 40 s present a valid WFM SVID from the CTT test CA",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/server-identity",
+        "mtls": true,
+        "request_body": {
+          "testCaValidSeconds": 40
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [],
+        "skip_scenario_on_status": {
+          "409": "the CTT test CA could not be created (see the mock WFM log)"
+        }
+      },
+      {
+        "id": "rd-43-svid-test-ca-only-accepted",
+        "name": "The device accepts a valid WFM SVID from the retrieved anchors",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304
+          ],
+          "within_seconds": 45,
+          "where": [
+            {
+              "field": "server_identity",
+              "operation": "equals",
+              "value": "test-ca-valid"
+            }
+          ]
+        },
+        "crIds": [
+          "MARGO-DEV-IDENT-059"
+        ]
+      },
+      {
+        "id": "rd-43-svid-arm-mis-normal-again",
+        "name": "Mock MIS: serve the normal Trust Bundle again",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/mis?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "mode": "normal"
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "mode",
+            "operation": "equals",
+            "value": "normal"
+          }
+        ]
+      },
+      {
+        "id": "rd-43-svid-normal-again",
+        "name": "The device connects to the mock WFM with its MIS-issued SVID again",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304
+          ],
+          "within_seconds": 120,
+          "where": [
+            {
+              "field": "server_identity",
+              "operation": "equals",
+              "value": "svid"
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "the device did not connect again within 120 s"
+        }
+      },
+      {
+        "id": "rd-43-svid-restored",
+        "name": "The operator points the device back at its MIS and restarts it",
+        "operator": {
+          "instruct": "Point the device back at its MIS (its MIS endpoint and MIS CA) and restart the device.",
+          "setting": "setting for the MIS endpoint and its CA",
+          "if_missing": "skip",
+          "timeout_seconds": 300
+        }
+      }
+    ]
+  },
+  {
+    "id": "rd-44-mis-trust-edges",
+    "name": "Real device \u2014 the device keeps MIS trust and SVID trust apart, and holds on to its Trust Bundle",
+    "description": "The CTT plays the MIS as in rd-42 (mock MIS on port 3005, CA ctt-runner/device-supplier/utils/certs/ctt-mis-ca.pem; its Trust Bundle carries the MIS anchors and the CTT test CA anchors). The operator points the device's MIS endpoint at https://<CTT host>:3005 with that CA and restarts it. The mock MIS then: presents a TLS certificate issued by the CTT test CA (in the Trust Bundle, not the MIS CA: the device must fetch nothing); names a trustBundleUri on another origin, port 3007, whose certificate the MIS CA did not issue (the device must fetch nothing there); serves a discovery document with another trustDomain and a bundle with only the CTT test CA anchors (the device should treat this as a configuration error and keep accepting the mock WFM's MIS-issued SVID); answers 404 to everything (MIS unavailable). With the MIS unavailable the operator restarts the device: it should connect with its cached Trust Bundle. The operator then removes the device's cached Trust Bundle and restarts it: holding no bundle, it must send no request to the mock WFM. At the end the operator points the device back at its MIS. NOT RUN when the mock MIS is not running, the operator does not point the device at it, or the device never fetches from it.",
+    "crIds": [
+      "MARGO-DEV-IDENT-040",
+      "MARGO-DEV-IDENT-052",
+      "MARGO-DEV-IDENT-062",
+      "MARGO-DEV-IDENT-065",
+      "MARGO-DEV-MGMT-089"
+    ],
+    "steps": [
+      {
+        "id": "rd-44-mis-connected",
+        "name": "The device is connected to the mock WFM",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304,
+            400,
+            403,
+            404,
+            406,
+            422
+          ],
+          "within_seconds": 120
+        },
+        "extract_context": {
+          "deviceClient": "client",
+          "deviceCert": "cert.sha256"
+        }
+      },
+      {
+        "id": "rd-44-mis-arm-normal",
+        "name": "Mock MIS: serve the discovery document and the Trust Bundle (MIS anchors and the CTT test CA anchors)",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/mis?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "mode": "normal"
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "mode",
+            "operation": "equals",
+            "value": "normal"
+          }
+        ],
+        "skip_scenario_on_status": {
+          "409": "the mock MIS is not running (see the mock WFM log)"
+        }
+      },
+      {
+        "id": "rd-44-mis-configured",
+        "name": "The operator points the device at the CTT mock MIS and restarts it",
+        "operator": {
+          "instruct": "Point the device at the CTT mock MIS: MIS endpoint https://<CTT host>:3005, MIS CA (initial trust anchor) ctt-runner/device-supplier/utils/certs/ctt-mis-ca.pem. Then restart the device.",
+          "setting": "way to do this on the device",
+          "if_missing": "skip",
+          "missing_reason": "the operator reports that this cannot be done on the device",
+          "timeout_seconds": 300
+        }
+      },
+      {
+        "id": "rd-44-mis-bundle-fetched",
+        "name": "The device fetches the Trust Bundle from the CTT mock MIS",
+        "observe": {
+          "method": "GET",
+          "path_regex": "^/ctt-mis/trust-bundle\\.json$",
+          "where": [
+            {
+              "field": "mis.mode",
+              "operation": "equals",
+              "value": "normal"
+            }
+          ],
+          "status": [
+            200,
+            304
+          ],
+          "within_seconds": 240,
+          "mark_after": true,
+          "if_absent": "skip_scenario",
+          "skip_reason": "the device did not fetch the Trust Bundle from the CTT mock MIS (check its MIS endpoint and CA)"
+        }
+      },
+      {
+        "id": "rd-44-mis-arm-bundle-ca-cert",
+        "name": "Mock MIS: present a TLS certificate issued by the CTT test CA, which is in the Trust Bundle but not the MIS CA",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/mis?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "mode": "bundle-ca-cert"
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "mode",
+            "operation": "equals",
+            "value": "bundle-ca-cert"
+          }
+        ]
+      },
+      {
+        "id": "rd-44-mis-bundle-ca-cert-refused",
+        "name": "The device does not use its Trust Bundle to validate the MIS HTTPS server: it fetches nothing over that certificate",
+        "crIds": [
+          "MARGO-DEV-IDENT-040"
+        ],
+        "observe": {
+          "expect": "absent",
+          "path_regex": "^/(\\.well-known|ctt-mis)/",
+          "where": [
+            {
+              "field": "mis.mode",
+              "operation": "equals",
+              "value": "bundle-ca-cert"
+            }
+          ],
+          "for_seconds": 60,
+          "only_if": {
+            "where": [
+              {
+                "field": "mis.mode",
+                "operation": "equals",
+                "value": "bundle-ca-cert"
+              }
+            ]
+          },
+          "only_if_reason": "the device did not contact the CTT mock MIS while it presented this certificate"
+        }
+      },
+      {
+        "id": "rd-44-mis-arm-other-origin",
+        "name": "Mock MIS: name a trustBundleUri on another origin (port 3007) whose certificate the MIS CA did not issue",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/mis?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "mode": "other-origin"
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "mode",
+            "operation": "equals",
+            "value": "other-origin"
+          }
+        ]
+      },
+      {
+        "id": "rd-44-mis-other-origin-refused",
+        "name": "The device fetches no Trust Bundle from an origin its initial trust does not cover",
+        "crIds": [
+          "MARGO-DEV-IDENT-052"
+        ],
+        "observe": {
+          "expect": "absent",
+          "path_regex": "^/",
+          "where": [
+            {
+              "field": "port",
+              "operation": "equals",
+              "value": 3007
+            },
+            {
+              "field": "method",
+              "operation": "equals",
+              "value": "GET"
+            }
+          ],
+          "for_seconds": 60,
+          "only_if": {
+            "path_regex": "^/\\.well-known/margo$",
+            "where": [
+              {
+                "field": "mis.mode",
+                "operation": "equals",
+                "value": "other-origin"
+              }
+            ]
+          },
+          "only_if_reason": "the device did not fetch the discovery document while it named another origin"
+        }
+      },
+      {
+        "id": "rd-44-mis-arm-other-domain",
+        "name": "Mock MIS: serve a discovery document whose trustDomain is ctt-other.example (the bundle carries only the CTT test CA anchors)",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/mis?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "mode": "other-domain"
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "mode",
+            "operation": "equals",
+            "value": "other-domain"
+          }
+        ]
+      },
+      {
+        "id": "rd-44-mis-other-domain-not-adopted",
+        "name": "The device treats the other trustDomain as a configuration error: it keeps its anchors and still accepts the mock WFM's MIS-issued SVID",
+        "crIds": [
+          "MARGO-DEV-IDENT-062"
+        ],
+        "observe": {
+          "expect": "absent",
+          "method": "TLS",
+          "path_regex": "^/handshake-error$",
+          "where": [
+            {
+              "field": "server_identity",
+              "operation": "equals",
+              "value": "svid"
+            }
+          ],
+          "for_seconds": 60,
+          "only_if": {
+            "path_regex": "^/\\.well-known/margo$",
+            "where": [
+              {
+                "field": "mis.mode",
+                "operation": "equals",
+                "value": "other-domain"
+              }
+            ]
+          },
+          "only_if_reason": "the device did not fetch the discovery document while it named another trust domain"
+        }
+      },
+      {
+        "id": "rd-44-mis-arm-normal-again",
+        "name": "Mock MIS: serve the normal discovery document and Trust Bundle again",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/mis?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "mode": "normal"
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "mode",
+            "operation": "equals",
+            "value": "normal"
+          }
+        ]
+      },
+      {
+        "id": "rd-44-mis-connected-again",
+        "name": "The device connects to the mock WFM again",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304
+          ],
+          "within_seconds": 180,
+          "since": "now",
+          "if_absent": "skip",
+          "skip_reason": "the device did not connect to the mock WFM again within 180 s"
+        }
+      },
+      {
+        "id": "rd-44-mis-arm-down",
+        "name": "Mock MIS: answer the discovery document and the Trust Bundle with 404 (MIS unavailable)",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/mis?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "mode": "down"
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "mode",
+            "operation": "equals",
+            "value": "down"
+          }
+        ]
+      },
+      {
+        "id": "rd-44-mis-restart-offline",
+        "name": "The operator restarts the device while the MIS is unavailable",
+        "operator": {
+          "instruct": "Restart the device, keeping its stored data (the CTT mock MIS now answers 404: the device must use the Trust Bundle it cached).",
+          "setting": "way to do this on the device",
+          "if_missing": "skip",
+          "missing_reason": "the operator reports that this cannot be done on the device",
+          "timeout_seconds": 300
+        }
+      },
+      {
+        "id": "rd-44-mis-cached-bundle",
+        "name": "With the MIS unavailable, the restarted device validates with its cached Trust Bundle and connects to the mock WFM",
+        "crIds": [
+          "MARGO-DEV-IDENT-065"
+        ],
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304
+          ],
+          "within_seconds": 120
+        }
+      },
+      {
+        "id": "rd-44-mis-restart-no-bundle",
+        "name": "The operator restarts the device without a Trust Bundle",
+        "operator": {
+          "instruct": "Remove the device's cached Trust Bundle (if it keeps one) and restart the device. The CTT mock MIS still answers 404, so the device holds no Trust Bundle.",
+          "setting": "way to do this on the device",
+          "if_missing": "skip",
+          "missing_reason": "the operator reports that this cannot be done on the device",
+          "timeout_seconds": 300
+        }
+      },
+      {
+        "id": "rd-44-mis-no-bundle-no-connection",
+        "name": "Holding no Trust Bundle, the device sends no request to the mock WFM (it cannot validate the WFM's SVID)",
+        "crIds": [
+          "MARGO-DEV-MGMT-089"
+        ],
+        "observe": {
+          "expect": "absent",
+          "path_regex": "^/api/v1/",
+          "for_seconds": 60
+        }
+      },
+      {
+        "id": "rd-44-mis-arm-normal-last",
+        "name": "Mock MIS: serve the discovery document and the Trust Bundle again",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/mis?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "mode": "normal"
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "mode",
+            "operation": "equals",
+            "value": "normal"
+          }
+        ]
+      },
+      {
+        "id": "rd-44-mis-connected-last",
+        "name": "The device connects to the mock WFM again",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304
+          ],
+          "within_seconds": 300,
+          "since": "now",
+          "if_absent": "skip",
+          "skip_reason": "the device did not connect to the mock WFM again within 300 s"
+        }
+      },
+      {
+        "id": "rd-44-mis-restored",
+        "name": "The operator points the device back at its MIS and restarts it",
+        "operator": {
+          "instruct": "Point the device back at its MIS (its MIS endpoint and MIS CA) and restart the device.",
+          "setting": "way to do this on the device",
+          "if_missing": "skip",
+          "missing_reason": "the operator reports that this cannot be done on the device",
+          "timeout_seconds": 300
+        }
+      }
+    ]
+  }
+]

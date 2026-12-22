@@ -1,0 +1,21 @@
+id: {{deploymentId}}
+metadata:
+  name: ctt-probe-reg-hardlink
+  namespace: margo-ctt
+  deviceId: {{deviceId}}
+spec:
+  applicationId: ctt-probe-reg-hardlink
+  deploymentProfile:
+    type: compose
+    components:
+      - name: ctt-probe-reg-hardlink-guard
+        properties:
+          repository: {{probeRegistry}}/ctt-probe-reg-hardlink-guard
+          revision: 1.0.0
+          wait: true
+      - name: ctt-probe-reg-hardlink
+        properties:
+          repository: {{probeRegistry}}/ctt-probe-reg-hardlink
+          revision: 1.0.0
+          wait: true
+  parameters: {}

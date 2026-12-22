@@ -21,6 +21,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -90,7 +92,48 @@ type ValidationRule struct {
 	ItemsEnum   []string    `json:"itemsEnum,omitempty"`
 	// ItemsInclude: for "array" — every listed value must be among the items.
 	ItemsInclude []string `json:"itemsInclude,omitempty"`
-	Description  string   `json:"description"`
+	// ValuesOneOf: for "object" — every value must be one of these kinds:
+	// "string", "number", "boolean", "string[]", "number[]".
+	ValuesOneOf []string `json:"valuesOneOf,omitempty"`
+	// KeyPrefix: the rule applies to each key of the object at Field that starts
+	// with this prefix: Pattern judges the key, Type judges its value.
+	KeyPrefix string `json:"keyPrefix,omitempty"`
+	// AppliesIf (device_expectations only): the rule is judged only when the
+	// body meets this condition; otherwise it records no verdict.
+	AppliesIf *ValidationRule `json:"appliesIf,omitempty"`
+	// MatchesServed (device_expectations only): the values at Field must be
+	// exactly what the mock WFM served for the reported deployment:
+	// "metadataName" or "componentNames" (see servedDeploymentFacts).
+	MatchesServed string `json:"matchesServed,omitempty"`
+	// AtLeastServed (device_expectations only): the number at Field must be at
+	// least the served fact of this name (see probeServedFacts), e.g.
+	// "capacity.memoryBytes". No verdict when the fact is not known.
+	AtLeastServed string `json:"atLeastServed,omitempty"`
+	// AtMostServed: the same, but the number at Field must be at most the fact.
+	AtMostServed string `json:"atMostServed,omitempty"`
+	// InServed (device_expectations only): the value at Field must be one of
+	// the served fact's values, e.g. "manifestVersionsHolding".
+	InServed string `json:"inServed,omitempty"`
+	// InServedFloor: a fact holding the lowest value known; a value below it
+	// predates what the mock WFM saw (e.g. before its restart): no verdict.
+	InServedFloor string `json:"inServedFloor,omitempty"`
+	// ItemsEqual (device_expectations only): for each item of the array at
+	// Field that has the ItemsWhere sub-field, the two sub-fields of
+	// ItemsEqual must be equal, unless a sub-field in ItemsUnless has one of
+	// the listed values. No verdict when no item applies.
+	// RootOnlyKeys (device_expectations only): keys matching this pattern may
+	// appear only at the root of the body (e.g. "^x-" for specification
+	// extensions, MGMT-036). No verdict when no matching key appears at all.
+	RootOnlyKeys string `json:"rootOnlyKeys,omitempty"`
+	ItemsEqual  []string            `json:"itemsEqual,omitempty"`
+	ItemsWhere  string              `json:"itemsWhere,omitempty"`
+	ItemsUnless map[string][]string `json:"itemsUnless,omitempty"`
+	// MostSevereOf (device_expectations only): the value at Field must be the
+	// most severe of the values at this path, by the order in Precedence (most
+	// severe first). No verdict when none of those values is in Precedence.
+	MostSevereOf string   `json:"mostSevereOf,omitempty"`
+	Precedence   []string `json:"precedence,omitempty"`
+	Description   string `json:"description"`
 }
 
 type ErrorResponseSpec struct {
@@ -126,6 +169,7 @@ type DeploymentData struct {
 type ValidationError struct {
 	RuleID string `json:"rule_id"`
 	Error  string `json:"error"`
+	Field  string `json:"field,omitempty"` // request body field the rule checks
 }
 
 type ResponseError struct {
@@ -167,6 +211,7 @@ func validateRequest(endpointKey string, body map[string]interface{}) []Validati
 	// Apply each validation rule from assertions
 	for _, rule := range endpoint.Validations {
 		if err := applyRule(rule, body); err != nil {
+			err.Field = rule.Field
 			errors = append(errors, *err)
 		}
 	}
@@ -198,14 +243,14 @@ func validateRequest(endpointKey string, body map[string]interface{}) []Validati
 //     (string/array/object/number/boolean) is a self-contained block; the
 //     "array" case additionally calls validateArrayItem() for each element to
 //     check ItemsType/ItemsEnum (e.g. "every entry in supportedRuntimes[]
-//     must be a string, and one of oci/custom"). A per-item nested field
+//     must be a string"). A per-item nested field
 //     requirement like "every cpus[] entry needs its own cores field" is NOT
 //     handled here — that's a separate rule in assertions.json with a
 //     wildcard path (e.g. "properties.cpus.*.cores"), resolved by
 //     getFieldValues and checked by its own, independent applyRule() call.
 // evaluateExpectations judges a request body against assertions.json's
 // device_expectations for the endpoint: rule ID → "pass", or what is wrong.
-func evaluateExpectations(endpointKey string, body map[string]interface{}) map[string]string {
+func evaluateExpectations(endpointKey string, body map[string]interface{}, served map[string][]string) map[string]string {
 	if assertionsConfig == nil {
 		return nil
 	}
@@ -215,6 +260,86 @@ func evaluateExpectations(endpointKey string, body map[string]interface{}) map[s
 	}
 	out := make(map[string]string, len(rules))
 	for _, rule := range rules {
+		if rule.AppliesIf != nil && applyRule(*rule.AppliesIf, body) != nil {
+			continue // the condition does not hold: nothing to judge
+		}
+		if rule.KeyPrefix != "" && len(prefixedKeys(body, rule)) == 0 {
+			continue
+		}
+		if rule.InServed != "" {
+			want, known := served[rule.InServed]
+			if !known {
+				continue
+			}
+			got, _ := getFieldValue(body, rule.Field)
+			if floor, ok := served[rule.InServedFloor]; ok && len(floor) == 1 {
+				f, _ := strconv.ParseFloat(floor[0], 64)
+				if g, isNum := got.(float64); isNum && g < f {
+					continue
+				}
+			}
+			if containsString(want, fmt.Sprintf("%v", got)) {
+				out[rule.RuleID] = "pass"
+			} else {
+				out[rule.RuleID] = fmt.Sprintf("%s (%s is %v; %s: %v)", rule.Description, rule.Field, got, rule.InServed, want)
+			}
+			continue
+		}
+		if rule.RootOnlyKeys != "" {
+			if verdict := rootOnlyKeysVerdict(rule, body); verdict != "" {
+				out[rule.RuleID] = verdict
+			}
+			continue
+		}
+		if rule.MostSevereOf != "" {
+			if verdict := mostSevereVerdict(rule, body); verdict != "" {
+				out[rule.RuleID] = verdict
+			}
+			continue
+		}
+		if len(rule.ItemsEqual) == 2 {
+			if verdict := itemsEqualVerdict(rule, body); verdict != "" {
+				out[rule.RuleID] = verdict
+			}
+			continue
+		}
+		if name, atMost := firstNonEmptyString(rule.AtLeastServed, rule.AtMostServed), rule.AtMostServed != ""; name != "" {
+			want, known := served[name]
+			if !known || len(want) == 0 {
+				continue
+			}
+			bound, _ := strconv.ParseFloat(want[0], 64)
+			got, _ := getFieldValue(body, rule.Field)
+			f, isNum := got.(float64)
+			switch {
+			case got == nil:
+				out[rule.RuleID] = fmt.Sprintf("%s (%s is not known yet, but %s already is)", rule.Description, rule.Field, name)
+			case !isNum:
+				out[rule.RuleID] = fmt.Sprintf("%s (%s must be a number, got %v)", rule.Description, rule.Field, got)
+			case !atMost && f < bound, atMost && f > bound:
+				relation := "less than"
+				if atMost {
+					relation = "more than"
+				}
+				out[rule.RuleID] = fmt.Sprintf("%s (%s is %s, %s %s = %s)", rule.Description, rule.Field,
+					strconv.FormatFloat(f, 'f', -1, 64), relation, name, strconv.FormatFloat(bound, 'f', -1, 64))
+			default:
+				out[rule.RuleID] = "pass"
+			}
+			continue
+		}
+		if rule.MatchesServed != "" {
+			want, known := served[rule.MatchesServed]
+			if !known {
+				continue // not a deployment this mock WFM served
+			}
+			if err := matchServed(rule, body, want); err != "" {
+				out[rule.RuleID] = firstNonEmptyString(rule.Description, err) + " (" + err + ")"
+			} else {
+				out[rule.RuleID] = "pass"
+			}
+			continue
+		}
 		if err := applyRule(rule, body); err != nil {
 			out[rule.RuleID] = firstNonEmptyString(rule.Description, err.Error) + " (" + err.Error + ")"
 		} else {
@@ -233,7 +358,254 @@ func firstNonEmptyString(vals ...string) string {
 	return ""
 }
 
+// matchServed compares the string values at rule.Field, as a multiset, with
+// the values the mock WFM served. It returns "" when they are the same.
+func matchServed(rule ValidationRule, body map[string]interface{}, want []string) string {
+	values, _ := getFieldValues(body, rule.Field)
+	got := make([]string, 0, len(values))
+	for _, v := range values {
+		got = append(got, fmt.Sprintf("%v", v))
+	}
+	sortedGot := append([]string(nil), got...)
+	sortedWant := append([]string(nil), want...)
+	sort.Strings(sortedGot)
+	sort.Strings(sortedWant)
+	if strings.Join(sortedGot, "\x00") != strings.Join(sortedWant, "\x00") || len(sortedGot) != len(sortedWant) {
+		return fmt.Sprintf("%s is %v; the deployment served by the WFM has %v", rule.Field, got, want)
+	}
+	return ""
+}
+
+var (
+	servedMetadataName  = regexp.MustCompile(`(?m)^metadata:\s*\n(?:[ \t]+.*\n)*?[ \t]+name:[ \t]*(\S+)`)
+	servedComponentName = regexp.MustCompile(`(?m)^[ \t]+- name:[ \t]*(\S+)`)
+)
+
+// servedDeploymentFacts reads metadata.name and the component names from the
+// ApplicationDeployment YAML this mock WFM serves for deploymentID (its own
+// templates, so a line scan is enough).
+func servedDeploymentFacts(deploymentID string) map[string][]string {
+	yaml := string(buildDeploymentYAML("", deploymentID, ""))
+	m := servedMetadataName.FindStringSubmatch(yaml)
+	if m == nil {
+		return nil
+	}
+	facts := map[string][]string{"metadataName": {m[1]}, "componentNames": {}}
+	if i := strings.Index(yaml, "components:"); i >= 0 {
+		for _, c := range servedComponentName.FindAllStringSubmatch(yaml[i:], -1) {
+			facts["componentNames"] = append(facts["componentNames"], c[1])
+		}
+	}
+	return facts
+}
+
+// mostSevereVerdict: "pass" when the value at rule.Field is the most severe
+// of the values at rule.MostSevereOf (MGMT-075: the overall status.state of a
+// deployment against its components' states), what is wrong otherwise, or ""
+// when no value at rule.MostSevereOf is in rule.Precedence.
+func mostSevereVerdict(rule ValidationRule, body map[string]interface{}) string {
+	values, _ := getFieldValues(body, rule.MostSevereOf)
+	worst := -1
+	for _, v := range values {
+		for i, p := range rule.Precedence {
+			if fmt.Sprintf("%v", v) == p && (worst < 0 || i < worst) {
+				worst = i
+			}
+		}
+	}
+	if worst < 0 {
+		return ""
+	}
+	got, _ := getFieldValue(body, rule.Field)
+	if fmt.Sprintf("%v", got) == rule.Precedence[worst] {
+		return "pass"
+	}
+	return fmt.Sprintf("%s is %v, but the most severe of %s is %s (precedence: %s)",
+		rule.Field, got, rule.MostSevereOf, rule.Precedence[worst], strings.Join(rule.Precedence, " > "))
+}
+
+// itemsEqualVerdict: "pass", what differs, or "" when no item applies.
+func itemsEqualVerdict(rule ValidationRule, body map[string]interface{}) string {
+	list, _ := getFieldValue(body, rule.Field)
+	items, _ := list.([]interface{})
+	applied := 0
+	var wrong []string
+	for _, it := range items {
+		item, ok := it.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		if _, has := getFieldValue(item, rule.ItemsWhere); rule.ItemsWhere != "" && !has {
+			continue
+		}
+		skip := false
+		for path, values := range rule.ItemsUnless {
+			if v, has := getFieldValue(item, path); has && containsString(values, fmt.Sprintf("%v", v)) {
+				skip = true
+			}
+		}
+		if skip {
+			continue
+		}
+		applied++
+		left, _ := getFieldValue(item, rule.ItemsEqual[0])
+		right, _ := getFieldValue(item, rule.ItemsEqual[1])
+		if left == nil || fmt.Sprintf("%v", left) != fmt.Sprintf("%v", right) {
+			wrong = append(wrong, fmt.Sprintf("%s %v, %s %v", rule.ItemsEqual[1], right, rule.ItemsEqual[0], left))
+		}
+	}
+	switch {
+	case applied == 0:
+		return ""
+	case len(wrong) == 0:
+		return "pass"
+	default:
+		return fmt.Sprintf("%s (%s)", rule.Description, strings.Join(wrong, "; "))
+	}
+}
+
+// servedCapacity matches the capacityRequirements values of a served deployment.
+var servedCapacity = regexp.MustCompile(`(?m)^\s+(memory|storage|cores):\s*"?([0-9.]+)(Ki|Mi|Gi|Ti|Pi|Ei)?"?\s*$`)
+
+var binaryUnits = map[string]float64{"": 1, "Ki": 1 << 10, "Mi": 1 << 20, "Gi": 1 << 30, "Ti": 1 << 40, "Pi": 1 << 50, "Ei": 1 << 60}
+
+// probeServedFacts are the facts a probe report is judged against: the
+// capacityRequirements of the deployment it runs under (capacity.memoryBytes,
+// capacity.storageBytes, capacity.cores) and the largest properties.cpus[].cores
+// its device reported (reported.cores).
+func probeServedFacts(deploymentID, owner string) map[string][]string {
+	facts := servedDeploymentFacts(deploymentID)
+	if facts == nil {
+		facts = map[string][]string{}
+	}
+	yaml := string(buildDeploymentYAML("", deploymentID, ""))
+	if i := strings.Index(yaml, "capacityRequirements:"); i >= 0 {
+		names := map[string]string{"memory": "capacity.memoryBytes", "storage": "capacity.storageBytes", "cores": "capacity.cores"}
+		for _, m := range servedCapacity.FindAllStringSubmatch(yaml[i:], -1) {
+			v, _ := strconv.ParseFloat(m[2], 64)
+			facts[names[m[1]]] = []string{strconv.FormatFloat(v*binaryUnits[m[3]], 'f', -1, 64)}
+		}
+	}
+	probeTimeFacts(deploymentID, facts)
+	miafClientsMu.RLock()
+	capabilities := miafClients[owner].Capabilities
+	miafClientsMu.RUnlock()
+	if cores, ok := getFieldValues(capabilities, "properties.cpus.*.cores"); ok {
+		best := -1.0
+		for _, c := range cores {
+			if f, isNum := c.(float64); isNum && f > best {
+				best = f
+			}
+		}
+		if best >= 0 {
+			facts["reported.cores"] = []string{strconv.FormatFloat(best, 'f', -1, 64)}
+		}
+	}
+	return facts
+}
+
+// rootOnlyKeysVerdict: "pass" when every key matching rule.RootOnlyKeys is at
+// the root of the body, what is wrong when one is nested, "" (no verdict) when
+// no key matches anywhere.
+func rootOnlyKeysVerdict(rule ValidationRule, body map[string]interface{}) string {
+	re, err := regexp.Compile(rule.RootOnlyKeys)
+	if err != nil {
+		return ""
+	}
+	found := false
+	var nested []string
+	var walk func(v interface{}, path string, depth int)
+	walk = func(v interface{}, path string, depth int) {
+		switch t := v.(type) {
+		case map[string]interface{}:
+			for k, child := range t {
+				p := k
+				if path != "" {
+					p = path + "." + k
+				}
+				if re.MatchString(k) {
+					found = true
+					if depth > 0 {
+						nested = append(nested, p)
+					}
+				}
+				walk(child, p, depth+1)
+			}
+		case []interface{}:
+			for i, child := range t {
+				walk(child, fmt.Sprintf("%s.%d", path, i), depth+1)
+			}
+		}
+	}
+	walk(body, "", 0)
+	if !found {
+		return ""
+	}
+	if len(nested) > 0 {
+		sort.Strings(nested)
+		return fmt.Sprintf("%s (found below the root: %s)", rule.Description, strings.Join(nested, ", "))
+	}
+	return "pass"
+}
+
+// prefixedKeys returns the keys of the object at rule.Field that start with rule.KeyPrefix.
+func prefixedKeys(body map[string]interface{}, rule ValidationRule) []string {
+	obj, _ := getFieldValue(body, rule.Field)
+	m, _ := obj.(map[string]interface{})
+	var keys []string
+	for k := range m {
+		if strings.HasPrefix(k, rule.KeyPrefix) {
+			keys = append(keys, k)
+		}
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+// valueKind names a label value's kind as valuesOneOf lists it.
+func valueKind(v interface{}) string {
+	switch t := v.(type) {
+	case string:
+		return "string"
+	case float64:
+		return "number"
+	case bool:
+		return "boolean"
+	case []interface{}:
+		kind := ""
+		for _, item := range t {
+			k := valueKind(item)
+			if k != "string" && k != "number" || kind != "" && k != kind {
+				return "mixed array"
+			}
+			kind = k
+		}
+		if kind == "" {
+			return "string[]" // an empty array is an array of strings (and of numbers)
+		}
+		return kind + "[]"
+	}
+	return fmt.Sprintf("%T", v)
+}
+
 func applyRule(rule ValidationRule, body map[string]interface{}) *ValidationError {
+	if rule.KeyPrefix != "" {
+		obj, _ := getFieldValue(body, rule.Field)
+		m, _ := obj.(map[string]interface{})
+		for _, key := range prefixedKeys(body, rule) {
+			if rule.Pattern != "" {
+				if re, err := regexp.Compile(rule.Pattern); err == nil && !re.MatchString(key) {
+					return &ValidationError{RuleID: rule.RuleID, Error: fmt.Sprintf("property name '%s' does not match %s", key, rule.Pattern)}
+				}
+			}
+			if rule.Type == "object" {
+				if _, ok := m[key].(map[string]interface{}); !ok {
+					return &ValidationError{RuleID: rule.RuleID, Error: fmt.Sprintf("%s must be an object, got %T", key, m[key])}
+				}
+			}
+		}
+		return nil
+	}
 	if rule.RequiredIf != "" {
 		if _, parentExists := getFieldValues(body, rule.RequiredIf); !parentExists {
 			return nil // parent object not present at all — this rule doesn't apply
@@ -325,10 +697,26 @@ func applyRule(rule ValidationRule, body map[string]interface{}) *ValidationErro
 			}
 
 		case "object":
-			if _, ok := fieldValue.(map[string]interface{}); !ok {
+			obj, ok := fieldValue.(map[string]interface{})
+			if !ok {
 				return &ValidationError{
 					RuleID: rule.RuleID,
 					Error:  fmt.Sprintf("%s must be an object, got %T", rule.Field, fieldValue),
+				}
+			}
+			if rule.MinItems > 0 && len(obj) < rule.MinItems {
+				return &ValidationError{RuleID: rule.RuleID, Error: fmt.Sprintf("%s must have at least %d entries, got %d", rule.Field, rule.MinItems, len(obj))}
+			}
+			if len(rule.ValuesOneOf) > 0 {
+				keys := make([]string, 0, len(obj))
+				for k := range obj {
+					keys = append(keys, k)
+				}
+				sort.Strings(keys)
+				for _, k := range keys {
+					if kind := valueKind(obj[k]); !containsString(rule.ValuesOneOf, kind) {
+						return &ValidationError{RuleID: rule.RuleID, Error: fmt.Sprintf("%s.%s is a %s; allowed: %v", rule.Field, k, kind, rule.ValuesOneOf)}
+					}
 				}
 			}
 
@@ -421,8 +809,8 @@ func collectFieldValues(data interface{}, parts []string) ([]interface{}, bool) 
 // validateArrayItem checks ONE element of an array-typed field (called once
 // per element, from applyRule's "array" case) against the rule's ItemsType
 // (every element must be a string/object/number) and ItemsEnum (every
-// element must be one of a fixed set of allowed strings, e.g.
-// supportedRuntimes[] entries must each be "oci" or "custom"). It does not
+// element must be one of a fixed set of allowed strings, e.g. the device
+// expectation that supportedDeploymentTypes[] holds helm, compose or custom). It does not
 // look at nested fields inside object items — a requirement like "every
 // cpus[] entry needs its own cores field" is a separate, independent rule
 // with a wildcard path (see applyRule's comment), not something this
@@ -844,6 +1232,9 @@ func requestBaseURL(r *http.Request) string {
 const (
 	defaultSampleRepository = "oci://registry.example.com/margo-ctt/compose-sample"
 	defaultSampleRevision   = "1.0.0"
+	// defaultProbeRegistry: where push-probes.sh put the probe workloads. The
+	// placeholder cannot be pulled; set CTT_PROBE_REGISTRY to run the probe scenarios.
+	defaultProbeRegistry = "oci://registry.example.com/margo-ctt"
 )
 
 func envOr(name, fallback string) string {
@@ -862,6 +1253,8 @@ func buildDeploymentYAML(deviceID, deploymentID, baseURL string) []byte {
 	templateFile := "manifests/deployment-template.yaml"
 	if app, ok := sampleApps[deploymentID]; ok {
 		templateFile = app.TemplateFile
+	} else if f, ok := fixtureDeployments[deploymentID]; ok {
+		templateFile = f
 	}
 
 	templateBytes, err := os.ReadFile(templateFile)
@@ -871,9 +1264,12 @@ func buildDeploymentYAML(deviceID, deploymentID, baseURL string) []byte {
 	}
 	return []byte(strings.NewReplacer(
 		"{{deploymentId}}", deploymentID,
-		"{{deviceId}}", deviceID,
+		"{{deviceId}}", deploymentDeviceID(deviceID, deploymentID),
 		"{{repository}}", envOr("CTT_SAMPLE_REPOSITORY", defaultSampleRepository),
 		"{{revision}}", envOr("CTT_SAMPLE_REVISION", defaultSampleRevision),
+		"{{probeRegistry}}", strings.TrimSuffix(envOr("CTT_PROBE_REGISTRY", defaultProbeRegistry), "/"),
+		"{{cttRegistry}}", cttRegistryURL(),
+		"{{cpuCores}}", deploymentCPUCores(deviceID, deploymentID),
 	).Replace(string(templateBytes)))
 }
 
@@ -910,7 +1306,7 @@ func buildBundleArchive(clientID string, deploymentIDs []string, baseURL string)
 
 // buildStateManifest builds the desired-state manifest body this mock WFM
 // serves from GET /clients/{clientId}/deployments (the legacy, RFC-9421-flow
-// shape — see buildStateManifestMIAF in miaf_server.go for the MIAF-shaped
+// shape — see buildStateManifestMIAF in management_interface_server.go for the MIAF-shaped
 // sibling with clientId-free URLs). It returns three things: the manifest as
 // a map ready to JSON-encode, the manifest's own ETag (its sha256, per
 // MI-015 — computed by re-marshaling and hashing the exact bytes that will
@@ -1883,6 +2279,9 @@ func main() {
 	if err := loadDeploymentsFromFile(); err != nil {
 		log.Printf("⚠ Failed to load deployments: %v", err)
 	}
+	if err := loadMIAFClients(); err != nil {
+		log.Printf("⚠ Failed to load MIAF clients: %v", err)
+	}
 
 	// Load assertions from JSON (DATA-DRIVEN)
 	var err error
@@ -1905,6 +2304,7 @@ func main() {
 	})
 	// Record every Management Interface request for the real-device report.
 	router.Use(journaled)
+	router.Use(reconnectStale) // a connection made under another server certificate is closed after its request
 
 	// Health check
 	router.HandleFunc("/health", handleHealth).Methods("GET")
@@ -1945,6 +2345,9 @@ func main() {
 	// fetches packageLocation directly, wherever it points, same as the
 	// existing default template's external GitHub URL).
 	router.HandleFunc("/v1alpha2/margo/sample-apps/{app}/compose.yaml", handleSampleAppFile).Methods("GET")
+	router.HandleFunc("/v1alpha2/margo/ctt/probe/{deploymentId}/{service}", handleProbeReport).Methods("POST")
+	router.HandleFunc("/v1alpha2/margo/ctt/problem-types/{token}", handleProblemTypeFetch) // MGMT-088: must never be requested
+	registerCTTRegistry(router) // REG-002: Compose components served by the CTT itself (registry.go)
 
 	// Ensure TLS certificates are available
 	certFile, keyFile, err := ensureTLSCertificates()
@@ -1963,7 +2366,7 @@ func main() {
 	// connect here. Best-effort — skipped if the untrusted cert isn't present.
 	go serveUntrustedTLS(router)
 
-	// MIAF (mTLS/SPIFFE) listener — the new-spec transport, see miaf_server.go.
+	// MIAF (mTLS/SPIFFE) listener — the new-spec transport, see management_interface_server.go.
 	// Opt-in via MIAF_SERVER_CERT/KEY/TRUST_CA; a no-op otherwise.
 	startMIAFServer(router)
 
@@ -1987,10 +2390,10 @@ func handleTelemetryHealth(w http.ResponseWriter, r *http.Request) {
 	if traces > 0 || metrics > 0 || prom > 0 {
 		status = "receiving"
 	}
-	w.Header().Set("Content-Type", "application/json")
 	// otlp_total: every OTLP push (traces, metrics or logs) — a device may send any of them.
-	fmt.Fprintf(w, `{"status":%q,"otlp_traces":%d,"otlp_metrics":%d,"otlp_logs":%d,"otlp_total":%d,"prom_writes":%d}`,
-		status, traces, metrics, logs, traces+metrics+logs, prom)
+	// received: the metric names and attribute keys that arrived (telemetry.go).
+	respondJSON(w, 200, map[string]interface{}{"status": status, "otlp_traces": traces, "otlp_metrics": metrics, "otlp_logs": logs,
+		"otlp_total": traces + metrics + logs, "prom_writes": prom, "received": telemetryInventoryNames()})
 }
 
 // startOTLPServer starts a plain HTTP server on OTLPPort that accepts OTLP
@@ -2005,7 +2408,9 @@ func startOTLPServer() {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		io.Copy(io.Discard, r.Body)
+		if body, err := readOTLPBody(r); err == nil {
+			recordOTLP(r, "traces", body)
+		}
 		telemetryMu.Lock()
 		otlpTracesCount++
 		telemetryMu.Unlock()
@@ -2017,7 +2422,9 @@ func startOTLPServer() {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		io.Copy(io.Discard, r.Body)
+		if body, err := readOTLPBody(r); err == nil {
+			recordOTLP(r, "metrics", body)
+		}
 		telemetryMu.Lock()
 		otlpMetricsCount++
 		telemetryMu.Unlock()
@@ -2029,15 +2436,23 @@ func startOTLPServer() {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		io.Copy(io.Discard, r.Body)
+		if body, err := readOTLPBody(r); err == nil {
+			recordOTLP(r, "logs", body)
+		}
 		telemetryMu.Lock()
 		otlpLogsCount++
 		telemetryMu.Unlock()
 		log.Printf("[OTLP] logs push received (total: %d)", otlpLogsCount)
 		w.WriteHeader(http.StatusOK)
 	})
-	log.Printf("📡 OTLP HTTP receiver on http://0.0.0.0%s (traces /v1/traces, metrics /v1/metrics, logs /v1/logs)", OTLPPort)
-	if err := http.ListenAndServe(OTLPPort, mux); err != nil {
+	// CTT_OTLP_PORT overrides the port, e.g. when the device's own collector
+	// already holds 4318 on the same host.
+	port := OTLPPort
+	if p := strings.TrimSpace(os.Getenv("CTT_OTLP_PORT")); p != "" {
+		port = ":" + strings.TrimPrefix(p, ":")
+	}
+	log.Printf("📡 OTLP HTTP receiver on http://0.0.0.0%s (traces /v1/traces, metrics /v1/metrics, logs /v1/logs)", port)
+	if err := http.ListenAndServe(port, mux); err != nil {
 		log.Printf("[OTLP] server stopped: %v", err)
 	}
 }

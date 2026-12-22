@@ -1,0 +1,21 @@
+id: {{deploymentId}}
+metadata:
+  name: ctt-probe-reg-symlink
+  namespace: margo-ctt
+  deviceId: {{deviceId}}
+spec:
+  applicationId: ctt-probe-reg-symlink
+  deploymentProfile:
+    type: compose
+    components:
+      - name: ctt-probe-reg-symlink-guard
+        properties:
+          repository: {{probeRegistry}}/ctt-probe-reg-symlink-guard
+          revision: 1.0.0
+          wait: true
+      - name: ctt-probe-reg-symlink
+        properties:
+          repository: {{probeRegistry}}/ctt-probe-reg-symlink
+          revision: 1.0.0
+          wait: true
+  parameters: {}

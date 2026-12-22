@@ -6,9 +6,26 @@
   "FolderPath": [
     "../test-suites/device-supplier/observability/test-cases"
   ],
+  "flexibleOrder": false,
   "testCases": [
     "rd-13-observability",
     "rd-13-observability-otlp",
-    "rd-13-observability-remote-write"
+    "rd-13-observability-remote-write",
+    "rd-20-workload-probe",
+    "rd-20-workload-probe-arm",
+    "rd-20-workload-probe-connected",
+    "rd-20-workload-probe-no-auto-instrumentation",
+    "rd-20-workload-probe-otlp-accepted",
+    "rd-20-workload-probe-otlp-endpoint",
+    "rd-20-workload-probe-reported",
+    "rd-20-workload-probe-restore",
+    "rd-32-observability-content",
+    "rd-32-observability-content-container",
+    "rd-32-observability-content-host",
+    "rd-32-observability-content-k8s-attributes",
+    "rd-32-observability-content-k8s-cluster",
+    "rd-32-observability-content-k8s-events",
+    "rd-32-observability-content-k8s-kubelet",
+    "rd-32-observability-content-received"
   ]
 }

@@ -4,18 +4,35 @@
     "name": "Real device \u2014 capabilities",
     "description": "The device reports its capabilities. The mock WFM validates the report against the rules of assertions.json (endpoint rules and device_expectations); each step reads one of those verdicts.",
     "crIds": [
-      "MARGO-DEV-APPLICATIONDESCRIPTION-001",
-      "MARGO-DEV-APPLICATIONDESCRIPTION-002",
-      "MARGO-DEV-APPLICATIONDESCRIPTION-003",
-      "MARGO-DEV-DEPLOYMENT-002",
-      "MARGO-DEV-DEPLOYMENT-004",
-      "MARGO-DEV-DEPLOYMENT-005",
-      "MARGO-DEV-DEPLOYMENT-006",
-      "MARGO-DEV-DEPLOYMENT-007",
-      "MARGO-DEV-DEPLOYMENT-008",
-      "MARGO-DEV-DEPLOYMENT-009",
-      "MARGO-DEV-MANAGEMENTINTERFACE-016",
-      "MARGO-DEV-MANAGEMENTINTERFACE-RC3-001"
+      "MARGO-DEV-DEVREQ-004",
+      "MARGO-DEV-DEVREQ-005",
+      "MARGO-DEV-DEVREQ-006",
+      "MARGO-DEV-DEVREQ-007",
+      "MARGO-DEV-DEVREQ-008",
+      "MARGO-DEV-DEVREQ-010",
+      "MARGO-DEV-DEVREQ-011",
+      "MARGO-DEV-EXT-001",
+      "MARGO-DEV-EXT-003",
+      "MARGO-DEV-EXT-004",
+      "MARGO-DEV-MGMT-016",
+      "MARGO-DEV-MGMT-018",
+      "MARGO-DEV-MGMT-019",
+      "MARGO-DEV-MGMT-020",
+      "MARGO-DEV-MGMT-021",
+      "MARGO-DEV-MGMT-022",
+      "MARGO-DEV-MGMT-023",
+      "MARGO-DEV-MGMT-024",
+      "MARGO-DEV-MGMT-025",
+      "MARGO-DEV-MGMT-026",
+      "MARGO-DEV-MGMT-027",
+      "MARGO-DEV-MGMT-029",
+      "MARGO-DEV-MGMT-030",
+      "MARGO-DEV-MGMT-031",
+      "MARGO-DEV-MGMT-032",
+      "MARGO-DEV-MGMT-033",
+      "MARGO-DEV-MGMT-034",
+      "MARGO-DEV-MGMT-035",
+      "MARGO-DEV-MGMT-036"
     ],
     "steps": [
       {
@@ -45,7 +62,7 @@
         "id": "rd-02-capabilities-accepted",
         "name": "The device reports its capabilities and the report passes the mock WFM's validation",
         "crIds": [
-          "MARGO-DEV-MANAGEMENTINTERFACE-016"
+          "MARGO-DEV-MGMT-016"
         ],
         "observe": {
           "method": "PUT",
@@ -65,7 +82,7 @@
         "id": "rd-02-capabilities-device-id",
         "name": "The device ID in the request path is the ID in the report",
         "crIds": [
-          "MARGO-DEV-MANAGEMENTINTERFACE-RC3-001"
+          "MARGO-DEV-MGMT-018"
         ],
         "observe": {
           "method": "PUT",
@@ -91,39 +108,51 @@
       },
       {
         "id": "rd-02-capabilities-runtime",
-        "name": "The device provides an OCI container runtime",
+        "name": "A device supporting Compose provides an OCI container runtime",
         "crIds": [
-          "MARGO-DEV-DEPLOYMENT-004"
+          "MARGO-DEV-DEVREQ-011"
         ],
         "observe": {
           "method": "PUT",
           "path_regex": "^/api/v1/capabilities/[^/]+$",
           "status": [
             200,
-            201
+            201,
+            422
           ],
-          "within_seconds": 60,
+          "within_seconds": 5,
           "check": [
             {
               "field": "expectations.device-runtime-oci",
               "operation": "equals",
               "value": "pass"
             }
-          ]
+          ],
+          "where": [
+            {
+              "field": "expectations.device-role-standalone-device",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "the device does not report the compose deployment type"
         }
       },
       {
         "id": "rd-02-capabilities-otel",
         "name": "The device provides an OpenTelemetry collector",
         "crIds": [
-          "MARGO-DEV-DEPLOYMENT-005"
+          "MARGO-DEV-MGMT-023",
+          "MARGO-DEV-DEVREQ-006"
         ],
         "observe": {
           "method": "PUT",
           "path_regex": "^/api/v1/capabilities/[^/]+$",
           "status": [
             200,
-            201
+            201,
+            422
           ],
           "within_seconds": 60,
           "check": [
@@ -132,21 +161,35 @@
               "operation": "equals",
               "value": "pass"
             }
-          ]
+          ],
+          "where": [
+            {
+              "field": "gateway.role",
+              "operation": "one_of",
+              "value": [
+                "device",
+                "hosting"
+              ]
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "no capabilities report from a device that hosts workloads: the device is a see-thru gateway that hosts no workloads (this rule applies to workload-hosting devices only), or it sent no capabilities report in this run (a device reports them when it starts)"
         }
       },
       {
         "id": "rd-02-capabilities-deployment-type",
         "name": "The device declares a deployment type of a Margo device role",
         "crIds": [
-          "MARGO-DEV-DEPLOYMENT-002"
+          "MARGO-DEV-MGMT-025",
+          "MARGO-DEV-DEVREQ-004"
         ],
         "observe": {
           "method": "PUT",
           "path_regex": "^/api/v1/capabilities/[^/]+$",
           "status": [
             200,
-            201
+            201,
+            422
           ],
           "within_seconds": 60,
           "check": [
@@ -155,22 +198,34 @@
               "operation": "equals",
               "value": "pass"
             }
-          ]
+          ],
+          "where": [
+            {
+              "field": "gateway.role",
+              "operation": "one_of",
+              "value": [
+                "device",
+                "hosting"
+              ]
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "no capabilities report from a device that hosts workloads: the device is a see-thru gateway that hosts no workloads (this rule applies to workload-hosting devices only), or it sent no capabilities report in this run (a device reports them when it starts)"
         }
       },
       {
         "id": "rd-02-capabilities-role-device",
         "name": "Standalone device role: the device deploys Compose applications",
         "crIds": [
-          "MARGO-DEV-DEPLOYMENT-008",
-          "MARGO-DEV-DEPLOYMENT-009"
+          "MARGO-DEV-DEVREQ-010"
         ],
         "observe": {
           "method": "PUT",
           "path_regex": "^/api/v1/capabilities/[^/]+$",
           "status": [
             200,
-            201
+            201,
+            422
           ],
           "within_seconds": 5,
           "check": [],
@@ -189,15 +244,16 @@
         "id": "rd-02-capabilities-role-cluster",
         "name": "Standalone cluster role: the device deploys Helm charts",
         "crIds": [
-          "MARGO-DEV-DEPLOYMENT-006",
-          "MARGO-DEV-DEPLOYMENT-007"
+          "MARGO-DEV-DEVREQ-007",
+          "MARGO-DEV-DEVREQ-008"
         ],
         "observe": {
           "method": "PUT",
           "path_regex": "^/api/v1/capabilities/[^/]+$",
           "status": [
             200,
-            201
+            201,
+            422
           ],
           "within_seconds": 5,
           "check": [],
@@ -214,21 +270,25 @@
       },
       {
         "id": "rd-02-capabilities-resources",
-        "name": "The device states the memory, storage and CPU cores it provides",
+        "name": "The device reports every workload-hosting field (cpus, memory, storage, peripherals, interfaces, otelCollector, supportedRuntimes, supportedDeploymentTypes)",
         "crIds": [
-          "MARGO-DEV-APPLICATIONDESCRIPTION-001",
-          "MARGO-DEV-APPLICATIONDESCRIPTION-002",
-          "MARGO-DEV-APPLICATIONDESCRIPTION-003"
+          "MARGO-DEV-MGMT-022"
         ],
         "observe": {
           "method": "PUT",
           "path_regex": "^/api/v1/capabilities/[^/]+$",
           "status": [
             200,
-            201
+            201,
+            422
           ],
           "within_seconds": 60,
           "check": [
+            {
+              "field": "expectations.device-cpus",
+              "operation": "equals",
+              "value": "pass"
+            },
             {
               "field": "expectations.device-memory",
               "operation": "equals",
@@ -240,11 +300,552 @@
               "value": "pass"
             },
             {
-              "field": "expectations.device-cpus",
+              "field": "expectations.device-peripherals",
+              "operation": "equals",
+              "value": "pass"
+            },
+            {
+              "field": "expectations.device-interfaces",
+              "operation": "equals",
+              "value": "pass"
+            },
+            {
+              "field": "expectations.device-otel-collector-reported",
+              "operation": "equals",
+              "value": "pass"
+            },
+            {
+              "field": "expectations.device-runtimes-reported",
+              "operation": "equals",
+              "value": "pass"
+            },
+            {
+              "field": "expectations.device-deployment-types-reported",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ],
+          "where": [
+            {
+              "field": "gateway.role",
+              "operation": "one_of",
+              "value": [
+                "device",
+                "hosting"
+              ]
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "no capabilities report from a device that hosts workloads: the device is a see-thru gateway that hosts no workloads (MGMT-026 applies instead), or it sent no capabilities report in this run (a device reports them when it starts)"
+        }
+      },
+      {
+        "id": "rd-02-capabilities-properties",
+        "name": "The capabilities include properties",
+        "crIds": [
+          "MARGO-DEV-MGMT-019"
+        ],
+        "observe": {
+          "method": "PUT",
+          "path_regex": "^/api/v1/capabilities/[^/]+$",
+          "status": [
+            200,
+            201,
+            422
+          ],
+          "within_seconds": 60,
+          "check": [
+            {
+              "field": "expectations.device-properties",
               "operation": "equals",
               "value": "pass"
             }
           ]
+        }
+      },
+      {
+        "id": "rd-02-capabilities-identity-fields",
+        "name": "properties includes id, vendor, modelNumber and serialNumber",
+        "crIds": [
+          "MARGO-DEV-MGMT-021"
+        ],
+        "observe": {
+          "method": "PUT",
+          "path_regex": "^/api/v1/capabilities/[^/]+$",
+          "status": [
+            200,
+            201,
+            422
+          ],
+          "within_seconds": 60,
+          "check": [
+            {
+              "field": "expectations.device-id",
+              "operation": "equals",
+              "value": "pass"
+            },
+            {
+              "field": "expectations.device-vendor",
+              "operation": "equals",
+              "value": "pass"
+            },
+            {
+              "field": "expectations.device-model-number",
+              "operation": "equals",
+              "value": "pass"
+            },
+            {
+              "field": "expectations.device-serial-number",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ]
+        }
+      },
+      {
+        "id": "rd-02-capabilities-runtime-reported",
+        "name": "The device reports at least one supported runtime",
+        "crIds": [
+          "MARGO-DEV-MGMT-024",
+          "MARGO-DEV-DEVREQ-005"
+        ],
+        "observe": {
+          "method": "PUT",
+          "path_regex": "^/api/v1/capabilities/[^/]+$",
+          "status": [
+            200,
+            201,
+            422
+          ],
+          "within_seconds": 60,
+          "check": [
+            {
+              "field": "expectations.device-runtime-at-least-one",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ],
+          "where": [
+            {
+              "field": "gateway.role",
+              "operation": "one_of",
+              "value": [
+                "device",
+                "hosting"
+              ]
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "no capabilities report from a device that hosts workloads: the device is a see-thru gateway that hosts no workloads (this rule applies to workload-hosting devices only), or it sent no capabilities report in this run (a device reports them when it starts)"
+        }
+      },
+      {
+        "id": "rd-02-capabilities-cpu-cores",
+        "name": "Each cpus entry includes cores",
+        "crIds": [
+          "MARGO-DEV-MGMT-027"
+        ],
+        "observe": {
+          "method": "PUT",
+          "path_regex": "^/api/v1/capabilities/[^/]+$",
+          "status": [
+            200,
+            201,
+            422
+          ],
+          "within_seconds": 5,
+          "check": [
+            {
+              "field": "expectations.device-cpu-cores",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ],
+          "where": [
+            {
+              "field": "expectations.device-cpu-cores",
+              "operation": "exists"
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "the device reports no cpus"
+        }
+      },
+      {
+        "id": "rd-02-capabilities-peripheral-type",
+        "name": "Each peripherals entry includes type",
+        "crIds": [
+          "MARGO-DEV-MGMT-029"
+        ],
+        "observe": {
+          "method": "PUT",
+          "path_regex": "^/api/v1/capabilities/[^/]+$",
+          "status": [
+            200,
+            201,
+            422
+          ],
+          "within_seconds": 5,
+          "check": [
+            {
+              "field": "expectations.device-peripheral-type",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ],
+          "where": [
+            {
+              "field": "expectations.device-peripheral-type",
+              "operation": "exists"
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "the device reports no peripherals"
+        }
+      },
+      {
+        "id": "rd-02-capabilities-interface-type",
+        "name": "Each interfaces entry includes type",
+        "crIds": [
+          "MARGO-DEV-MGMT-030"
+        ],
+        "observe": {
+          "method": "PUT",
+          "path_regex": "^/api/v1/capabilities/[^/]+$",
+          "status": [
+            200,
+            201,
+            422
+          ],
+          "within_seconds": 5,
+          "check": [
+            {
+              "field": "expectations.device-interface-type",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ],
+          "where": [
+            {
+              "field": "expectations.device-interface-type",
+              "operation": "exists"
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "the device reports no interfaces"
+        }
+      },
+      {
+        "id": "rd-02-capabilities-label-values",
+        "name": "Each label value is a string, number, boolean, array of strings or array of numbers",
+        "crIds": [
+          "MARGO-DEV-MGMT-020"
+        ],
+        "observe": {
+          "method": "PUT",
+          "path_regex": "^/api/v1/capabilities/[^/]+$",
+          "status": [
+            200,
+            201,
+            422
+          ],
+          "within_seconds": 5,
+          "check": [
+            {
+              "field": "expectations.device-label-values",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ],
+          "where": [
+            {
+              "field": "expectations.device-label-values",
+              "operation": "exists"
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "the device reports no labels"
+        }
+      },
+      {
+        "id": "rd-02-capabilities-custom-runtime-labels",
+        "name": "A device reporting the custom runtime reports labels for eligibility rules",
+        "crIds": [
+          "MARGO-DEV-MGMT-035",
+          "MARGO-DEV-EXT-001"
+        ],
+        "observe": {
+          "method": "PUT",
+          "path_regex": "^/api/v1/capabilities/[^/]+$",
+          "status": [
+            200,
+            201,
+            422
+          ],
+          "within_seconds": 5,
+          "check": [
+            {
+              "field": "expectations.device-custom-runtime-labels",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ],
+          "where": [
+            {
+              "field": "expectations.device-custom-runtime-labels",
+              "operation": "exists"
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "the device does not report the custom runtime"
+        }
+      },
+      {
+        "id": "rd-02-capabilities-custom-deployment-type-labels",
+        "name": "A device reporting the custom deployment type reports labels for eligibility rules",
+        "crIds": [
+          "MARGO-DEV-MGMT-035",
+          "MARGO-DEV-EXT-001"
+        ],
+        "observe": {
+          "method": "PUT",
+          "path_regex": "^/api/v1/capabilities/[^/]+$",
+          "status": [
+            200,
+            201,
+            422
+          ],
+          "within_seconds": 5,
+          "check": [
+            {
+              "field": "expectations.device-custom-deployment-type-labels",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ],
+          "where": [
+            {
+              "field": "expectations.device-custom-deployment-type-labels",
+              "operation": "exists"
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "the device does not report the custom deployment type"
+        }
+      },
+      {
+        "id": "rd-02-capabilities-extension-name",
+        "name": "A specification extension at the capabilities root is named x-<unique-name>-extensions",
+        "crIds": [
+          "MARGO-DEV-EXT-003"
+        ],
+        "observe": {
+          "method": "PUT",
+          "path_regex": "^/api/v1/capabilities/[^/]+$",
+          "status": [
+            200,
+            201,
+            422
+          ],
+          "within_seconds": 5,
+          "check": [
+            {
+              "field": "expectations.device-extension-name",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ],
+          "where": [
+            {
+              "field": "expectations.device-extension-name",
+              "operation": "exists"
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "the device reports no specification extension"
+        }
+      },
+      {
+        "id": "rd-02-capabilities-extension-value",
+        "name": "A specification extension at the capabilities root has an object as its value",
+        "crIds": [
+          "MARGO-DEV-EXT-004"
+        ],
+        "observe": {
+          "method": "PUT",
+          "path_regex": "^/api/v1/capabilities/[^/]+$",
+          "status": [
+            200,
+            201,
+            422
+          ],
+          "within_seconds": 5,
+          "check": [
+            {
+              "field": "expectations.device-extension-value",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ],
+          "where": [
+            {
+              "field": "expectations.device-extension-value",
+              "operation": "exists"
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "the device reports no specification extension"
+        }
+      },
+      {
+        "id": "rd-02-capabilities-extension-at-root",
+        "name": "Specification extensions in the capabilities document are at its root",
+        "crIds": [
+          "MARGO-DEV-MGMT-036"
+        ],
+        "observe": {
+          "method": "PUT",
+          "path_regex": "^/api/v1/capabilities/.+$",
+          "status": [
+            200,
+            201,
+            422
+          ],
+          "within_seconds": 5,
+          "check": [
+            {
+              "field": "expectations.device-extension-at-root",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ],
+          "where": [
+            {
+              "field": "expectations.device-extension-at-root",
+              "operation": "exists"
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "the device reports no specification extension"
+        }
+      },
+      {
+        "id": "rd-02-capabilities-gateway-order",
+        "name": "See-thru gateway: each child device is reported in its own call, after the gateway itself",
+        "crIds": [
+          "MARGO-DEV-MGMT-031",
+          "MARGO-DEV-MGMT-032"
+        ],
+        "observe": {
+          "method": "PUT",
+          "path_regex": "^/api/v1/capabilities/[^/]+/.+$",
+          "status": [
+            200,
+            201
+          ],
+          "within_seconds": 5,
+          "check": [],
+          "if_absent": "skip",
+          "skip_reason": "the device reports no child device (it is not a see-thru gateway)"
+        }
+      },
+      {
+        "id": "rd-02-capabilities-gateway-omits",
+        "name": "See-thru gateway that hosts no workloads: it omits the workload-hosting fields and otelCollector",
+        "crIds": [
+          "MARGO-DEV-MGMT-026"
+        ],
+        "observe": {
+          "method": "PUT",
+          "path_regex": "^/api/v1/capabilities/.+$",
+          "status": [
+            200,
+            201,
+            422
+          ],
+          "within_seconds": 5,
+          "check": [
+            {
+              "field": "gateway.omits_workload_fields",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ],
+          "where": [
+            {
+              "field": "gateway.role",
+              "operation": "equals",
+              "value": "non-hosting"
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "the device is not a see-thru gateway that hosts no workloads (no child device reported, or it reports workload-hosting fields)"
+        }
+      },
+      {
+        "id": "rd-02-capabilities-gateway-identity-only",
+        "name": "See-thru gateway that hosts no workloads: it reports only the required identity fields",
+        "crIds": [
+          "MARGO-DEV-MGMT-033"
+        ],
+        "observe": {
+          "method": "PUT",
+          "path_regex": "^/api/v1/capabilities/.+$",
+          "status": [
+            200,
+            201,
+            422
+          ],
+          "within_seconds": 5,
+          "check": [
+            {
+              "field": "gateway.only_identity_fields",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ],
+          "where": [
+            {
+              "field": "gateway.role",
+              "operation": "equals",
+              "value": "non-hosting"
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "the device is not a see-thru gateway that hosts no workloads (no child device reported, or it reports workload-hosting fields)"
+        }
+      },
+      {
+        "id": "rd-02-capabilities-gateway-hosting",
+        "name": "See-thru gateway that hosts workloads: it reports all workload-hosting fields, with at least one supported runtime and deployment type",
+        "crIds": [
+          "MARGO-DEV-MGMT-034"
+        ],
+        "observe": {
+          "method": "PUT",
+          "path_regex": "^/api/v1/capabilities/.+$",
+          "status": [
+            200,
+            201,
+            422
+          ],
+          "within_seconds": 5,
+          "check": [
+            {
+              "field": "gateway.hosting_complete",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ],
+          "where": [
+            {
+              "field": "gateway.role",
+              "operation": "equals",
+              "value": "hosting"
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "the device is not a see-thru gateway that reports workload-hosting fields (no child device reported, or it reports none)"
         }
       }
     ]
@@ -252,13 +853,30 @@
   {
     "id": "rd-03-desired-state",
     "name": "Real device \u2014 desired state, fetch and status",
-    "description": "The device reads its desired-state manifest, fetches the bundle or the deployment it lists by digest, reports the status of the deployment with the manifest version it adopted, and re-reads with the ETag of that manifest.",
+    "description": "The device reads its desired-state manifest, fetches the bundle or the deployment it lists by digest, reports the status of the deployment with the manifest version it adopted, and re-reads with the ETag of that manifest. The mock WFM first publishes a new desired state with one more deployment, so a device that already holds the current manifest still has content to fetch, and withdraws it again at the end.",
     "crIds": [
-      "MARGO-DEV-MANAGEMENTINTERFACE-007",
-      "MARGO-DEV-MANAGEMENTINTERFACE-015",
-      "MARGO-DEV-MANAGEMENTINTERFACE-016",
-      "MARGO-DEV-MANAGEMENTINTERFACE-019",
-      "MARGO-DEV-MANAGEMENTINTERFACE-RC3-002"
+      "MARGO-DEV-MGMT-001",
+      "MARGO-DEV-MGMT-049",
+      "MARGO-DEV-MGMT-059",
+      "MARGO-DEV-MGMT-062",
+      "MARGO-DEV-MGMT-066",
+      "MARGO-DEV-MGMT-067",
+      "MARGO-DEV-MGMT-068",
+      "MARGO-DEV-MGMT-070",
+      "MARGO-DEV-MGMT-071",
+      "MARGO-DEV-MGMT-072",
+      "MARGO-DEV-MGMT-073",
+      "MARGO-DEV-MGMT-074",
+      "MARGO-DEV-MGMT-076",
+      "MARGO-DEV-MGMT-077",
+      "MARGO-DEV-MGMT-078",
+      "MARGO-DEV-MGMT-079",
+      "MARGO-DEV-MGMT-080",
+      "MARGO-DEV-MGMT-081",
+      "MARGO-DEV-MGMT-082",
+      "MARGO-DEV-MGMT-083",
+      "MARGO-DEV-MGMT-084",
+      "MARGO-DEV-MGMT-086"
     ],
     "steps": [
       {
@@ -285,10 +903,34 @@
         }
       },
       {
+        "id": "rd-03-desired-state-publish",
+        "name": "Mock WFM: publish a new desired state with deployment 5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e01, so the device has content to fetch",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/deployments?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "deploymentIds": [
+            "a3e2f5dc-912e-494f-8395-52cf3769bc06",
+            "5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e01"
+          ]
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "manifestVersion",
+            "operation": "is_number"
+          }
+        ],
+        "extract_context": {
+          "publishedVersion": "manifestVersion"
+        }
+      },
+      {
         "id": "rd-03-desired-state-read",
         "name": "The device reads the desired-state manifest",
         "crIds": [
-          "MARGO-DEV-MANAGEMENTINTERFACE-016"
+          "MARGO-DEV-MGMT-001"
         ],
         "observe": {
           "method": "GET",
@@ -301,11 +943,33 @@
         }
       },
       {
+        "id": "rd-03-desired-state-accept",
+        "name": "The device requests the manifest with Accept: application/vnd.margo.manifest.v1+json",
+        "crIds": [
+          "MARGO-DEV-MGMT-062"
+        ],
+        "observe": {
+          "method": "GET",
+          "path_regex": "^/api/v1/deployments$",
+          "status": [
+            200,
+            304
+          ],
+          "check": [
+            {
+              "field": "headers.Accept",
+              "operation": "contains",
+              "value": "application/vnd.margo.manifest.v1+json"
+            }
+          ],
+          "within_seconds": 180
+        }
+      },
+      {
         "id": "rd-03-desired-state-fetch",
         "name": "The device fetches the bundle or a deployment by its digest",
         "crIds": [
-          "MARGO-DEV-MANAGEMENTINTERFACE-016",
-          "MARGO-DEV-MANAGEMENTINTERFACE-019"
+          "MARGO-DEV-MGMT-001"
         ],
         "observe": {
           "method": "GET",
@@ -318,12 +982,33 @@
         }
       },
       {
+        "id": "rd-03-desired-state-digest-exact",
+        "name": "The device fetches by the digest exactly as the manifest gives it (no prefix, suffix or whitespace)",
+        "crIds": [
+          "MARGO-DEV-MGMT-059"
+        ],
+        "observe": {
+          "method": "GET",
+          "path_regex": "^/api/v1/(bundles|deployments/[^/]+)/",
+          "status": [
+            200,
+            304
+          ],
+          "check": [
+            {
+              "field": "path",
+              "operation": "matches_regex",
+              "value": "^/api/v1/(bundles|deployments/[0-9a-fA-F-]+)/sha256:[0-9a-f]{64}$"
+            }
+          ],
+          "within_seconds": 240
+        }
+      },
+      {
         "id": "rd-03-desired-state-status",
         "name": "The device reports the deployment status and the report passes the mock WFM's validation",
         "crIds": [
-          "MARGO-DEV-MANAGEMENTINTERFACE-007",
-          "MARGO-DEV-MANAGEMENTINTERFACE-016",
-          "MARGO-DEV-MANAGEMENTINTERFACE-RC3-002"
+          "MARGO-DEV-MGMT-066"
         ],
         "observe": {
           "method": "POST",
@@ -336,10 +1021,516 @@
         }
       },
       {
+        "id": "rd-03-desired-state-status-route-uuid",
+        "name": "The status route carries the deployment UUID",
+        "crIds": [
+          "MARGO-DEV-MGMT-067"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/api/v1/deployments/[^/]+/status$",
+          "status": [
+            200,
+            201,
+            422
+          ],
+          "within_seconds": 30,
+          "check": [
+            {
+              "field": "path",
+              "operation": "matches_regex",
+              "value": "^/api/v1/deployments/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/status$"
+            }
+          ]
+        }
+      },
+      {
+        "id": "rd-03-desired-state-status-deployment-id",
+        "name": "The status report includes deploymentId",
+        "crIds": [
+          "MARGO-DEV-MGMT-068"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/api/v1/deployments/[^/]+/status$",
+          "status": [
+            200,
+            201,
+            422
+          ],
+          "within_seconds": 30,
+          "check": [
+            {
+              "field": "expectations.status-deployment-id",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ]
+        }
+      },
+      {
+        "id": "rd-03-desired-state-status-adopted-version",
+        "name": "The status report includes adoptedManifestVersion",
+        "crIds": [
+          "MARGO-DEV-MGMT-070"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/api/v1/deployments/[^/]+/status$",
+          "status": [
+            200,
+            201,
+            422
+          ],
+          "within_seconds": 30,
+          "check": [
+            {
+              "field": "expectations.status-adopted-manifest-version",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ]
+        }
+      },
+      {
+        "id": "rd-03-desired-state-status-status",
+        "name": "The status report includes status",
+        "crIds": [
+          "MARGO-DEV-MGMT-071"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/api/v1/deployments/[^/]+/status$",
+          "status": [
+            200,
+            201,
+            422
+          ],
+          "within_seconds": 30,
+          "check": [
+            {
+              "field": "expectations.status-status",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ]
+        }
+      },
+      {
+        "id": "rd-03-desired-state-status-components",
+        "name": "The status report includes components",
+        "crIds": [
+          "MARGO-DEV-MGMT-072"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/api/v1/deployments/[^/]+/status$",
+          "status": [
+            200,
+            201,
+            422
+          ],
+          "within_seconds": 30,
+          "check": [
+            {
+              "field": "expectations.status-components",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ]
+        }
+      },
+      {
+        "id": "rd-03-desired-state-status-state",
+        "name": "status includes state",
+        "crIds": [
+          "MARGO-DEV-MGMT-073"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/api/v1/deployments/[^/]+/status$",
+          "status": [
+            200,
+            201,
+            422
+          ],
+          "within_seconds": 30,
+          "check": [
+            {
+              "field": "expectations.status-state",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ]
+        }
+      },
+      {
+        "id": "rd-03-desired-state-status-state-value",
+        "name": "status.state is one of pending, installing, installed, removing, removed, failed",
+        "crIds": [
+          "MARGO-DEV-MGMT-074"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/api/v1/deployments/[^/]+/status$",
+          "status": [
+            200,
+            201,
+            422
+          ],
+          "within_seconds": 5,
+          "check": [
+            {
+              "field": "expectations.status-state-value",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ],
+          "where": [
+            {
+              "field": "expectations.status-state-value",
+              "operation": "exists"
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "the status report has no status.state"
+        }
+      },
+      {
+        "id": "rd-03-desired-state-status-component-name",
+        "name": "Each components entry includes name",
+        "crIds": [
+          "MARGO-DEV-MGMT-076"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/api/v1/deployments/[^/]+/status$",
+          "status": [
+            200,
+            201,
+            422
+          ],
+          "within_seconds": 5,
+          "check": [
+            {
+              "field": "expectations.status-component-name",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ],
+          "where": [
+            {
+              "field": "expectations.status-component-name",
+              "operation": "exists"
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "the status report has no components array"
+        }
+      },
+      {
+        "id": "rd-03-desired-state-status-component-state",
+        "name": "Each components entry includes state",
+        "crIds": [
+          "MARGO-DEV-MGMT-077"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/api/v1/deployments/[^/]+/status$",
+          "status": [
+            200,
+            201,
+            422
+          ],
+          "within_seconds": 5,
+          "check": [
+            {
+              "field": "expectations.status-component-state",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ],
+          "where": [
+            {
+              "field": "expectations.status-component-state",
+              "operation": "exists"
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "the status report has no components array"
+        }
+      },
+      {
+        "id": "rd-03-desired-state-status-component-state-value",
+        "name": "Each components[].state is one of pending, installing, installed, removing, removed, failed",
+        "crIds": [
+          "MARGO-DEV-MGMT-078"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/api/v1/deployments/[^/]+/status$",
+          "status": [
+            200,
+            201,
+            422
+          ],
+          "within_seconds": 5,
+          "check": [
+            {
+              "field": "expectations.status-component-state-value",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ],
+          "where": [
+            {
+              "field": "expectations.status-component-state-value",
+              "operation": "exists"
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "the status report has no components array"
+        }
+      },
+      {
+        "id": "rd-03-desired-state-status-components-match",
+        "name": "components has one entry for each component of the ApplicationDeployment",
+        "crIds": [
+          "MARGO-DEV-MGMT-079"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/api/v1/deployments/[^/]+/status$",
+          "status": [
+            200,
+            201,
+            422
+          ],
+          "within_seconds": 5,
+          "check": [
+            {
+              "field": "expectations.status-components-match-deployment",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ],
+          "where": [
+            {
+              "field": "expectations.status-components-match-deployment",
+              "operation": "exists"
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "no status report for a deployment the mock WFM served"
+        }
+      },
+      {
+        "id": "rd-03-desired-state-status-error-fields",
+        "name": "status.error includes code, source and message",
+        "crIds": [
+          "MARGO-DEV-MGMT-080"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/api/v1/deployments/[^/]+/status$",
+          "status": [
+            200,
+            201,
+            422
+          ],
+          "within_seconds": 5,
+          "check": [
+            {
+              "field": "expectations.status-error-code",
+              "operation": "equals",
+              "value": "pass"
+            },
+            {
+              "field": "expectations.status-error-source",
+              "operation": "equals",
+              "value": "pass"
+            },
+            {
+              "field": "expectations.status-error-message",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ],
+          "where": [
+            {
+              "field": "expectations.status-error-code",
+              "operation": "exists"
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "the device reported no status.error"
+        }
+      },
+      {
+        "id": "rd-03-desired-state-status-error-source",
+        "name": "status.error.source is the metadata.name of the deployment",
+        "crIds": [
+          "MARGO-DEV-MGMT-082"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/api/v1/deployments/[^/]+/status$",
+          "status": [
+            200,
+            201,
+            422
+          ],
+          "within_seconds": 5,
+          "check": [
+            {
+              "field": "expectations.status-error-source-deployment-name",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ],
+          "where": [
+            {
+              "field": "expectations.status-error-source-deployment-name",
+              "operation": "exists"
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "the device reported no status.error.source"
+        }
+      },
+      {
+        "id": "rd-03-desired-state-status-component-error-source",
+        "name": "Each components[].error.source is the name of that component",
+        "crIds": [
+          "MARGO-DEV-MGMT-083"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/api/v1/deployments/[^/]+/status$",
+          "status": [
+            200,
+            201,
+            422
+          ],
+          "within_seconds": 60,
+          "check": [
+            {
+              "field": "expectations.status-component-error-source-name",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ],
+          "where": [
+            {
+              "field": "expectations.status-component-error-source-name",
+              "operation": "exists"
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "the device reported no component error (or only gateway errors 101-103)"
+        }
+      },
+      {
+        "id": "rd-03-desired-state-gateway-error-source",
+        "name": "See-thru gateway: an error that names a gateway as its source names it with its full hierarchy",
+        "crIds": [
+          "MARGO-DEV-MGMT-081"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/api/v1/deployments/[^/]+/status$",
+          "status": [
+            200,
+            201,
+            422
+          ],
+          "within_seconds": 60,
+          "check": [
+            {
+              "field": "gateway_status.error_source",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ],
+          "where": [
+            {
+              "field": "gateway_status.error_source",
+              "operation": "exists"
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "no error that names a see-thru gateway as its source was reported (the device reports no child device, or its errors name the deployment, a component or a child device)"
+        }
+      },
+      {
+        "id": "rd-03-desired-state-gateway-reserved-source",
+        "name": "See-thru gateway: an error with a reserved gateway code (101, 102, 103) names the gateway id with its full hierarchy as its source",
+        "crIds": [
+          "MARGO-DEV-MGMT-084"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/api/v1/deployments/[^/]+/status$",
+          "status": [
+            200,
+            201,
+            422
+          ],
+          "within_seconds": 60,
+          "check": [
+            {
+              "field": "gateway_status.reserved_source",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ],
+          "where": [
+            {
+              "field": "gateway_status.reserved_source",
+              "operation": "exists"
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "no error with a reserved gateway code (101, 102, 103) was reported by a see-thru gateway"
+        }
+      },
+      {
+        "id": "rd-03-desired-state-status-adopted-version-holds",
+        "name": "adoptedManifestVersion is a manifest version the WFM served that holds the deployment",
+        "crIds": [
+          "MARGO-DEV-MGMT-086"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/api/v1/deployments/[^/]+/status$",
+          "status": [
+            200,
+            201,
+            422
+          ],
+          "within_seconds": 60,
+          "check": [
+            {
+              "field": "expectations.status-adopted-version-holds-deployment",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ],
+          "where": [
+            {
+              "field": "expectations.status-adopted-version-holds-deployment",
+              "operation": "exists"
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "the device reported no status for a manifest version the mock WFM served since it started"
+        }
+      },
+      {
         "id": "rd-03-desired-state-etag",
         "name": "The device re-reads the manifest with the ETag of the manifest it adopted (304 Not Modified)",
         "crIds": [
-          "MARGO-DEV-MANAGEMENTINTERFACE-015"
+          "MARGO-DEV-MGMT-049"
         ],
         "observe": {
           "method": "GET",
@@ -356,6 +1547,48 @@
           ],
           "within_seconds": 240
         }
+      },
+      {
+        "id": "rd-03-desired-state-restore",
+        "name": "Mock WFM: withdraw deployment 5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e01 again",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/deployments?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "deploymentIds": [
+            "a3e2f5dc-912e-494f-8395-52cf3769bc06"
+          ]
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "manifestVersion",
+            "operation": "is_number"
+          }
+        ],
+        "extract_context": {
+          "restoredVersion": "manifestVersion"
+        }
+      },
+      {
+        "id": "rd-03-desired-state-restored",
+        "name": "The device reads the restored manifest",
+        "observe": {
+          "method": "GET",
+          "path_regex": "^/api/v1/deployments$",
+          "status": [
+            200
+          ],
+          "within_seconds": 240,
+          "where": [
+            {
+              "field": "response.manifestVersion",
+              "operation": "equals",
+              "value": "{restoredVersion}"
+            }
+          ]
+        }
       }
     ]
   },
@@ -364,9 +1597,10 @@
     "name": "Real device \u2014 a deployment is added and withdrawn",
     "description": "The mock WFM adds a deployment to the desired state and later withdraws it. The device reads each new manifest and reports the status of that deployment after each change.",
     "crIds": [
-      "MARGO-DEV-MANAGEMENTINTERFACE-007",
-      "MARGO-DEV-MANAGEMENTINTERFACE-016",
-      "MARGO-DEV-MANAGEMENTINTERFACE-RC3-002"
+      "MARGO-DEV-MGMT-001",
+      "MARGO-DEV-MGMT-040",
+      "MARGO-DEV-MGMT-085",
+      "MARGO-DEV-MGMT-086"
     ],
     "steps": [
       {
@@ -420,7 +1654,7 @@
         "id": "rd-04-deployment-lifecycle-read",
         "name": "The device reads the new manifest",
         "crIds": [
-          "MARGO-DEV-MANAGEMENTINTERFACE-016"
+          "MARGO-DEV-MGMT-001"
         ],
         "observe": {
           "method": "GET",
@@ -442,8 +1676,8 @@
         "id": "rd-04-deployment-lifecycle-status",
         "name": "The device reports status for the added deployment with the new manifest version",
         "crIds": [
-          "MARGO-DEV-MANAGEMENTINTERFACE-007",
-          "MARGO-DEV-MANAGEMENTINTERFACE-RC3-002"
+          "MARGO-DEV-MGMT-040",
+          "MARGO-DEV-MGMT-085"
         ],
         "observe": {
           "method": "POST",
@@ -489,7 +1723,7 @@
         "id": "rd-04-deployment-lifecycle-removed",
         "name": "The device reports the withdrawn deployment as removing or removed",
         "crIds": [
-          "MARGO-DEV-MANAGEMENTINTERFACE-007"
+          "MARGO-DEV-MGMT-040"
         ],
         "observe": {
           "method": "POST",
@@ -509,6 +1743,1010 @@
               ]
             }
           ]
+        }
+      },
+      {
+        "id": "rd-04-deployment-lifecycle-removed-version",
+        "name": "The removal is reported with a manifest version that no longer holds the deployment",
+        "crIds": [
+          "MARGO-DEV-MGMT-086"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/api/v1/deployments/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e01/status$",
+          "status": [
+            200,
+            201,
+            422
+          ],
+          "within_seconds": 60,
+          "check": [
+            {
+              "field": "expectations.status-adopted-version-without-deployment",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ],
+          "where": [
+            {
+              "field": "expectations.status-adopted-version-without-deployment",
+              "operation": "exists"
+            }
+          ],
+          "if_absent": "skip",
+          "skip_reason": "the device reported no removing or removed status for a manifest version the mock WFM served since it started"
+        }
+      }
+    ]
+  },
+  {
+    "id": "rd-16-unknown-extensions",
+    "name": "Real device \u2014 unknown specification extensions in a deployment are ignored",
+    "description": "The mock WFM assigns a deployment whose ApplicationDeployment carries an x-ctt-unknown-extensions property at spec, deploymentProfile and component level. No device knows this extension. The device must ignore it, import the deployment and report its status. The deployment is otherwise the default one; whether it reaches installed depends on the sample repository the device can pull.",
+    "crIds": [
+      "MARGO-DEV-EXT-002",
+      "MARGO-DEV-EXT-005",
+      "MARGO-DEV-MGMT-053",
+      "MARGO-DEV-MGMT-054",
+      "MARGO-DEV-MGMT-060",
+      "MARGO-DEV-MGMT-061"
+    ],
+    "steps": [
+      {
+        "id": "rd-16-unknown-extensions-connected",
+        "name": "The device is connected to the mock WFM",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304,
+            400,
+            403,
+            404,
+            406,
+            422
+          ],
+          "within_seconds": 120
+        },
+        "extract_context": {
+          "deviceClient": "client",
+          "deviceCert": "cert.sha256"
+        }
+      },
+      {
+        "id": "rd-16-unknown-extensions-arm",
+        "name": "Mock WFM: assign deployment 5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e08 whose ApplicationDeployment carries unknown specification extensions",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/deployments?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "deploymentIds": [
+            "a3e2f5dc-912e-494f-8395-52cf3769bc06",
+            "5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e08"
+          ]
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "manifestVersion",
+            "operation": "is_number"
+          }
+        ],
+        "extract_context": {
+          "newVersion": "manifestVersion"
+        }
+      },
+      {
+        "id": "rd-16-unknown-extensions-accepted",
+        "name": "The device imports the deployment with unknown extensions and reports its status",
+        "crIds": [
+          "MARGO-DEV-MGMT-053",
+          "MARGO-DEV-MGMT-054",
+          "MARGO-DEV-MGMT-060",
+          "MARGO-DEV-MGMT-061",
+          "MARGO-DEV-EXT-002",
+          "MARGO-DEV-EXT-005"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/api/v1/deployments/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e08/status$",
+          "status": [
+            200,
+            201
+          ],
+          "within_seconds": 300
+        }
+      },
+      {
+        "id": "rd-16-unknown-extensions-restore",
+        "name": "Mock WFM: restore the default desired state",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/deployments?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "deploymentIds": [
+            "a3e2f5dc-912e-494f-8395-52cf3769bc06"
+          ]
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "manifestVersion",
+            "operation": "is_number"
+          }
+        ],
+        "extract_context": {
+          "newVersion": "manifestVersion"
+        }
+      }
+    ]
+  },
+  {
+    "id": "rd-17-eligibility",
+    "name": "Real device \u2014 a deployment whose eligibility rules the device does not meet is not deployed",
+    "description": "The mock WFM assigns a deployment whose deviceConstraints.eligibilityRules require the label ctt.margo.org/no-device-reports-this-label, which no device reports. The device must evaluate the rule before deploying and must not deploy the workload: it must not report installing or installed for it. Judged only when the device reports installing or installed for a deployment at all; a device that reports only pending or failed gives no evidence either way.",
+    "crIds": [
+      "MARGO-DEV-MGMT-051"
+    ],
+    "steps": [
+      {
+        "id": "rd-17-eligibility-connected",
+        "name": "The device is connected to the mock WFM",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304,
+            400,
+            403,
+            404,
+            406,
+            422
+          ],
+          "within_seconds": 120
+        },
+        "extract_context": {
+          "deviceClient": "client",
+          "deviceCert": "cert.sha256"
+        }
+      },
+      {
+        "id": "rd-17-eligibility-arm",
+        "name": "Mock WFM: assign deployment 5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e09 whose eligibility rules the device does not meet",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/deployments?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "deploymentIds": [
+            "a3e2f5dc-912e-494f-8395-52cf3769bc06",
+            "5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e09"
+          ]
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "manifestVersion",
+            "operation": "is_number"
+          }
+        ],
+        "extract_context": {
+          "newVersion": "manifestVersion"
+        }
+      },
+      {
+        "id": "rd-17-eligibility-not-deployed",
+        "name": "The device does not deploy the workload (no installing or installed status for it)",
+        "crIds": [
+          "MARGO-DEV-MGMT-051"
+        ],
+        "observe": {
+          "expect": "absent",
+          "method": "POST",
+          "path_regex": "^/api/v1/deployments/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e09/status$",
+          "where": [
+            {
+              "field": "body.status.state",
+              "operation": "one_of",
+              "value": [
+                "installing",
+                "installed"
+              ]
+            }
+          ],
+          "only_if": {
+            "method": "POST",
+            "path_regex": "^/api/v1/deployments/[^/]+/status$",
+            "where": [
+              {
+                "field": "body.status.state",
+                "operation": "one_of",
+                "value": [
+                  "installing",
+                  "installed"
+                ]
+              }
+            ]
+          },
+          "only_if_reason": "the device reported no deployment as installing or installed in this window, so whether it deployed the ineligible one cannot be seen",
+          "after_polls": 2,
+          "within_seconds": 300,
+          "settle_seconds": 30
+        }
+      },
+      {
+        "id": "rd-17-eligibility-restore",
+        "name": "Mock WFM: restore the default desired state",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/deployments?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "deploymentIds": [
+            "a3e2f5dc-912e-494f-8395-52cf3769bc06"
+          ]
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "manifestVersion",
+            "operation": "is_number"
+          }
+        ],
+        "extract_context": {
+          "newVersion": "manifestVersion"
+        }
+      }
+    ]
+  },
+  {
+    "id": "rd-26-retry-after",
+    "name": "Real device \u2014 Retry-After is respected",
+    "description": "The mock WFM answers the device's next manifest request 503 Service Unavailable with Retry-After: 40 (retryable: true, backoffStrategy: exponential), then answers normally again. The device must not send the request again before 40 seconds have passed.",
+    "crIds": [
+      "MARGO-DEV-MGMT-005",
+      "MARGO-DEV-MGMT-013"
+    ],
+    "steps": [
+      {
+        "id": "rd-26-retry-after-connected",
+        "name": "The device is connected to the mock WFM",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304,
+            400,
+            403,
+            404,
+            406,
+            422
+          ],
+          "within_seconds": 120
+        },
+        "extract_context": {
+          "deviceClient": "client",
+          "deviceCert": "cert.sha256"
+        }
+      },
+      {
+        "id": "rd-26-retry-after-fault",
+        "name": "Mock WFM: answer the next manifest request 503 with Retry-After: 40",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/fault?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "route": "deployments",
+          "status": 503,
+          "retryAfter": 40,
+          "count": 1
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "count",
+            "operation": "is_number"
+          }
+        ]
+      },
+      {
+        "id": "rd-26-retry-after-answered",
+        "name": "The device's manifest request is answered 503 with Retry-After: 40",
+        "observe": {
+          "method": "GET",
+          "path_regex": "^/api/v1/deployments$",
+          "status": [
+            503
+          ],
+          "within_seconds": 120,
+          "where": [
+            {
+              "field": "status",
+              "operation": "equals",
+              "value": 503
+            }
+          ]
+        }
+      },
+      {
+        "id": "rd-26-retry-after-respected",
+        "name": "The device does not request the manifest again before Retry-After elapses",
+        "crIds": [
+          "MARGO-DEV-MGMT-005",
+          "MARGO-DEV-MGMT-013"
+        ],
+        "observe": {
+          "method": "GET",
+          "path_regex": "^/api/v1/deployments$",
+          "status": [
+            200,
+            304,
+            503
+          ],
+          "within_seconds": 120,
+          "where": [
+            {
+              "field": "retry.retry-after-respected",
+              "operation": "exists"
+            }
+          ],
+          "check": [
+            {
+              "field": "retry.retry-after-respected",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "rd-27-backoff",
+    "name": "Real device \u2014 exponential backoff is applied",
+    "description": "The mock WFM answers the device's next four manifest requests 503 Service Unavailable with Retry-After: 2, retryable: true and backoffStrategy: exponential. Each wait before the next retry must be longer than the wait before the previous one (at least 10% longer).",
+    "crIds": [
+      "MARGO-DEV-MGMT-007"
+    ],
+    "steps": [
+      {
+        "id": "rd-27-backoff-connected",
+        "name": "The device is connected to the mock WFM",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304,
+            400,
+            403,
+            404,
+            406,
+            422
+          ],
+          "within_seconds": 120
+        },
+        "extract_context": {
+          "deviceClient": "client",
+          "deviceCert": "cert.sha256"
+        }
+      },
+      {
+        "id": "rd-27-backoff-fault",
+        "name": "Mock WFM: answer the next four manifest requests 503 with Retry-After: 2",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/fault?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "route": "deployments",
+          "status": 503,
+          "retryAfter": 2,
+          "count": 4
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "count",
+            "operation": "is_number"
+          }
+        ]
+      },
+      {
+        "id": "rd-27-backoff-answered",
+        "name": "The device's manifest request is answered 503 (backoffStrategy: exponential)",
+        "observe": {
+          "method": "GET",
+          "path_regex": "^/api/v1/deployments$",
+          "status": [
+            503
+          ],
+          "within_seconds": 120,
+          "where": [
+            {
+              "field": "status",
+              "operation": "equals",
+              "value": 503
+            }
+          ]
+        }
+      },
+      {
+        "id": "rd-27-backoff-backoff",
+        "name": "The device waits longer before each retry",
+        "crIds": [
+          "MARGO-DEV-MGMT-007"
+        ],
+        "observe": {
+          "method": "GET",
+          "path_regex": "^/api/v1/deployments$",
+          "status": [
+            200,
+            304,
+            503
+          ],
+          "within_seconds": 240,
+          "where": [
+            {
+              "field": "retry.backoff-applied",
+              "operation": "exists"
+            }
+          ],
+          "check": [
+            {
+              "field": "retry.backoff-applied",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "rd-28-retryable",
+    "name": "Real device \u2014 the retryable field decides whether a request is retried",
+    "description": "The mock WFM answers the first status report for a new deployment 400 Bad Request (retryable: false, backoffStrategy: none): the device must not send that same report again. It then answers the first status report for another new deployment 503 Service Unavailable with Retry-After: 5 (retryable: true): the device must retry it.",
+    "crIds": [
+      "MARGO-DEV-MGMT-005",
+      "MARGO-DEV-MGMT-006",
+      "MARGO-DEV-MGMT-013"
+    ],
+    "steps": [
+      {
+        "id": "rd-28-retryable-connected",
+        "name": "The device is connected to the mock WFM",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304,
+            400,
+            403,
+            404,
+            406,
+            422
+          ],
+          "within_seconds": 120
+        },
+        "extract_context": {
+          "deviceClient": "client",
+          "deviceCert": "cert.sha256"
+        }
+      },
+      {
+        "id": "rd-28-retryable-fault-not-retryable",
+        "name": "Mock WFM: answer the first status report for 5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e16 400 (retryable: false)",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/fault?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "route": "status",
+          "deploymentId": "5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e16",
+          "status": 400,
+          "count": 1
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "count",
+            "operation": "is_number"
+          }
+        ]
+      },
+      {
+        "id": "rd-28-retryable-arm-not-retryable",
+        "name": "Mock WFM: assign deployment 5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e16 (its first status report will be answered 400, retryable: false)",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/deployments?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "deploymentIds": [
+            "a3e2f5dc-912e-494f-8395-52cf3769bc06",
+            "5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e16"
+          ]
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "manifestVersion",
+            "operation": "is_number"
+          }
+        ],
+        "extract_context": {
+          "newVersion": "manifestVersion"
+        }
+      },
+      {
+        "id": "rd-28-retryable-answered-not-retryable",
+        "name": "The device's status report is answered 400 with retryable: false",
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/api/v1/deployments/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e16/status$",
+          "status": [
+            400
+          ],
+          "within_seconds": 300,
+          "where": [
+            {
+              "field": "status",
+              "operation": "equals",
+              "value": 400
+            }
+          ],
+          "if_absent": "skip_scenario",
+          "skip_reason": "the device sent no status report for the new deployment"
+        }
+      },
+      {
+        "id": "rd-28-retryable-not-resent",
+        "name": "The device does not send the same status report again after retryable: false",
+        "crIds": [
+          "MARGO-DEV-MGMT-006"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/api/v1/deployments/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e16/status$",
+          "expect": "absent",
+          "where": [
+            {
+              "field": "retry.not-retried",
+              "operation": "matches_regex",
+              "value": "^resent"
+            }
+          ],
+          "after_polls": 3,
+          "within_seconds": 300,
+          "settle_seconds": 20
+        }
+      },
+      {
+        "id": "rd-28-retryable-fault-retryable",
+        "name": "Mock WFM: answer the first status report for 5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e17 503 with Retry-After: 5 (retryable: true)",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/fault?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "route": "status",
+          "deploymentId": "5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e17",
+          "status": 503,
+          "retryAfter": 5,
+          "count": 1
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "count",
+            "operation": "is_number"
+          }
+        ]
+      },
+      {
+        "id": "rd-28-retryable-arm-retryable",
+        "name": "Mock WFM: assign deployment 5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e17 (its first status report will be answered 503, retryable: true)",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/deployments?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "deploymentIds": [
+            "a3e2f5dc-912e-494f-8395-52cf3769bc06",
+            "5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e17"
+          ]
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "manifestVersion",
+            "operation": "is_number"
+          }
+        ],
+        "extract_context": {
+          "newVersion": "manifestVersion"
+        }
+      },
+      {
+        "id": "rd-28-retryable-answered-retryable",
+        "name": "The device's status report is answered 503 with retryable: true",
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/api/v1/deployments/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e17/status$",
+          "status": [
+            503
+          ],
+          "within_seconds": 120,
+          "where": [
+            {
+              "field": "status",
+              "operation": "equals",
+              "value": 503
+            }
+          ],
+          "if_absent": "skip_scenario",
+          "skip_reason": "the device sent no status report for the new deployment"
+        }
+      },
+      {
+        "id": "rd-28-retryable-retried",
+        "name": "The device retries the status report after retryable: true",
+        "crIds": [
+          "MARGO-DEV-MGMT-006"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/api/v1/deployments/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e17/status$",
+          "status": [
+            200,
+            201
+          ],
+          "within_seconds": 180,
+          "where": [
+            {
+              "field": "retry.retry-after-respected",
+              "operation": "exists"
+            }
+          ]
+        }
+      },
+      {
+        "id": "rd-28-retryable-retry-waits",
+        "name": "The device retries the status report only after Retry-After elapses",
+        "crIds": [
+          "MARGO-DEV-MGMT-005",
+          "MARGO-DEV-MGMT-013"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/api/v1/deployments/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e17/status$",
+          "status": [
+            200,
+            201
+          ],
+          "within_seconds": 180,
+          "where": [
+            {
+              "field": "retry.retry-after-respected",
+              "operation": "exists"
+            }
+          ],
+          "check": [
+            {
+              "field": "retry.retry-after-respected",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ]
+        }
+      },
+      {
+        "id": "rd-28-retryable-restore",
+        "name": "Mock WFM: restore the default desired state",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/deployments?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "deploymentIds": [
+            "a3e2f5dc-912e-494f-8395-52cf3769bc06"
+          ]
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "manifestVersion",
+            "operation": "is_number"
+          }
+        ],
+        "extract_context": {
+          "newVersion": "manifestVersion"
+        }
+      }
+    ]
+  },
+  {
+    "id": "rd-34-unknown-problem-type",
+    "name": "Real device \u2014 an unknown problem type is handled by its status and never fetched",
+    "description": "The mock WFM answers the device's next manifest request 503 Service Unavailable (retryable: true, backoffStrategy: exponential, Retry-After: 5) with a vendor problem type the device cannot know: an absolute URI on the mock WFM. The device must go on handling the answer by its HTTP status (it requests the manifest again), and must never request the problem type URI. Only this vendor type URI is observable; fetching a Margo catalogue type URI would go to docs.margo.org.",
+    "crIds": [
+      "MARGO-DEV-MGMT-088",
+      "MARGO-DEV-MGMT-090"
+    ],
+    "steps": [
+      {
+        "id": "rd-34-unknown-problem-type-connected",
+        "name": "The device is connected to the mock WFM",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304,
+            400,
+            403,
+            404,
+            406,
+            422
+          ],
+          "within_seconds": 120
+        },
+        "extract_context": {
+          "deviceClient": "client",
+          "deviceCert": "cert.sha256"
+        }
+      },
+      {
+        "id": "rd-34-unknown-problem-type-fault",
+        "name": "Mock WFM: answer the next manifest request 503 with a vendor problem type",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/fault?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "route": "deployments",
+          "status": 503,
+          "retryAfter": 5,
+          "count": 1,
+          "vendorType": true
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "count",
+            "operation": "is_number"
+          }
+        ]
+      },
+      {
+        "id": "rd-34-unknown-problem-type-answered",
+        "name": "The device's manifest request is answered 503 with the vendor problem type",
+        "observe": {
+          "method": "GET",
+          "path_regex": "^/api/v1/deployments$",
+          "status": [
+            503
+          ],
+          "within_seconds": 120,
+          "where": [
+            {
+              "field": "status",
+              "operation": "equals",
+              "value": 503
+            }
+          ],
+          "mark_after": true
+        }
+      },
+      {
+        "id": "rd-34-unknown-problem-type-by-status",
+        "name": "The device goes on handling the answer by its status: it requests the manifest again",
+        "crIds": [
+          "MARGO-DEV-MGMT-090"
+        ],
+        "observe": {
+          "method": "GET",
+          "path_regex": "^/api/v1/deployments$",
+          "status": [
+            200,
+            304,
+            503
+          ],
+          "within_seconds": 120
+        }
+      },
+      {
+        "id": "rd-34-unknown-problem-type-not-fetched",
+        "name": "The device does not request the problem type URI (watched for 60 seconds after the answer)",
+        "crIds": [
+          "MARGO-DEV-MGMT-088"
+        ],
+        "observe": {
+          "expect": "absent",
+          "path_regex": "^/ctt/problem-types/",
+          "for_seconds": 60
+        }
+      }
+    ]
+  },
+  {
+    "id": "rd-35-gateway-placement",
+    "name": "Real device \u2014 a see-thru gateway reports the status of deployments for its child devices",
+    "description": "Applies only to a see-thru gateway, a device that reported a child device (deviceId {gateway}/{child}). The mock WFM assigns two deployments: one to the first child device the gateway reported ({gateway}/{child}) and one to any child device ({gateway}/*). The status for the first must include deviceId with the full device hierarchy. For the second, the gateway must place it on a child device (status deviceId {gateway}/{child}) or send error 103 Autonomous placement not supported. NOT RUN for a device that reported no child device.",
+    "crIds": [
+      "MARGO-DEV-MGMT-050",
+      "MARGO-DEV-MGMT-069"
+    ],
+    "steps": [
+      {
+        "id": "rd-35-gateway-placement-connected",
+        "name": "The device is connected to the mock WFM",
+        "observe": {
+          "path_regex": "^/api/v1/",
+          "status": [
+            200,
+            201,
+            204,
+            304,
+            400,
+            403,
+            404,
+            406,
+            422
+          ],
+          "within_seconds": 120
+        },
+        "extract_context": {
+          "deviceClient": "client",
+          "deviceCert": "cert.sha256"
+        }
+      },
+      {
+        "id": "rd-35-gateway-placement-gateway",
+        "name": "The device is a see-thru gateway (it reported a child device)",
+        "observe": {
+          "method": "PUT",
+          "path_regex": "^/api/v1/capabilities/.+$",
+          "status": [
+            200,
+            201,
+            422
+          ],
+          "within_seconds": 5,
+          "where": [
+            {
+              "field": "gateway.role",
+              "operation": "one_of",
+              "value": [
+                "non-hosting",
+                "hosting"
+              ]
+            }
+          ],
+          "if_absent": "skip_scenario",
+          "skip_reason": "the device reported no child device, so it is not a see-thru gateway and the rules for deployments assigned to child devices do not apply"
+        }
+      },
+      {
+        "id": "rd-35-gateway-placement-assign",
+        "name": "Mock WFM: assign deployment 5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e18 to the first child device the gateway reported and 5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e19 to any child device ({gateway}/*)",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/deployments?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "deploymentIds": [
+            "a3e2f5dc-912e-494f-8395-52cf3769bc06",
+            "5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e18",
+            "5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e19"
+          ]
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "manifestVersion",
+            "operation": "is_number"
+          }
+        ],
+        "extract_context": {
+          "newVersion": "manifestVersion"
+        }
+      },
+      {
+        "id": "rd-35-gateway-placement-child-device-id",
+        "name": "The status for the deployment assigned to the child device includes deviceId with the full device hierarchy",
+        "crIds": [
+          "MARGO-DEV-MGMT-069"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/api/v1/deployments/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e18/status$",
+          "status": [
+            200,
+            201,
+            422
+          ],
+          "within_seconds": 300,
+          "where": [
+            {
+              "field": "gateway_status.child_device_id",
+              "operation": "exists"
+            }
+          ],
+          "check": [
+            {
+              "field": "gateway_status.child_device_id",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ]
+        }
+      },
+      {
+        "id": "rd-35-gateway-placement-any-child",
+        "name": "The deployment assigned to any child device is placed on a child device or answered with error 103",
+        "crIds": [
+          "MARGO-DEV-MGMT-050"
+        ],
+        "observe": {
+          "method": "POST",
+          "path_regex": "^/api/v1/deployments/5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e19/status$",
+          "status": [
+            200,
+            201,
+            422
+          ],
+          "within_seconds": 300,
+          "where": [
+            {
+              "field": "gateway_status.autonomous_placement",
+              "operation": "exists"
+            }
+          ],
+          "check": [
+            {
+              "field": "gateway_status.autonomous_placement",
+              "operation": "equals",
+              "value": "pass"
+            }
+          ]
+        }
+      },
+      {
+        "id": "rd-35-gateway-placement-restore",
+        "name": "Mock WFM: restore the default desired state",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/deployments?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "deploymentIds": [
+            "a3e2f5dc-912e-494f-8395-52cf3769bc06"
+          ]
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "manifestVersion",
+            "operation": "is_number"
+          }
+        ],
+        "extract_context": {
+          "newVersion": "manifestVersion"
         }
       }
     ]

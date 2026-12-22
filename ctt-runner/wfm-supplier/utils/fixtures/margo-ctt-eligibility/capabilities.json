@@ -1,0 +1,23 @@
+{
+  "properties": {
+    "id": "wfm-core-device",
+    "vendor": "Conformance Test Suite",
+    "modelNumber": "CTS-SAMPLE-1",
+    "serialNumber": "SN-SAMPLE-001",
+    "cpus": [
+      { "cores": 2, "architecture": "amd64" },
+      { "cores": 2, "architecture": "amd64" }
+    ],
+    "memory": "8Gi",
+    "storage": "64Gi",
+    "peripherals": [ { "type": "gpu", "manufacturer": "CTT" } ],
+    "interfaces": [ { "type": "ethernet" } ],
+    "otelCollector": true,
+    "supportedRuntimes": [ "oci" ],
+    "supportedDeploymentTypes": [ "compose", "helm" ]
+  },
+  "labels": {
+    "ctt.example/Tier": "edge",
+    "ctt.example/slots": 4
+  }
+}

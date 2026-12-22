@@ -5,6 +5,9 @@ const path = require('path');
 const https = require('https');
 const crypto = require('crypto');
 const { execFileSync } = require('child_process');
+// js-yaml 4.1.0 (MIT), vendored so no npm install is needed: the WFM serves an
+// ApplicationDeployment as YAML, read through the "_yaml." field prefix.
+const yaml = require('./vendor/js-yaml.min.js');
 
 function usage() {
   console.error(
@@ -37,6 +40,22 @@ if (isTrustBundleMode) {
   fetchTrustBundleMode(process.argv.slice(3))
     .then((ok) => process.exit(ok ? 0 : 1))
     .catch((err) => { console.error(err.stack || err); process.exit(1); });
+  return;
+}
+
+// --declarations-summary <cert-dir>: for the CTT CLI, before it asks the
+// person running the CTT to confirm the declarations. Creates the declaration
+// sheet in the cert folder when it is missing and prints KEY=value lines.
+if (process.argv[2] === '--declarations-summary') {
+  const st = declarationStatus(process.argv[3] || '.');
+  const c = st ? st.count : { '': 0, no: 0 };
+  const total = st ? st.declared.length : 0;
+  console.log(`DECLARED=${total}`);
+  console.log(`ANSWERED=${total - c['']}`);
+  console.log(`ANSWERED_NO=${c.no}`);
+  console.log(`NOT_ANSWERED=${c['']}`);
+  console.log(`SHEET=${st ? st.sheet.file : ''}`);
+  console.log(`CREATED=${st && st.sheet.created ? 'yes' : 'no'}`);
   return;
 }
 
@@ -130,6 +149,31 @@ const previousIdentity = (miafIdentity && fs.existsSync(svidPreviousCertPath) &&
     }
   : null;
 
+// Optional extra SVIDs, issued by the same MIS and placed in the cert folder as
+// <name>-cert.pem / <name>-key.pem. A step that needs one is NOT RUN without it.
+//   other-wfm-client-svid  a client of another WFM (different wfm-id)      IDENT-093/108/118
+//   non-client-svid        a SPIFFE ID without /client/<id> (WFM shape)    IDENT-092/101
+//   expired-client-svid    the CTT's own client SPIFFE ID, already expired IDENT-015/036/037
+//   second-client-svid     another authorized client of the same WFM       MGMT-016
+//   retired-client-svid    a still-valid client of the same WFM whose      MGMT-019/023,
+//                          relationship the operator has retired           IDENT-106/125
+const OPTIONAL_SVIDS = {
+  'other-wfm': 'other-wfm-client-svid',
+  'non-client': 'non-client-svid',
+  expired: 'expired-client-svid',
+  'second-client': 'second-client-svid',
+  'retired-client': 'retired-client-svid',
+  // Minted by the operator just before the run with the CTT's own client
+  // SPIFFE ID and a short TTL: the connection-lifetime checks hold a
+  // connection authenticated by it until it has expired.
+  'short-lived': 'short-lived-client-svid',
+};
+function optionalIdentity(source) {
+  const base = path.join(certDir, OPTIONAL_SVIDS[source]);
+  if (!miafIdentity || !fs.existsSync(`${base}-cert.pem`) || !fs.existsSync(`${base}-key.pem`)) return null;
+  return { cert: fs.readFileSync(`${base}-cert.pem`, 'utf8'), key: fs.readFileSync(`${base}-key.pem`, 'utf8'), ca: miafIdentity.ca };
+}
+
 // "Recognition by the WFM Client" (MIAF WFM Identity Profile): the WFM this
 // client may talk to is fixed by its own SVID — a client named
 // spiffe://<trust-domain>/margo/wfm/<wfm-id>/client/<wfm-client-id> belongs to
@@ -181,13 +225,130 @@ function untrustedIdentity() {
   return untrustedIdentityCache;
 }
 
+// step.svid_source "forged-chain": a leaf for another client of the same WFM,
+// signed with the CTT's own SVID key and presented with the CTT's SVID as its
+// "intermediate". The chain reaches the Trust Bundle, but an X.509-SVID has
+// cA=false and cannot sign certificates (rc.3 X.509-SVID validation), so a WFM
+// must refuse it.
+let forgedChainIdentityCache = null;
+function forgedChainIdentity() {
+  if (forgedChainIdentityCache) return forgedChainIdentityCache;
+  const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'ctt-forged-'));
+  const file = (name) => path.join(dir, name);
+  try {
+    fs.writeFileSync(file('ext'), [
+      `subjectAltName=URI:${ownSpiffeId.replace(/\/client\/[^/]+$/, '/client/ctt-forged-client')}`,
+      'basicConstraints=critical,CA:FALSE',
+      'extendedKeyUsage=clientAuth',
+    ].join('\n') + '\n');
+    execFileSync('openssl', ['ecparam', '-name', 'prime256v1', '-genkey', '-noout', '-out', file('key.pem')], { stdio: 'ignore' });
+    execFileSync('openssl', ['req', '-new', '-key', file('key.pem'), '-subj', '/CN=ctt-forged-client', '-out', file('req.csr')], { stdio: 'ignore' });
+    execFileSync('openssl', ['x509', '-req', '-in', file('req.csr'), '-CA', svidCertPath, '-CAkey', svidKeyPath,
+      '-set_serial', String(Date.now()), '-days', '1', '-extfile', file('ext'), '-out', file('cert.pem')], { stdio: 'ignore' });
+    forgedChainIdentityCache = {
+      cert: fs.readFileSync(file('cert.pem'), 'utf8') + miafIdentity.cert,
+      key: fs.readFileSync(file('key.pem'), 'utf8'),
+      ca: miafIdentity.ca,
+    };
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  return forgedChainIdentityCache;
+}
+
+// step.svid_source "anchor-toggled" (IDENT-024): the CTT's own SVID chain in the
+// other form the spec allows, compared with what every other step sends. With
+// the CA in the TLS store, OpenSSL completes a leaf-only svid-cert.pem up to
+// and including the trust anchor, so the usual form is "anchor included",
+// except when svid-cert.pem carries intermediates without the anchor.
+//   - usual form includes the anchor: present svid-cert.pem without it. A
+//     leaf-only chain is sent with omitAnchor (see request()).
+//   - usual form omits it: append the svid-ca.pem anchor that issued the chain.
+// A WFM must accept both. null when no anchor in svid-ca.pem issued the chain.
+const pemCerts = (text) => text.match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g) || [];
+function anchorToggledIdentity() {
+  const file = pemCerts(miafIdentity.cert);
+  const tail = new crypto.X509Certificate(file[file.length - 1]);
+  const hasAnchor = file.length > 1 && tail.checkIssued(tail);
+  const chain = hasAnchor ? file.slice(0, -1) : file;
+  const top = new crypto.X509Certificate(chain[chain.length - 1]);
+  const anchor = pemCerts(miafIdentity.ca).find((p) => {
+    const a = new crypto.X509Certificate(p);
+    return top.checkIssued(a) && top.verify(a.publicKey);
+  });
+  if (!anchor) return null;
+  const pem = (certs) => certs.join('\n') + '\n';
+  if (hasAnchor || chain.length === 1) return { ...miafIdentity, cert: pem(chain), omitAnchor: chain.length === 1 };
+  return { ...miafIdentity, cert: pem([...chain, anchor]) };
+}
+
+// For mtls.omitAnchor: the CTT's own check of the WFM's SVID chain, done right
+// after the handshake because the TLS store is left empty. Each certificate must
+// be valid now and signed by the next one sent, ending at a svid-ca.pem anchor;
+// then the same SPIFFE ID rule as recognizeWfm(). Returns an error text or ''.
+function wfmChainError(socket, caPem) {
+  const anchors = pemCerts(caPem).map((p) => new crypto.X509Certificate(p));
+  const sent = [];
+  for (let c = socket.getPeerCertificate(true); c && c.raw && !sent.some((x) => x.raw.equals(c.raw)); c = c.issuerCertificate) sent.push(c);
+  if (!sent.length) return 'the WFM presented no certificate';
+  const certs = sent.map((c) => new crypto.X509Certificate(c.raw));
+  const now = new Date();
+  for (let cur = certs[0], depth = 0; cur && depth < 8; depth++) {
+    if (new Date(cur.validFrom) > now || new Date(cur.validTo) < now) return `WFM certificate "${cur.subject}" is not valid now`;
+    if (anchors.some((a) => cur.checkIssued(a) && cur.verify(a.publicKey))) {
+      const err = recognizeWfm(sent[0]);
+      return err ? err.message : '';
+    }
+    const issuer = cur;
+    cur = certs.find((c) => c !== issuer && c.ca && issuer.checkIssued(c) && issuer.verify(c.publicKey));
+  }
+  return 'the WFM SVID does not chain to a trust anchor in svid-ca.pem';
+}
+
 // step.svid_source drives the SVID Rotation scenario: "previous" presents the
 // SVID in use before the rotation, "refreshed" the current one. Without a kept
 // previous SVID no rotation has happened, so there is nothing to test — the
 // step is reported as NOT RUN instead of passing on the unrotated SVID.
 // Returns the reason a step cannot run, or ''.
 function svidSourceBlocker(step) {
-  if (!step.svid_source || step.svid_source === 'untrusted') return '';
+  if (step.applies_if_wfm_key && !(lastWfmKey && lastWfmKey[step.applies_if_wfm_key])) {
+    return `the WFM's SVID key is not ${step.applies_if_wfm_key.toUpperCase()}`;
+  }
+  if (step.svid_source === 'anchor-toggled') {
+    return anchorToggledIdentity() ? '' : 'no trust anchor in svid-ca.pem issued the CTT\'s client SVID chain';
+  }
+  if (['untrusted', 'forged-chain', 'none', undefined].includes(step.svid_source)) return '';
+  if (OPTIONAL_SVIDS[step.svid_source]) {
+    const name = OPTIONAL_SVIDS[step.svid_source];
+    const identity = optionalIdentity(step.svid_source);
+    if (!identity) return `no ${name} — issue it with the MIS and place it in the CTT cert folder as ${name}-cert.pem and ${name}-key.pem`;
+    const cert = new crypto.X509Certificate(identity.cert);
+    const id = spiffeIdOf(cert.subjectAltName);
+    if (step.svid_source === 'expired' && id !== ownSpiffeId) return `${name} must carry the CTT's own client SPIFFE ID (${ownSpiffeId}), not ${id}`;
+    if (step.svid_source === 'expired' && new Date(cert.validTo) > new Date()) return `${name} has not expired yet (valid until ${cert.validTo})`;
+    if (step.svid_source === 'second-client' && (id === ownSpiffeId || !id || !id.startsWith(ownSpiffeId.replace(/[^/]+$/, '')))) {
+      return `${name} must be another client of the same WFM (${ownSpiffeId.replace(/[^/]+$/, '')}<other-id>), not ${id}`;
+    }
+    if (step.svid_source === 'short-lived') {
+      if (id !== ownSpiffeId) return `${name} must carry the CTT's own client SPIFFE ID (${ownSpiffeId}), not ${id}`;
+      const left = (new Date(cert.validTo) - Date.now()) / 1000;
+      if (left < 60 || left > 1200) {
+        return `${name} expires at ${cert.validTo}: it must expire 1 to 20 minutes from now — mint it again just before the run`;
+      }
+    }
+    if (step.svid_source === 'retired-client') {
+      const clients = ownSpiffeId.replace(/[^/]+$/, '');
+      const second = optionalIdentity('second-client');
+      const secondId = second && spiffeIdOf(new crypto.X509Certificate(second.cert).subjectAltName);
+      if (!id || id === ownSpiffeId || id === secondId || !id.startsWith(clients)) {
+        return `${name} must be a retired client of the same WFM (${clients}<retired-id>), not the CTT's own or second client: ${id}`;
+      }
+      if (new Date(cert.validFrom) > new Date() || new Date(cert.validTo) < new Date()) {
+        return `${name} is not valid now (valid ${cert.validFrom} to ${cert.validTo}); a refusal would then come from its validity, not from local policy`;
+      }
+    }
+    return '';
+  }
   if (!previousIdentity) {
     return 'no SVID rotation to test — re-issue the client SVID for the same SPIFFE ID and run Setup MIAF Identity again (it keeps the SVID it replaces)';
   }
@@ -626,6 +787,7 @@ function getField(source, field) {
   let inHeaders = false;
   for (const part of parts) {
     if (current == null) return undefined;
+    if (part === '_yaml') { current = parseYaml(current._body); continue; }
     if (part === '_headers') { current = current._headers; inHeaders = true; continue; }
     if (inHeaders) {
       // Node.js lowercases all response header names; do case-insensitive lookup
@@ -639,6 +801,37 @@ function getField(source, field) {
     current = current[part];
   }
   return current;
+}
+
+// The response body read as YAML, e.g. "_yaml.spec.applicationId" for an
+// ApplicationDeployment; undefined when the body is not a YAML mapping.
+function parseYaml(text) {
+  try {
+    const doc = yaml.load(String(text ?? ''));
+    return doc && typeof doc === 'object' ? doc : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+// Every value a field path reaches, where "*" means each item of a list or
+// each value of a map: "_yaml.spec.parameters.*.targets.*" gives every target.
+// Parts that are missing give nothing, so the result can be [].
+function getAll(source, field) {
+  let values = [source];
+  for (const part of field.split('.')) {
+    const next = [];
+    for (const v of values) {
+      if (v == null || typeof v !== 'object') continue;
+      if (part === '_yaml') { const doc = parseYaml(v._body); if (doc) next.push(doc); }
+      else if (part === '*') next.push(...Object.values(v));
+      else if (part === '~') next.push(...Object.keys(v));
+      else if (part.endsWith('*')) next.push(...Object.keys(v).filter((k) => k.startsWith(part.slice(0, -1))).map((k) => v[k]));
+      else if (v[part] !== undefined) next.push(v[part]);
+    }
+    values = next;
+  }
+  return values;
 }
 
 // Signs the request following RFC 9421 HTTP Message Signatures.
@@ -689,6 +882,174 @@ function prepareContentDigest(headers, bodyText) {
   headers['Content-Digest'] = `sha-256=:${digest}:`;
 }
 
+// What the mTLS connection itself shows, read as "_tls.<name>" in validations:
+// negotiated protocol, HTTP version, port, and the WFM's SVID (SPIFFE ID, key,
+// signature algorithm). sameWfmId: the WFM's wfm-id is the one in the CTT's SVID.
+// client: the same details for the SVID the CTT presented. lastWfmKey keeps the
+// WFM's key details for step.applies_if_wfm_key.
+let lastWfmKey = null;
+function tlsDetails(res, port, mtls) {
+  const socket = res.socket;
+  const peer = socket.getPeerX509Certificate();
+  const wfmIdOf = (id) => (/\/margo\/wfm\/([^/]*)/.exec(id || '') || [])[1];
+  const peerSpiffeId = peer ? spiffeIdOf(peer.subjectAltName) : null;
+  return {
+    protocol: socket.getProtocol(),
+    httpVersion: res.httpVersion,
+    port: Number(port),
+    authorized: socket.authorized === true,
+    peerSpiffeId,
+    sameWfmId: !!peerSpiffeId && wfmIdOf(peerSpiffeId) === wfmIdOf(ownSpiffeId),
+    ...(peer ? (lastWfmKey = svidKey(peer.toString())) : {}),
+    client: mtls.cert ? svidKey(mtls.cert) : undefined,
+  };
+}
+
+// HTTP Content-Encoding (gzip, br, deflate) is removed before any check: Margo
+// digests and ETags refer to the decoded body (MGMT-056). The WFM only
+// compresses when a step sends Accept-Encoding. A body that does not decode is
+// replaced by an error text (a client could not read it either), so its digest
+// check fails and the report shows why.
+function decodeContent(body, encoding) {
+  const zlib = require('zlib');
+  const decode = { gzip: zlib.gunzipSync, 'x-gzip': zlib.gunzipSync, br: zlib.brotliDecompressSync, deflate: zlib.inflateSync };
+  try {
+    return String(encoding || '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean).reverse()
+      .reduce((buf, e) => (decode[e] ? decode[e](buf) : buf), body);
+  } catch (err) {
+    return Buffer.from(`<response body could not be decoded as Content-Encoding "${encoding}": ${err.message}>`);
+  }
+}
+
+// step.manifest_history (MGMT-035, across runs): like a real WFM client, the CTT
+// keeps the last manifestVersion and ETag it saw per WFM URL and client SPIFFE
+// ID, in .manifest-history.json in the cert folder. When the manifest has
+// changed (another ETag), its manifestVersion must be strictly greater.
+const manifestHistoryPath = path.join(certDir, '.manifest-history.json');
+function manifestHistory(response, source) {
+  if (response.status !== 200 || typeof source.manifestVersion !== 'number') return {};
+  let all = {};
+  try { all = JSON.parse(fs.readFileSync(manifestHistoryPath, 'utf8')); } catch {}
+  const key = `${miafUrl} ${ownSpiffeId}`;
+  const prev = all[key];
+  const cur = { manifestVersion: source.manifestVersion, etag: response.headers.etag || '', seen: new Date().toISOString() };
+  all[key] = cur;
+  try { fs.writeFileSync(manifestHistoryPath, JSON.stringify(all, null, 2) + '\n'); } catch {}
+  const again = 'change the deployment assigned to the CTT\'s client and run the group again';
+  if (!prev) return { notRun: `first manifest seen from this WFM for this client; its manifestVersion is stored now — ${again}` };
+  if (prev.etag === cur.etag) return { notRun: `the manifest has not changed since ${prev.seen} (same ETag) — ${again}` };
+  if (cur.manifestVersion > prev.manifestVersion) return {};
+  return { failure: `manifestVersion ${cur.manifestVersion} is not greater than ${prev.manifestVersion} of the previous manifest (ETag ${prev.etag}, seen ${prev.seen})` };
+}
+
+// step.problem_types_seen (MGMT-106): every problem details `type` the WFM
+// returns during the run is recorded here, except about:blank and the Margo
+// catalogue types (docs.margo.org/specification/problem-types). What is left
+// is vendor-defined, and must be an absolute URI on the supplier's own domain,
+// outside the namespace the Margo specification reserves for itself.
+const MARGO_PROBLEM_TYPES = new Set([
+  'deployment-not-found', 'device-not-found', 'discovery-document-not-found', 'gateway-not-found',
+  'invalid-bundle', 'invalid-request', 'not-authorized', 'semantic-error',
+  'server-cannot-generate-response', 'spiffe-bundle-not-found',
+].map((name) => `https://docs.margo.org/specification/problem-types#${name}`));
+const vendorProblemTypesSeen = new Map(); // type -> first response that carried it
+function recordProblemType(method, urlPath, res, body) {
+  if (!/application\/problem\+json/i.test(res.headers['content-type'] || '')) return;
+  let type;
+  try { type = JSON.parse(body.toString('utf8')).type; } catch { return; }
+  if (typeof type !== 'string' || type === 'about:blank' || MARGO_PROBLEM_TYPES.has(type)) return;
+  if (!vendorProblemTypesSeen.has(type)) vendorProblemTypesSeen.set(type, `${method} ${urlPath} -> ${res.statusCode}`);
+}
+function vendorProblemTypes() {
+  if (!vendorProblemTypesSeen.size) {
+    return { notRun: 'the WFM returned no vendor-defined problem type during this run (only about:blank or Margo catalogue types)' };
+  }
+  const bad = [];
+  for (const [type, where] of vendorProblemTypesSeen) {
+    let url = null;
+    try { url = new URL(type); } catch {}
+    const reason = /^https?:\/\/docs\.margo\.org\/specification\/problem-types/i.test(type)
+      ? 'is in the Margo problem-types namespace, which is reserved for the specification, but is not a catalogue type'
+      : !url || !/^https?:$/.test(url.protocol) || !url.hostname ? 'is not an absolute http(s) URI on the supplier\'s own domain'
+      : /(^|\.)margo\.org$/i.test(url.hostname) ? 'is on margo.org, not on the supplier\'s own domain'
+      : '';
+    if (reason) bad.push(`problem type "${type}" (first seen on ${where}) ${reason}`);
+  }
+  return bad.length ? { failure: bad.join('; ') } : {};
+}
+
+// step.transient_seen = { status, check } (MGMT-006/007/008/009/017/018/021):
+// the CTT cannot cause a 429, 500 or 503 on purpose, so every one the WFM
+// returns during the run is recorded here. Retry semantics table (Management
+// Interface API requirements): 429 and 503 need retryable true, backoffStrategy
+// exponential and a Retry-After header (REQUIRED); 500 needs the same two fields
+// and Retry-After is RECOMMENDED. check "retry" judges the two body fields,
+// check "retry_after" the header (delay-seconds or HTTP-date, RFC 9110).
+const transientSeen = new Map(); // status -> [{ where, retryable, backoffStrategy, retryAfter }]
+function recordTransient(method, urlPath, res, body) {
+  if (![429, 500, 503].includes(res.statusCode)) return;
+  let problem = {};
+  try { problem = JSON.parse(body.toString('utf8')) || {}; } catch {}
+  const list = transientSeen.get(res.statusCode) || [];
+  list.push({
+    where: `${method} ${urlPath} -> ${res.statusCode}`,
+    retryable: problem.retryable,
+    backoffStrategy: problem.backoffStrategy,
+    retryAfter: res.headers['retry-after'],
+  });
+  transientSeen.set(res.statusCode, list);
+}
+function transientResponses({ status, check }) {
+  const seen = transientSeen.get(status) || [];
+  if (!seen.length) {
+    return { notRun: `the WFM returned no ${status} response during this run (the CTT cannot cause one on purpose)` };
+  }
+  const bad = [];
+  for (const r of seen) {
+    if (check === 'retry_after') {
+      const v = r.retryAfter === undefined ? undefined : String(r.retryAfter).trim();
+      if (v === undefined) bad.push(`${r.where} has no Retry-After header`);
+      else if (!/^\d+$/.test(v) && Number.isNaN(Date.parse(v))) {
+        bad.push(`${r.where} has Retry-After "${v}", which is neither delay-seconds nor an HTTP-date`);
+      }
+    } else {
+      const wrong = [];
+      const shown = (v) => (v === undefined ? 'missing' : JSON.stringify(v));
+      if (r.retryable !== true) wrong.push(`retryable ${shown(r.retryable)} (expected true)`);
+      if (r.backoffStrategy !== 'exponential') wrong.push(`backoffStrategy ${shown(r.backoffStrategy)} (expected "exponential")`);
+      if (wrong.length) bad.push(`${r.where} has ${wrong.join(' and ')}`);
+    }
+  }
+  if (!bad.length) return {};
+  const more = bad.length > 3 ? `; and ${bad.length - 3} more ${status} response(s) like these` : '';
+  return { failure: bad.slice(0, 3).join('; ') + more };
+}
+
+// Key type and signature algorithm of an SVID. Only the entry for its own key
+// type is set (ec, eddsa or rsa), so a step about RSA keys can use
+// applies_if "_tls.rsa"; rsaSignature is set when the CA signed it with RSA.
+const svidKeyCache = new Map();
+function svidKey(pem) {
+  if (svidKeyCache.has(pem)) return svidKeyCache.get(pem);
+  const key = new crypto.X509Certificate(pem).publicKey;
+  const details = key.asymmetricKeyDetails || {};
+  let sigAlg = '';
+  try {
+    const text = execFileSync('openssl', ['x509', '-noout', '-text'], { input: pem, encoding: 'utf8' });
+    sigAlg = [/Signature Algorithm: (\S+)/.exec(text), /Hash Algorithm: (\S+)/.exec(text)]
+      .filter(Boolean).map((m) => m[1]).join(' ');
+  } catch {}
+  const out = { sigAlg };
+  if (key.asymmetricKeyType === 'ec') out.ec = { curve: details.namedCurve };
+  if (/^ed/.test(key.asymmetricKeyType)) out.eddsa = { type: key.asymmetricKeyType };
+  if (/^rsa/.test(key.asymmetricKeyType)) out.rsa = { bits: details.modulusLength };
+  if (/rsa/i.test(sigAlg)) out.rsaSignature = sigAlg;
+  // ECDSA P-256 with SHA-256, the algorithm every MIAF component must implement
+  if (out.ec && out.ec.curve === 'prime256v1' && /ecdsa-with-SHA256/i.test(sigAlg)) out.p256sha256 = true;
+  svidKeyCache.set(pem, out);
+  return out;
+}
+
 // `mtls` is optional: { cert, key, ca } to present a client certificate for MIAF's
 // mutual-TLS handshake. Omitted for every existing (RFC 9421 / server-TLS-only)
 // call site — this only changes behavior for callers that opt in.
@@ -712,17 +1073,49 @@ function request(method, url, headers, bodyText, mtls) {
     if (mtls) {
       options.cert = mtls.cert;
       options.key = mtls.key;
+      // A full handshake per step, never a resumed TLS session: the WFM then
+      // validates the SVID on every connection, and the WFM's own SVID is
+      // readable for the _tls checks (Node gives no peer certificate on resume).
+      options.agent = false;
     }
+    if (mtls && mtls.maxVersion) {
+      // step.tls_max_version: offer only protocol versions up to this one, e.g.
+      // "TLSv1.1" to check that the WFM refuses anything older than TLS 1.2.
+      // step.tls_ciphers: offer only these cipher suites (e.g. the NULL and
+      // anonymous suites RFC 9325 forbids for TLS 1.2).
+      Object.assign(options, { minVersion: 'TLSv1', maxVersion: mtls.maxVersion, ciphers: mtls.ciphers || 'DEFAULT@SECLEVEL=0' });
+    }
+    // step.tls_sigalgs: offer only these signature algorithms (e.g. RSA PKCS#1
+    // v1.5 only, to check that an RSA-keyed WFM signs the handshake with PSS).
+    if (mtls && mtls.sigalgs) options.sigalgs = mtls.sigalgs;
+    if (mtls && mtls.omitAnchor) {
+      delete options.ca;
+      delete options.checkServerIdentity;
+      options.rejectUnauthorized = false;
+    }
+    // step.plain_http: the same host and port without TLS (must not be served).
+    const plain = !!(mtls && mtls.plainHttp);
 
-    const req = https.request(options, (res) => {
+    const req = (plain ? require('http') : https).request(options, (res) => {
       const chunks = [];
+      const tls = mtls && !plain ? tlsDetails(res, options.port, mtls) : undefined;
+      if (tls && mtls.omitAnchor) tls.authorized = true; // checked by wfmChainError
       res.on('data', (chunk) => chunks.push(chunk));
       res.on('end', () => {
-        const rawBody = Buffer.concat(chunks);
-        resolve({ status: res.statusCode, headers: res.headers, body: rawBody.toString('utf8'), rawBody });
+        const rawBody = decodeContent(Buffer.concat(chunks), res.headers['content-encoding']);
+        recordProblemType(method, parsedUrl.pathname, res, rawBody);
+        recordTransient(method, parsedUrl.pathname, res, rawBody);
+        resolve({ status: res.statusCode, headers: res.headers, body: rawBody.toString('utf8'), rawBody, tls });
       });
     });
 
+    // Destroys the socket before the request is written when the WFM's chain fails.
+    if (mtls && mtls.omitAnchor) {
+      req.on('socket', (socket) => socket.prependOnceListener('secureConnect', () => {
+        const err = wfmChainError(socket, mtls.ca);
+        if (err) socket.destroy(new Error(err));
+      }));
+    }
     req.on('timeout', () => {
       req.destroy(new Error('request timed out after 30s'));
     });
@@ -1011,6 +1404,23 @@ function validate(responseSource, validation) {
       return !String(actual ?? '').includes(String(expected))
         ? ''
         : `${validation.field} must not contain ${JSON.stringify(expected)} (got ${JSON.stringify(actual)})`;
+    case 'each_has_keys': {
+      // Every object the path reaches ("*" = each item) has all keys in `value`.
+      const missing = getAll(responseSource, validation.field)
+        .map((obj, i) => [i + 1, validation.value.filter((k) => obj == null || obj[k] == null)])
+        .filter(([, keys]) => keys.length)
+        .map(([n, keys]) => `#${n} has no ${keys.join(', ')}`);
+      return missing.length ? `${validation.field}: ${missing.join('; ')}` : '';
+    }
+    case 'each_is_object': {
+      const bad = getAll(responseSource, validation.field).filter((v) => v === null || typeof v !== 'object' || Array.isArray(v));
+      return bad.length ? `${validation.field}: ${bad.map((v) => JSON.stringify(v)).join(', ')} is not an object` : '';
+    }
+    case 'each_matches_regex': {
+      // Every value the path reaches ("*" = each item) matches the pattern.
+      const bad = getAll(responseSource, validation.field).filter((v) => !new RegExp(validation.value).test(String(v)));
+      return bad.length ? `${validation.field}: ${bad.map((v) => JSON.stringify(v)).join(', ')} does not match ${validation.value}` : '';
+    }
     case 'etag_is_body_digest': {
       // MI-015: the State Manifest ETag MUST be a strong validator computed as
       // sha256 of the exact serialized JSON response body.
@@ -1249,6 +1659,7 @@ function printStepResult(step, result, newContext, bodyText) {
 
   if (pass) {
     console.log(`   ${icon}  ${tag}  ${httpLabel(result.actual)}`);
+    if (result.reason) console.log(`        ↳ ${result.reason}`);
     // Show any newly extracted context values (e.g., clientId from onboarding)
     for (const [key, val] of Object.entries(newContext)) {
       const display = truncate(String(val), 60);
@@ -1345,6 +1756,1006 @@ function printFinalSummary(allResults, scenarioResultsList, reportPath) {
 // returns the parsed response. Factored out of runStep so the polling loop
 // below can re-issue the exact same request (with a fresh signature each
 // time) on an interval.
+// ─────────────────────────────────────────────────────────────────────────────
+// step.connection: connection lifetime and per-request authorization (MIAF
+// TLS requirements, Session Lifetime and Re-validation; WFM Identity Profile).
+//   kind "kept"     IDENT-048/102/123: one keep-alive connection authenticated by
+//                   the short-lived client SVID is used every 5 s until that SVID
+//                   has expired; the WFM must not answer on it afterwards.
+//   kind "resumed"  IDENT-047/051: the TLS session of that handshake is resumed
+//                   after the SVID expired; the WFM must not serve the request.
+//                   Uses the result of "kept" (one wait for both).
+//   kind "limit"    IDENT-049: if the WFM still answers on that connection after
+//                   the SVID expired, "kept" keeps using it; the WFM must stop
+//                   within a quarter of the SVID's lifetime (rc.3 gives no
+//                   number; the same rule as the device checks).
+//   kind "removed"  IDENT-094/050: a connection of the second client is kept
+//                   while the operator removes that client from the WFM's
+//                   accepted clients; requests on it must then be denied.
+// The step's response is synthetic (status 200); _connection holds the verdict
+// ({} pass, {failure}, {notRun}).
+// ─────────────────────────────────────────────────────────────────────────────
+let connectionLifetimeResult = null;
+const ANSWERED = (r) => !r.error && (r.status === 200 || r.status === 304);
+
+function manifestRequest(agent, onSocket) {
+  const u = new URL(`${miafUrl}/api/v1/deployments`);
+  return new Promise((resolve) => {
+    const req = https.request({ hostname: u.hostname, port: u.port || 443, path: u.pathname, method: 'GET',
+      headers: { Accept: 'application/vnd.margo.manifest.v1+json' }, agent, timeout: 15000 }, (res) => {
+      res.resume();
+      res.on('end', () => resolve({ status: res.statusCode, socket: req.socket, reused: req.reusedSocket }));
+    });
+    if (onSocket) req.on('socket', onSocket);
+    req.on('timeout', () => req.destroy(new Error('timed out after 15s')));
+    req.on('error', (err) => resolve({ error: err.message, socket: req.socket, reused: req.reusedSocket }));
+    req.end();
+  });
+}
+
+function keepAliveAgent(identity) {
+  // maxCachedSessions 0: a new connection never resumes a cached session here
+  // (resumption is judged on its own, by kind "resumed").
+  return new https.Agent({ keepAlive: true, maxSockets: 1, maxCachedSessions: 0, cert: identity.cert, key: identity.key, ca: identity.ca,
+    rejectUnauthorized: true, checkServerIdentity: (_host, cert) => recognizeWfm(cert) });
+}
+
+async function keptConnectionCheck() {
+  const identity = optionalIdentity('short-lived');
+  const x509 = new crypto.X509Certificate(identity.cert);
+  const notAfter = new Date(x509.validTo).getTime();
+  const lifetime = notAfter - new Date(x509.validFrom).getTime();
+  const agent = keepAliveAgent(identity);
+  const opened = new Map(); // socket -> when it was opened
+  let session = null;
+  let reusedOnce = false;
+  // A new socket is noted as soon as it exists: TLS 1.3 session tickets arrive
+  // right after the handshake, before the response.
+  const onSocket = (socket) => {
+    if (opened.has(socket)) return;
+    opened.set(socket, Date.now());
+    socket.on('session', (s) => { session = s; });
+  };
+  const tracked = async () => {
+    const r = await manifestRequest(agent, onSocket);
+    if (r.reused && ANSWERED(r)) reusedOnce = true;
+    return r;
+  };
+  const first = await tracked();
+  if (!ANSWERED(first)) {
+    agent.destroy();
+    const why = first.error || `HTTP ${first.status}`;
+    return { kept: { notRun: `the WFM did not accept the short-lived client SVID (${why})` }, limit: { notRun: 'the kept-connection check did not run' }, resumed: { notRun: 'the kept-connection check did not run' } };
+  }
+  console.log(`    ⏳ holding a connection authenticated by the short-lived client SVID until it expires (${new Date(notAfter).toISOString()})...`);
+  let kept = null;
+  let limit = {}; // IDENT-049: set only when the old connection outlived the SVID
+  while (!kept) {
+    await sleep(5000);
+    const r = await tracked();
+    const now = Date.now();
+    const openedAt = opened.get(r.socket) || now;
+    if (now <= notAfter) {
+      if (!ANSWERED(r) && !r.error) {
+        kept = { notRun: `the WFM stopped answering before the client SVID expired (HTTP ${r.status})` };
+      }
+      continue;
+    }
+    if (ANSWERED(r) && openedAt <= notAfter) {
+      kept = { failure: `the WFM answered HTTP ${r.status} on a connection authenticated by a client SVID that expired ${Math.round((now - notAfter) / 1000)} s before (connection open for ${Math.round((now - openedAt) / 1000)} s)` };
+      // IDENT-049: keep using that connection until the WFM stops or a quarter of the SVID's lifetime has passed.
+      const old = r.socket;
+      let last = now;
+      console.log(`    ⏳ the WFM still answers on that connection: using it for up to ${Math.round(lifetime / 4000)} s more (a quarter of the SVID's lifetime)...`);
+      while (last - notAfter <= lifetime / 4) {
+        await sleep(5000);
+        const r2 = await tracked();
+        if (r2.socket !== old || !ANSWERED(r2)) break;
+        last = Date.now();
+      }
+      limit = last - notAfter > lifetime / 4
+        ? { failure: `the WFM still answered on the connection ${Math.round((last - notAfter) / 1000)} s after the client SVID that authenticated it expired; the limit should be short relative to that SVID's lifetime of ${Math.round(lifetime / 1000)} s: at most a quarter of it, ${Math.round(lifetime / 4000)} s` }
+        : {};
+    } else if (ANSWERED(r)) {
+      kept = { failure: `the WFM accepted a new connection with a client SVID that expired ${Math.round((now - notAfter) / 1000)} s before` };
+    } else if (!reusedOnce) {
+      kept = { note: 'the WFM closes every connection after one response (Connection: close), so no connection outlived the client SVID; the new handshake with the expired SVID was refused' };
+    } else {
+      kept = {}; // refused, closed or new handshake rejected
+    }
+  }
+  agent.destroy();
+  if (kept.notRun) limit = { notRun: kept.notRun };
+  return { kept, limit, resumed: await resumedSessionCheck(identity, session) };
+}
+
+async function resumedSessionCheck(identity, session) {
+  if (!session) return { notRun: 'the WFM issued no TLS session ticket on the connection, so there is no session to resume' };
+  const u = new URL(`${miafUrl}/api/v1/deployments`);
+  return new Promise((resolve) => {
+    let reused = false;
+    let secure = false;
+    // No agent: Node then uses createConnection (with agent false it would make a
+    // fresh connection without the session and without the client SVID).
+    const req = https.request({ hostname: u.hostname, port: u.port || 443, path: u.pathname, method: 'GET', timeout: 15000,
+      headers: { Accept: 'application/vnd.margo.manifest.v1+json' },
+      createConnection: () => {
+        // The WFM's SVID was verified at the original handshake; a resumed
+        // session presents no certificate, so it cannot be checked again here.
+        const socket = require('tls').connect({ host: u.hostname, port: Number(u.port || 443), session, cert: identity.cert, key: identity.key,
+          ca: identity.ca, rejectUnauthorized: false });
+        socket.once('secureConnect', () => { secure = true; reused = socket.isSessionReused(); });
+        return socket;
+      } }, (res) => {
+      res.resume();
+      res.on('end', () => resolve(reused && (res.statusCode === 200 || res.statusCode === 304)
+        ? { failure: `the WFM resumed a TLS session whose client SVID had expired and answered HTTP ${res.statusCode}` }
+        : reused ? { note: `the WFM resumed the session but denied the request (HTTP ${res.statusCode})` }
+        : { note: `the WFM did not resume the session; the full handshake with the expired SVID ${res.statusCode ? `was answered HTTP ${res.statusCode}` : 'was refused'}` }));
+    });
+    req.on('timeout', () => req.destroy(new Error('timed out')));
+    req.on('error', (err) => resolve(!secure && /ECONNREFUSED|ENOTFOUND|EHOSTUNREACH|ENETUNREACH|timed out/i.test(err.message)
+      ? { notRun: `could not reach the WFM to resume the session (${err.message})` }
+      : { note: reused ? `the WFM resumed the session but closed it without serving the request (${err.message})`
+        : `the WFM did not resume the session, and the full handshake with the expired SVID was refused (${err.message})` }));
+    req.end();
+  });
+}
+
+async function removedClientCheck(step) {
+  const identity = optionalIdentity('second-client');
+  const clientId = spiffeIdOf(new crypto.X509Certificate(identity.cert).subjectAltName);
+  const agent = keepAliveAgent(identity);
+  const first = await manifestRequest(agent);
+  if (!ANSWERED(first)) {
+    agent.destroy();
+    return { notRun: `the WFM did not accept the second client (${first.error || `HTTP ${first.status}`})` };
+  }
+  console.log('');
+  console.log(`  [${step.id}]  ${step.name}`);
+  console.log(`    👉 Remove ${clientId} from the WFM's accepted clients now (within 3 minutes), without restarting the WFM. Add it back after the run.`);
+  const deadline = Date.now() + 180000;
+  let verdict = null;
+  let reusedOnce = false;
+  while (!verdict && Date.now() < deadline) {
+    await sleep(5000);
+    const kept = await manifestRequest(agent);
+    if (kept.reused && ANSWERED(kept)) reusedOnce = true;
+    const fresh = await request('GET', `${miafUrl}/api/v1/deployments`, { Accept: 'application/vnd.margo.manifest.v1+json' }, '', identity);
+    const freshDenied = fresh.transportError || [401, 403].includes(fresh.status);
+    if (!ANSWERED(kept)) {
+      verdict = reusedOnce || kept.reused ? {} // denied on the open connection
+        : { note: 'the WFM closes every connection after one response (Connection: close), so each request is authorized at a new handshake; the removed client was refused' };
+    }
+    else if (freshDenied && kept.reused) {
+      verdict = { failure: `the WFM refuses a new connection of ${clientId} (${fresh.transportError || `HTTP ${fresh.status}`}) but still answered HTTP ${kept.status} on the connection opened before the client was removed` };
+    }
+  }
+  agent.destroy();
+  return verdict || { notRun: `${clientId} was still accepted on a new connection after 3 minutes: the client was not removed from the WFM's accepted clients` };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// step.mis: the WFM as a Trust Bundle and discovery client, observed through
+// the CTT mock MIS (mock_mis.js; the operator points the WFM's MIS endpoint at
+// it). The mock's journal shows the WFM's discovery and bundle requests.
+//   check "fetches"         precondition: the WFM fetches the bundle from the mock
+//                           (else this scenario is NOT RUN)
+//   check "accept-discovery" IDENT-070: discovery requested in application/json
+//   check "accept-bundle"    IDENT-074: bundle requested in application/json
+//   check "refresh-hint"     IDENT-076: bundle refreshed at spiffe_refresh_hint
+//   check "refresh-not-deferred" IDENT-068: Cache-Control/304 do not defer it
+// Fault modes (step.mis.mode; the mock answers in that mode for one step, then
+// goes back to normal). The CTT's own SVID chains to a real MIS anchor, so a
+// fresh mTLS request with it shows which bundle the WFM validates against:
+//   check "adopts"     bundle with only the test CA: own SVID must be refused
+//                      (anchors replaced, not merged); the other bundle checks
+//                      are NOT RUN when this shows no effect
+//   check "accepted"   bundle the WFM must adopt (extras): own SVID accepted again
+//   check "kept"       bundle the WFM must reject: own SVID still accepted
+//   check "refused"    MIS TLS the WFM must refuse: failed handshakes, no request
+//   check "not-followed" trustBundleUri the WFM must not use: no request on that port
+//   check "fallback"   discovery 404: the bundle is still fetched
+//   check "retry-after" 503 + Retry-After 45: next attempt not before ~45 s
+//   check "offline"    MIS unavailable: own SVID still accepted (cached bundle)
+// ─────────────────────────────────────────────────────────────────────────────
+const MOCK_MIS_DIR = path.join(certDir, 'mock-mis');
+const DISCOVERY_PATH = '/.well-known/margo';
+const BUNDLE_PATH = '/.well-known/spiffe/bundle.json';
+function mockMis() {
+  const urlFile = path.join(MOCK_MIS_DIR, 'url');
+  const caFile = path.join(MOCK_MIS_DIR, 'tls-ca-cert.pem');
+  if (!fs.existsSync(urlFile) || !fs.existsSync(caFile)) return null;
+  return { origin: fs.readFileSync(urlFile, 'utf8').trim(), ca: fs.readFileSync(caFile, 'utf8') };
+}
+function misCall(method, urlPath, body) {
+  const mis = mockMis();
+  const u = new URL(mis.origin + urlPath);
+  return new Promise((resolve) => {
+    // The CTT's control channel to its own mock: during the TLS modes the mock
+    // presents certificates that are meant to fail, so it is not verified here.
+    const req = https.request({ hostname: u.hostname, port: u.port, path: u.pathname + u.search, method, rejectUnauthorized: false, timeout: 10000,
+      headers: body ? { 'Content-Type': 'application/json' } : {} }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => { try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch { resolve(null); } });
+    });
+    req.on('timeout', () => req.destroy(new Error('timed out')));
+    req.on('error', () => resolve(null));
+    if (body) req.write(JSON.stringify(body));
+    req.end();
+  });
+}
+const misSeen = (journal, p) => journal.requests.filter((e) => e.path === p);
+let refreshSample = null;
+
+async function refreshObservation(journal) {
+  // At least four bundle requests from now on: three intervals.
+  if (refreshSample) return refreshSample;
+  const hint = journal.refreshHint;
+  const start = journal.last;
+  const deadline = Date.now() + (hint * 5 + 30) * 1000;
+  console.log(`    ⏳ watching the WFM's bundle refreshes for up to ${hint * 5 + 30} s (spiffe_refresh_hint ${hint} s)...`);
+  let times = [];
+  while (Date.now() < deadline) {
+    await sleep(5000);
+    const j = await misCall('GET', `/ctt/journal?since=${start}`);
+    times = j ? misSeen(j, BUNDLE_PATH).map((e) => e.ts) : times;
+    if (times.length >= 4) break;
+  }
+  const gaps = times.slice(1).map((t, i) => t - times[i]);
+  refreshSample = { hint, gaps, count: times.length };
+  return refreshSample;
+}
+
+const misSetMode = (mode) => misCall('PUT', '/ctt/mode', { mode });
+async function misWait(seconds, pred) {
+  const deadline = Date.now() + seconds * 1000;
+  let j = null;
+  do {
+    await sleep(3000);
+    j = (await misCall('GET', '/ctt/journal?since=0')) || j;
+    if (j && pred(j.requests)) return j.requests;
+  } while (Date.now() < deadline);
+  return j ? j.requests : [];
+}
+async function ownSvidAccepted() {
+  const r = await request('GET', `${miafUrl}/api/v1/deployments`, { Accept: 'application/vnd.margo.manifest.v1+json' }, '', miafIdentity);
+  return { ok: ANSWERED(r), how: r.transportError || r.error || `HTTP ${r.status}` };
+}
+let bundleSwapSeen = null; // result of check "adopts"
+async function misFaultCheck(check, mode, hint) {
+  const window = hint * 2 + 15;
+  const mainPort = Number(new URL(mockMis().origin).port);
+  let mark = 0;
+  const inMode = (es, m = mode) => es.filter((e) => e.seq > mark && e.mode === m);
+  const bundleOk = (es, m = mode) => inMode(es, m).some((e) => e.path === BUNDLE_PATH && e.status === 200 && e.port === mainPort);
+  try {
+    // "accepted" starts from the test-CA-only bundle, so the CTT's SVID is
+    // accepted again only if the WFM adopts the new bundle.
+    if (check === 'accepted' && bundleSwapSeen) {
+      mark = (await misCall('GET', '/ctt/journal?since=0')).last;
+      await misSetMode('test-ca-only');
+      await misWait(window, (es) => bundleOk(es, 'test-ca-only'));
+    }
+    mark = (await misCall('GET', '/ctt/journal?since=0')).last;
+    await misSetMode(mode);
+    if (['adopts', 'accepted', 'kept'].includes(check)) {
+      if (check !== 'adopts' && !bundleSwapSeen) return { notRun: 'the WFM did not act on a changed Trust Bundle (check "adopts"), so keeping or adopting a bundle cannot be seen' };
+      const es = await misWait(window, bundleOk);
+      if (!bundleOk(es)) return { notRun: `the WFM fetched no Trust Bundle from the mock in ${window} s` };
+      await sleep(2000);
+      const own = await ownSvidAccepted();
+      if (check === 'adopts') {
+        bundleSwapSeen = !own.ok;
+        return own.ok ? { failure: `after fetching a bundle with only the CTT test CA, the WFM still accepted the CTT's SVID (${own.how}), which chains only to the replaced real anchors: anchors were merged, or the bundle was not used` } : {};
+      }
+      if (check === 'accepted') return own.ok ? {} : { failure: `the WFM did not adopt a valid bundle carrying a jwt-svid key and unknown fields: the CTT's SVID, refused under the previous test-CA-only bundle, is still refused (${own.how})` };
+      return own.ok ? {} : { failure: `after fetching this bundle the WFM refused the CTT's SVID (${own.how}): it validates against a bundle it must reject` };
+    }
+    if (check === 'refused') {
+      const es = await misWait(window, (x) => inMode(x).length > 0);
+      const hits = inMode(es).filter((e) => !e.tlsError);
+      if (hits.length) return { failure: `the WFM completed the TLS handshake and sent ${hits.map((e) => `${e.method} ${e.path}`).join(', ')}` };
+      return inMode(es).length ? {} : { notRun: `the WFM made no connection to the mock in ${window} s` };
+    }
+    if (check === 'not-followed') {
+      const port = mainPort + (mode === 'http-uri' ? 1 : 2);
+      const es = await misWait(window, (x) => inMode(x).some((e) => e.port === port && !e.tlsError));
+      const followed = inMode(es).filter((e) => e.port === port && !e.tlsError);
+      if (followed.length) return { failure: `the WFM fetched ${followed[0].path} from ${mode === 'http-uri' ? 'http' : 'https'}://…:${port} (status ${followed[0].status})` };
+      return inMode(es).some((e) => e.path === DISCOVERY_PATH && e.status === 200) ? {} : { notRun: `the WFM fetched no discovery document in ${window} s` };
+    }
+    if (check === 'fallback') {
+      const es = await misWait(window, bundleOk);
+      if (bundleOk(es)) return {};
+      return inMode(es).some((e) => e.path === DISCOVERY_PATH) ? { failure: `the discovery document was not found and the WFM fetched no Trust Bundle in ${window} s (no fallback to a configured bundle URI)` }
+        : { notRun: `the WFM made no MIS request in ${window} s` };
+    }
+    if (check === 'retry-after') {
+      const firstOf = (es) => inMode(es).find((e) => e.path === BUNDLE_PATH && e.status === 503);
+      let es = await misWait(window, (x) => !!firstOf(x));
+      const first = firstOf(es);
+      if (!first) return { notRun: `the WFM fetched no Trust Bundle in ${window} s` };
+      es = await misWait(60, (x) => inMode(x).some((e) => e.path === BUNDLE_PATH && e.seq > first.seq));
+      const next = inMode(es).find((e) => e.path === BUNDLE_PATH && e.seq > first.seq);
+      return next && next.ts - first.ts < 40 ? { failure: `the bundle answered 503 with Retry-After: 45 and the WFM tried again after ${(next.ts - first.ts).toFixed(0)} s` } : {};
+    }
+    if (check === 'offline') {
+      const es = await misWait(window, (x) => inMode(x).filter((e) => e.status === 503).length >= 2);
+      if (!inMode(es).some((e) => e.status === 503)) return { notRun: `the WFM made no MIS request in ${window} s` };
+      const own = await ownSvidAccepted();
+      return own.ok ? {} : { failure: `while the MIS was unavailable the WFM refused the CTT's SVID (${own.how}): no cached Trust Bundle` };
+    }
+    return { failure: `unknown mis check ${check}` };
+  } finally {
+    // Back to normal, and wait until the WFM holds the normal bundle again.
+    const back = (await misCall('GET', '/ctt/journal?since=0')).last;
+    await misSetMode('normal');
+    await misWait(window, (es) => es.some((e) => e.seq > back && e.mode === 'normal' && e.path === BUNDLE_PATH && e.status === 200));
+  }
+}
+
+// check "first-fetch" (IDENT-045/109): the mock presents an MIS TLS certificate
+// from a CA the WFM was not given, and the operator restarts the WFM (no stored
+// Trust Bundle). The CTT sees the restart when the WFM's MI port stops answering.
+// The WFM's first discovery/bundle fetch must fail TLS validation: no completed
+// handshake (the mock is the only source of a bundle). check "no-bundle"
+// (MGMT-100) runs right after, still without a bundle: the WFM must not accept
+// the CTT's own SVID. Then the mock goes back
+// to normal and the CTT waits up to 5 minutes for the WFM (restarted again by
+// the operator, if it stopped) to accept the CTT's SVID.
+let firstFetch = null; // { restarted, tookBundle }
+const miPortOpen = () => new Promise((resolve) => {
+  const u = new URL(miafUrl);
+  const sock = require('net').connect({ host: u.hostname, port: Number(u.port) || 443, timeout: 3000 });
+  sock.once('connect', () => { sock.destroy(); resolve(true); });
+  sock.once('error', () => resolve(false));
+  sock.once('timeout', () => { sock.destroy(); resolve(false); });
+});
+async function misFirstFetch(check, hint) {
+  if (check === 'first-fetch') {
+    const mark = (await misCall('GET', '/ctt/journal?since=0')).last;
+    await misSetMode('untrusted-ca');
+    console.log('');
+    console.log('    👉 Restart the WFM now, without a Trust Bundle stored from before (the CTT waits up to 5 minutes).');
+    console.log('       The CTT mock MIS now presents a TLS certificate from a CA the WFM was not given.');
+    let restarted = false;
+    const deadline = Date.now() + 300000;
+    while (!restarted && Date.now() < deadline) { restarted = !(await miPortOpen()); if (!restarted) await sleep(2000); }
+    firstFetch = { restarted, tookBundle: false };
+    if (!restarted) return { notRun: 'the WFM was not restarted in 5 minutes (its MI port never stopped answering)' };
+    const inMode = (es) => es.filter((e) => e.seq > mark && e.mode === 'untrusted-ca');
+    const es = await misWait(Math.max(60, hint * 2 + 15), (x) => inMode(x).length > 0);
+    await sleep(10000);
+    const all = inMode((await misCall('GET', '/ctt/journal?since=0') || { requests: es }).requests);
+    const hits = all.filter((e) => !e.tlsError);
+    firstFetch.tookBundle = hits.length > 0;
+    if (hits.length) return { failure: `on its first fetch after the restart the WFM completed the TLS handshake with an MIS certificate from a CA it was not given, and sent ${hits.map((e) => `${e.method} ${e.path}`).join(', ')}` };
+    return all.length ? {} : { notRun: 'the WFM made no connection to the CTT mock MIS after the restart' };
+  }
+  // check "no-bundle"
+  try {
+    if (!firstFetch || !firstFetch.restarted) return { notRun: 'the WFM was not restarted without a Trust Bundle (step "first-fetch")' };
+    if (firstFetch.tookBundle) return { notRun: 'the WFM took a Trust Bundle on its first fetch (step "first-fetch"), so it was never without one' };
+    const own = await ownSvidAccepted();
+    return own.ok ? { failure: 'the WFM accepted the CTT\'s SVID although it holds no Trust Bundle (its only fetch since the restart failed TLS validation). If it loaded a bundle stored before the restart, remove that and run again' } : {};
+  } finally {
+    await misSetMode('normal');
+    console.log('    👉 The CTT mock MIS is back to normal. If the WFM stopped, restart it now (the CTT waits up to 5 minutes for it to accept the CTT\'s SVID).');
+    const deadline = Date.now() + 300000;
+    while (!(await ownSvidAccepted()).ok && Date.now() < deadline) await sleep(5000);
+  }
+}
+
+async function performMisStep(step) {
+  const { check } = step.mis;
+  let verdict;
+  if (!mockMis()) {
+    verdict = { notRun: 'the CTT mock MIS is not running (start ctt-runner/wfm-supplier/scripts/mock_mis.js and point the WFM\'s MIS endpoint at it)', blockScenario: true };
+  } else {
+    const journal = await misCall('GET', '/ctt/journal?since=0');
+    if (!journal) {
+      verdict = { notRun: 'the CTT mock MIS does not answer (is mock_mis.js still running?)', blockScenario: true };
+    } else if (check === 'fetches') {
+      // The WFM refreshes at least every refresh hint: wait two hints for one.
+      const deadline = Date.now() + journal.refreshHint * 2000 + 10000;
+      let j = journal;
+      while (!misSeen(j, BUNDLE_PATH).some((e) => e.ts * 1000 > Date.now() - journal.refreshHint * 2000 - 10000) && Date.now() < deadline) {
+        await sleep(5000);
+        j = (await misCall('GET', '/ctt/journal?since=0')) || j;
+      }
+      verdict = misSeen(j, BUNDLE_PATH).some((e) => e.ts * 1000 > Date.now() - journal.refreshHint * 3000 - 10000) ? {}
+        : { notRun: `the WFM fetched no Trust Bundle from the CTT mock MIS (${mockMis().origin}) in ${journal.refreshHint * 2 + 10} s: point the WFM's MIS endpoint at it (and its MIS TLS trust at ${path.join(MOCK_MIS_DIR, 'tls-ca-cert.pem')}) and restart the WFM`, blockScenario: true };
+    } else if (check === 'accept-discovery' || check === 'accept-bundle') {
+      const p = check === 'accept-discovery' ? DISCOVERY_PATH : BUNDLE_PATH;
+      const seen = misSeen(journal, p);
+      const bad = seen.filter((e) => !/application\/json/i.test(e.accept));
+      verdict = !seen.length ? { notRun: `the WFM made no ${p} request to the mock MIS` }
+        : bad.length ? { failure: `${bad.length} of ${seen.length} ${p} request(s) did not ask for application/json (Accept: "${bad[0].accept || 'none'}")` } : {};
+    } else if (check === 'refresh-hint' || check === 'refresh-not-deferred') {
+      const { hint, gaps, count } = await refreshObservation(journal);
+      if (count < 2) {
+        verdict = { failure: `the WFM fetched the Trust Bundle ${count} time(s) in ${hint * 5 + 30} s although spiffe_refresh_hint is ${hint} s` };
+      } else if (check === 'refresh-hint') {
+        const off = gaps.filter((g) => g < hint * 0.7 || g > hint * 1.3);
+        verdict = off.length ? { failure: `bundle refreshes ${gaps.map((g) => `${g.toFixed(0)} s`).join(', ')} apart, but spiffe_refresh_hint is ${hint} s (±30%)` } : {};
+      } else {
+        const longest = Math.max(...gaps);
+        verdict = longest > hint * 2 ? { failure: `the WFM waited ${longest.toFixed(0)} s between bundle refreshes although spiffe_refresh_hint is ${hint} s (the bundle carries Cache-Control: max-age=86400 and an ETag)` } : {};
+      }
+    } else if (check === 'first-fetch' || check === 'no-bundle') {
+      verdict = await misFirstFetch(check, journal.refreshHint);
+    } else if (step.mis.mode) {
+      verdict = await misFaultCheck(check, step.mis.mode, journal.refreshHint);
+    } else {
+      verdict = { failure: `unknown mis check ${check}` };
+    }
+  }
+  const response = { status: 200, headers: {}, body: '' };
+  return { method: 'GET', endpoint: check === 'accept-discovery' ? DISCOVERY_PATH : BUNDLE_PATH, bodyText: '', response, responseSource: { _mis: verdict } };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// step.testca = { leaf, expect }: the WFM as an SVID verifier, checked with
+// client SVIDs the CTT signs with its test CA (in the mock MIS bundle, so the
+// WFM must point its MIS endpoint at mock_mis.js). Each leaf carries the CTT's
+// own client SPIFFE ID and exactly one defect; expect "accepted" or "refused".
+//   valid            precondition: accepted (else the scenario is NOT RUN)
+//   rsa-pss/rsa-pkcs1 RSA test CA signing with PSS / PKCS#1 v1.5 (leaf "rsa":
+//                    both accepted, or both refused = WFM takes no RSA, NOT RUN)
+//   bad-signature    last signature byte flipped
+//   leaf-is-ca       basicConstraints cA true
+//   key-cert-sign    keyUsage keyCertSign + cRLSign
+//   root-path        spiffe://<trust domain> without a path
+//   two-uri-sans     a second URI SAN
+//   other-domain     spiffe://ctt-other.example/<own path>
+//   dns-only         a DNS SAN and no URI SAN
+//   aia-only         signed by an intermediate the client does not send; its
+//                    AIA caIssuers names the mock's /ctt/aia/intermediate.der
+// ─────────────────────────────────────────────────────────────────────────────
+const CRAFTED_DIR = path.join(MOCK_MIS_DIR, 'crafted');
+function craftLeaf(name) {
+  fs.mkdirSync(CRAFTED_DIR, { recursive: true });
+  const f = (x) => path.join(CRAFTED_DIR, `${name}-${x}`);
+  const ssl = (...a) => execFileSync('openssl', a, { stdio: 'ignore' });
+  const rsa = name.startsWith('rsa-');
+  const ca = path.join(MOCK_MIS_DIR, rsa ? 'test-ca-rsa' : 'test-ca');
+  const id = ownSpiffeId;
+  const domainPath = id.replace(/^spiffe:\/\/[^/]+/, '');
+  const san = { 'root-path': `URI:${id.replace(domainPath, '')}`, 'two-uri-sans': `URI:${id},URI:${id}/second`,
+    'other-domain': `URI:spiffe://ctt-other.example${domainPath}`, 'dns-only': 'DNS:localhost' }[name] || `URI:${id}`;
+  let issuer = { cert: `${ca}-cert.pem`, key: `${ca}-key.pem` };
+  let ext = `subjectAltName=${san}\nbasicConstraints=critical,CA:${name === 'leaf-is-ca' ? 'TRUE' : 'FALSE'}\n` +
+    `keyUsage=critical,digitalSignature${name === 'key-cert-sign' ? ',keyCertSign,cRLSign' : ''}\nextendedKeyUsage=clientAuth\n`;
+  if (name === 'aia-only') {
+    // Intermediate CA under the test CA; published only through AIA.
+    const ik = path.join(CRAFTED_DIR, 'aia-intermediate-key.pem'), ic = path.join(CRAFTED_DIR, 'aia-intermediate-cert.pem');
+    ssl('ecparam', '-name', 'prime256v1', '-genkey', '-noout', '-out', ik);
+    ssl('req', '-new', '-key', ik, '-out', f('i.csr'), '-subj', '/O=Margo CTT/CN=CTT AIA-only intermediate');
+    fs.writeFileSync(f('i.ext'), 'basicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign\n');
+    ssl('x509', '-req', '-in', f('i.csr'), '-CA', issuer.cert, '-CAkey', issuer.key, '-CAcreateserial', '-days', '2', '-out', ic, '-extfile', f('i.ext'));
+    ssl('x509', '-in', ic, '-outform', 'DER', '-out', path.join(CRAFTED_DIR, 'aia-intermediate.der'));
+    issuer = { cert: ic, key: ik };
+    ext += `authorityInfoAccess=caIssuers;URI:${mockMis().origin}/ctt/aia/intermediate.der\n`;
+  }
+  if (rsa) ssl('genrsa', '-out', f('key.pem'), '2048');
+  else ssl('ecparam', '-name', 'prime256v1', '-genkey', '-noout', '-out', f('key.pem'));
+  ssl('req', '-new', '-key', f('key.pem'), '-out', f('csr'), '-subj', '/O=Margo CTT/CN=CTT crafted SVID');
+  fs.writeFileSync(f('ext'), ext);
+  ssl('x509', '-req', '-in', f('csr'), '-CA', issuer.cert, '-CAkey', issuer.key, '-CAcreateserial', '-days', '1', '-sha256',
+    ...(name === 'rsa-pss' ? ['-sigopt', 'rsa_padding_mode:pss', '-sigopt', 'rsa_pss_saltlen:-1'] : []), '-out', f('cert.pem'), '-extfile', f('ext'));
+  let cert = fs.readFileSync(f('cert.pem'), 'utf8');
+  if (name === 'bad-signature') {
+    const der = Buffer.from(cert.replace(/-----[^-]+-----|\s/g, ''), 'base64');
+    der[der.length - 1] ^= 0x01;
+    cert = `-----BEGIN CERTIFICATE-----\n${der.toString('base64').match(/.{1,64}/g).join('\n')}\n-----END CERTIFICATE-----\n`;
+  }
+  return { cert, key: fs.readFileSync(f('key.pem'), 'utf8'), ca: miafIdentity.ca };
+}
+async function craftedAccepted(name) {
+  const r = await request('GET', `${miafUrl}/api/v1/deployments`, { Accept: 'application/vnd.margo.manifest.v1+json' }, '', craftLeaf(name));
+  return { ok: ANSWERED(r), how: r.transportError || r.error || `HTTP ${r.status}` };
+}
+async function performTestCaStep(step) {
+  const { leaf } = step.testca;
+  let verdict;
+  if (!mockMis() || !fs.existsSync(path.join(MOCK_MIS_DIR, 'test-ca-key.pem')) || !fs.existsSync(path.join(MOCK_MIS_DIR, 'test-ca-rsa-key.pem'))) {
+    verdict = { notRun: 'the CTT test CA is missing: start ctt-runner/wfm-supplier/scripts/mock_mis.js and point the WFM\'s MIS endpoint at it', blockScenario: true };
+  } else if (leaf === 'valid') {
+    const r = await craftedAccepted('valid');
+    verdict = r.ok ? {} : { notRun: `the WFM refused a valid client SVID from the CTT test CA (${r.how}): it does not use the CTT mock MIS Trust Bundle (point its MIS endpoint at mock_mis.js and wait one refresh)`, blockScenario: true };
+  } else if (leaf === 'rsa') {
+    const [pss, pkcs1] = [await craftedAccepted('rsa-pss'), await craftedAccepted('rsa-pkcs1')];
+    verdict = pss.ok && pkcs1.ok ? {}
+      : !pss.ok && !pkcs1.ok ? { notRun: `the WFM refused RSA client SVIDs signed with both RSASSA-PSS and PKCS#1 v1.5 (${pss.how}): it does not accept RSA from peers` }
+      : { failure: `the WFM accepts RSA but refused the ${pss.ok ? 'PKCS#1 v1.5' : 'RSASSA-PSS'}-signed client SVID (${(pss.ok ? pkcs1 : pss).how})` };
+  } else {
+    const mark = leaf === 'aia-only' ? ((await misCall('GET', '/ctt/journal?since=0')) || { last: 0 }).last : 0;
+    const r = await craftedAccepted(leaf);
+    const fetched = leaf === 'aia-only' && (((await misCall('GET', `/ctt/journal?since=${mark}`)) || { requests: [] }).requests)
+      .some((e) => e.path === '/ctt/aia/intermediate.der');
+    verdict = r.ok ? { failure: `the WFM accepted a client SVID with the defect "${leaf}" (HTTP 200)${fetched ? '; it fetched the intermediate through AIA' : ''}` }
+      : fetched ? { failure: `the WFM refused the SVID but fetched its intermediate through AIA (out-of-band retrieval)` } : {};
+  }
+  const response = { status: 200, headers: {}, body: '' };
+  return { method: 'GET', endpoint: '/api/v1/deployments', bodyText: '', response, responseSource: { _testca: verdict } };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// step.registry = { check }: the WFM as an Application Registry client. The CTT
+// mock (mock_mis.js) also serves an OCI registry with the CTT sample package;
+// the operator onboards it into the WFM while the first step waits, and the
+// mock's journal shows the WFM's registry requests.
+//   check "onboarded"  precondition: the WFM pulls the package manifest within
+//                      5 minutes (else the scenario is NOT RUN)
+//   check "endpoints"  REG-001: only OCI Distribution endpoints, manifest + blobs used
+//   check "manifest"   REG-002/003: GET manifests/<tag|digest>, Accept (if sent)
+//                      names the OCI image manifest
+//   check "blobs"      REG-003/004: every layer pulled with GET blobs/<digest>
+// ─────────────────────────────────────────────────────────────────────────────
+let registryMark = null;
+async function performRegistryStep(step) {
+  const { check } = step.registry;
+  const info = mockMis() && await misCall('GET', '/ctt/registry');
+  let verdict;
+  if (!info || !info.reference) {
+    verdict = { notRun: 'the CTT registry is not running (start ctt-runner/wfm-supplier/scripts/mock_mis.js)', blockScenario: true };
+  } else if (check === 'onboarded') {
+    const j = await misCall('GET', '/ctt/journal?since=0');
+    registryMark = j ? j.last : 0;
+    console.log('');
+    console.log(`  [${step.id}]  ${step.name}`);
+    console.log(`    👉 Onboard the application package ${info.reference} into the WFM now (within 5 minutes).`);
+    console.log(`       The registry uses the CTT mock's TLS certificate: the WFM must trust ${info.ca}`);
+    const manifestPath = `/v2/${info.repo}/manifests/`;
+    const es = await misWait(300, (x) => x.some((e) => e.seq > registryMark && e.method === 'GET' && (e.path || '').startsWith(manifestPath) && e.status === 200));
+    verdict = es.some((e) => e.seq > registryMark && e.method === 'GET' && (e.path || '').startsWith(manifestPath) && e.status === 200) ? {}
+      : { notRun: `the WFM pulled no manifest of ${info.reference} in 5 minutes (onboard the package from the CTT registry)`, blockScenario: true };
+  } else {
+    const j = await misCall('GET', `/ctt/journal?since=${registryMark || 0}`);
+    const reg = (j ? j.requests : []).filter((e) => (e.path || '').startsWith('/v2'));
+    const pkg = reg.filter((e) => e.path.startsWith(`/v2/${info.repo}/`));
+    const manifests = pkg.filter((e) => /\/manifests\/[^/]+$/.test(e.path));
+    if (check === 'endpoints') {
+      const oci = /^\/v2\/?$|^\/v2\/.+\/(tags\/list|manifests\/[^/]+|blobs\/sha256:[0-9a-f]{64})$/;
+      const other = reg.filter((e) => !oci.test(e.path) || !['GET', 'HEAD'].includes(e.method));
+      verdict = other.length ? { failure: `registry requests outside the OCI Distribution pull endpoints: ${other.slice(0, 3).map((e) => `${e.method} ${e.path}`).join(', ')}` }
+        : !manifests.length || !pkg.some((e) => e.path.includes('/blobs/')) ? { failure: 'the WFM did not use both the manifests and the blobs endpoint' } : {};
+    } else if (check === 'manifest') {
+      const gets = manifests.filter((e) => e.method === 'GET' && e.status === 200);
+      const ok = (a) => !a || /application\/vnd\.oci\.image\.manifest\.v1\+json|\*\/\*/.test(a);
+      verdict = !gets.length ? { failure: `the WFM did not GET the manifest (${manifests.map((e) => e.method).join(', ') || 'no manifest request'})` }
+        : gets.every((e) => !ok(e.accept)) ? { failure: `the manifest request's Accept does not name application/vnd.oci.image.manifest.v1+json: "${gets[0].accept}"` } : {};
+    } else if (check === 'blobs') {
+      const got = new Set(pkg.filter((e) => e.method === 'GET' && e.status === 200 && e.path.includes('/blobs/')).map((e) => e.path.split('/blobs/')[1]));
+      const missing = info.layers.filter((d) => !got.has(d));
+      verdict = missing.length ? { failure: `${missing.length} of ${info.layers.length} package layers were not pulled with GET /v2/${info.repo}/blobs/<digest> (e.g. ${missing[0].slice(0, 19)}…)` } : {};
+    } else {
+      verdict = { failure: `unknown registry check ${check}` };
+    }
+  }
+  const response = { status: 200, headers: {}, body: '' };
+  return { method: 'GET', endpoint: '/v2/', bodyText: '', response, responseSource: { _registry: verdict } };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// step.sample = { check }: what the WFM puts in the ApplicationDeployment of
+// the CTT sample application (utils/fixtures/margo-ctt-sample, served by the
+// CTT registry in mock_mis.js as ctt/margo-ctt-sample:1.0). The operator
+// onboards it and deploys it to the CTT's client while the first step waits.
+//   check "deployed"          precondition: a deployment of ctt-sample-app is in
+//                             the CTT client's manifest within 5 minutes; the
+//                             import with both kinds of extension worked
+//   check "application-id"    MGMT-066: spec.applicationId = the description id
+//   check "constraints"       MGMT-068/073: deviceConstraints copied unchanged
+//   check "device-extensions" APPDESC-021, MGMT-082: x-ctt-device-extensions
+//                             unchanged on the deploymentProfile and component
+//   check "wfm-extension"     APPDESC-026: x-ctt-wfm-extensions not sent
+//   check "own-extensions"    MGMT-083: extensions the WFM adds itself are on
+//                             spec (NOT RUN when it adds none)
+// ─────────────────────────────────────────────────────────────────────────────
+let sampleDeployment = null;
+const SAMPLE_COMPONENT_REPO = /\/ctt\/ctt-sample-compose$/;
+// Deployment ids in the CTT client's current manifest.
+async function manifestDeploymentIds() {
+  const m = await request('GET', `${miafUrl}/api/v1/deployments`, { Accept: 'application/vnd.margo.manifest.v1+json' }, '', miafIdentity);
+  try { return new Set((JSON.parse(m.body).deployments || []).map((d) => d.deploymentId)); } catch { return new Set(); }
+}
+// The first deployment, not in `before`, that is the CTT sample application.
+// Other CTT fixtures reuse the sample's Compose component, so deployments
+// that were already in the manifest when the operator was asked never count.
+async function findSampleDeployment(appId, before) {
+  const mtls = miafIdentity;
+  const m = await request('GET', `${miafUrl}/api/v1/deployments`, { Accept: 'application/vnd.margo.manifest.v1+json' }, '', mtls);
+  let manifest;
+  try { manifest = JSON.parse(m.body); } catch { return null; }
+  for (const d of (manifest && manifest.deployments) || []) {
+    if (before.has(d.deploymentId)) continue;
+    const r = await request('GET', `${miafUrl}/api/v1/deployments/${d.deploymentId}/${d.digest}`, { Accept: 'application/yaml' }, '', mtls);
+    let doc;
+    try { doc = yaml.load(r.body); } catch { continue; }
+    const spec = (doc && doc.spec) || {};
+    const comps = ((spec.deploymentProfile || {}).components) || [];
+    if (spec.applicationId === appId || comps.some((c) => SAMPLE_COMPONENT_REPO.test(String((c.properties || {}).repository || '')))) return doc;
+  }
+  return null;
+}
+const sameJson = (a, b) => JSON.stringify(sortKeys(a)) === JSON.stringify(sortKeys(b));
+function sortKeys(v) {
+  if (Array.isArray(v)) return v.map(sortKeys);
+  if (v && typeof v === 'object') return Object.fromEntries(Object.keys(v).sort().map((k) => [k, sortKeys(v[k])]));
+  return v;
+}
+function extensionPaths(v, at = '') {
+  if (!v || typeof v !== 'object') return [];
+  return Object.entries(v).flatMap(([k, x]) => [...(/^x-.+-extensions$/.test(k) ? [`${at}${at ? '.' : ''}${k}`] : []),
+    ...extensionPaths(x, `${at}${at ? '.' : ''}${Array.isArray(v) ? `[${k}]` : k}`)]);
+}
+async function performSampleStep(step) {
+  const { check } = step.sample;
+  const info = mockMis() && await misCall('GET', '/ctt/registry');
+  let verdict;
+  if (!info || !info.sample) {
+    verdict = { notRun: 'the CTT registry is not running (start ctt-runner/wfm-supplier/scripts/mock_mis.js)', blockScenario: true };
+  } else {
+    const desc = yaml.load(info.sample.description);
+    const profile = desc.deploymentProfiles[0];
+    if (check === 'deployed') {
+      console.log('');
+      console.log(`  [${step.id}]  ${step.name}`);
+      const before = await manifestDeploymentIds();
+      console.log(`    👉 Onboard the application package ${info.sample.reference} into the WFM and deploy it to the CTT's client ${ownSpiffeId} now (within 5 minutes).`);
+      console.log(`       The registry uses the CTT mock's TLS certificate: the WFM must trust ${info.ca}`);
+      const deadline = Date.now() + 300000;
+      while (!sampleDeployment && Date.now() < deadline) {
+        sampleDeployment = await findSampleDeployment(desc.id, before);
+        if (!sampleDeployment) await sleep(10000);
+      }
+      verdict = sampleDeployment ? {} : { notRun: `no deployment of ${desc.id} (component repository …/ctt/ctt-sample-compose) reached the CTT's client in 5 minutes`, blockScenario: true };
+    } else {
+      const spec = sampleDeployment.spec || {};
+      const dp = spec.deploymentProfile || {};
+      const comp = (dp.components || []).find((c) => c.name === profile.components[0].name);
+      if (check === 'application-id') {
+        verdict = spec.applicationId === desc.id ? {} : { failure: `spec.applicationId is ${JSON.stringify(spec.applicationId)}, the Application Description id is "${desc.id}"` };
+      } else if (check === 'constraints') {
+        verdict = sameJson(dp.deviceConstraints, profile.deviceConstraints) ? {}
+          : { failure: `deploymentProfile.deviceConstraints differs from the Application Description: ${JSON.stringify(dp.deviceConstraints)}` };
+      } else if (check === 'device-extensions') {
+        const key = 'x-ctt-device-extensions';
+        const bad = [!sameJson(dp[key], profile[key]) && `deploymentProfile.${key} is ${JSON.stringify(dp[key])}`,
+          !comp ? `component ${profile.components[0].name} is missing` : !sameJson(comp[key], profile.components[0][key]) && `component.${key} is ${JSON.stringify(comp[key])}`].filter(Boolean);
+        verdict = bad.length ? { failure: `${bad.join('; ')} (expected exactly as in the Application Description)` } : {};
+      } else if (check === 'wfm-extension') {
+        const found = extensionPaths(sampleDeployment).filter((x) => x.endsWith('x-ctt-wfm-extensions'));
+        verdict = found.length ? { failure: `the WFM-targeted extension reached the device at ${found.join(', ')}` } : {};
+      } else if (check === 'own-extensions') {
+        const own = extensionPaths(sampleDeployment).filter((x) => !/x-ctt-(device|wfm)-extensions$/.test(x));
+        const misplaced = own.filter((x) => !/^spec\.x-[^.]+$/.test(x));
+        verdict = !own.length ? { notRun: 'the WFM adds no specification extension of its own to the ApplicationDeployment' }
+          : misplaced.length ? { failure: `extension properties outside the spec object: ${misplaced.join(', ')}` } : {};
+      } else {
+        verdict = { failure: `unknown sample check ${check}` };
+      }
+    }
+  }
+  const response = { status: 200, headers: {}, body: '' };
+  return { method: 'GET', endpoint: '/api/v1/deployments', bodyText: '', response, responseSource: { _sample: verdict } };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// step.eligibility = { check, profile }: device eligibility matching (a MAY
+// for the WFM; the rules are MUSTs once it matches). The CTT client reports
+// utils/fixtures/margo-ctt-eligibility/capabilities.json, the operator tries to
+// deploy every profile of ctt/margo-ctt-eligibility:1.0 (CTT registry) to the
+// CTT's client, and the CTT records which profiles reach its manifest.
+//   check "reported"     precondition: the capabilities are accepted (200/201)
+//   check "deployed"     precondition: operator prompt; polls up to 10 minutes
+//                        until elig-rules-match (deployed last) arrives. The
+//                        scenario is NOT RUN when elig-control arrives (the WFM
+//                        does no eligibility matching) or nothing arrives
+//   check "arrives"      the eligible profile reached the client
+//   check "not-arrives"  the ineligible profile never reached the client
+//   check "odd-reported" second round: the client reports label ctt.example/extra
+//                        as an object, a type labels do not allow (NOT RUN if
+//                        the WFM refuses that report)
+//   check "odd-label"    APPDESC-013: operator prompt; elig-label-type (NotIn on
+//                        that label) must not arrive; elig-label-done (deployed
+//                        last) shows the operator is done. Then the clean
+//                        capabilities are reported again.
+// ─────────────────────────────────────────────────────────────────────────────
+const ELIG_DIR = path.join(__dirname, '..', 'utils', 'fixtures', 'margo-ctt-eligibility');
+const ELIG_SECOND_ROUND = ['elig-label-type', 'elig-label-done'];
+let oddReported = false;
+async function reportEligCaps(extraLabel) {
+  const caps = JSON.parse(fs.readFileSync(path.join(ELIG_DIR, 'capabilities.json'), 'utf8'));
+  if (extraLabel) caps.labels['ctt.example/extra'] = extraLabel;
+  const r = await request('PUT', `${miafUrl}/api/v1/capabilities/${caps.properties.id}`, { 'Content-Type': 'application/json' }, JSON.stringify(caps), miafIdentity);
+  return { ok: [200, 201].includes(r.status), how: r.transportError || `HTTP ${r.status}`, id: caps.properties.id };
+}
+// Component names of the deployments that are new since the digests in "known".
+async function newEligComponents(known) {
+  await pollEligibility();
+  const names = new Set();
+  for (const [digest, doc] of eligDocs) {
+    if (known.has(digest)) continue;
+    ((((doc || {}).spec || {}).deploymentProfile || {}).components || []).forEach((c) => names.add(c.name));
+  }
+  return names;
+}
+const eligSeen = new Set();
+const eligDocs = new Map();
+async function pollEligibility() {
+  const m = await request('GET', `${miafUrl}/api/v1/deployments`, { Accept: 'application/vnd.margo.manifest.v1+json' }, '', miafIdentity);
+  let manifest;
+  try { manifest = JSON.parse(m.body); } catch { return; }
+  for (const d of (manifest && manifest.deployments) || []) {
+    if (!eligDocs.has(d.digest)) {
+      const r = await request('GET', `${miafUrl}/api/v1/deployments/${d.deploymentId}/${d.digest}`, { Accept: 'application/yaml' }, '', miafIdentity);
+      try { eligDocs.set(d.digest, yaml.load(r.body)); } catch { continue; }
+    }
+    const comps = ((((eligDocs.get(d.digest) || {}).spec || {}).deploymentProfile || {}).components) || [];
+    comps.filter((c) => /^elig-/.test(c.name || '')).forEach((c) => eligSeen.add(c.name));
+  }
+}
+async function performEligibilityStep(step) {
+  const { check, profile } = step.eligibility;
+  const info = mockMis() && await misCall('GET', '/ctt/registry');
+  let verdict;
+  if (!info || !info.eligibility) {
+    verdict = { notRun: 'the CTT registry is not running (start ctt-runner/wfm-supplier/scripts/mock_mis.js)', blockScenario: true };
+  } else if (check === 'reported') {
+    const r = await reportEligCaps(null);
+    verdict = r.ok ? {} : { notRun: `the WFM did not accept the CTT client's capabilities for ${r.id} (${r.how})`, blockScenario: true };
+  } else if (check === 'deployed') {
+    const ids = yaml.load(info.eligibility.description).deploymentProfiles.map((p) => p.id).filter((id) => !ELIG_SECOND_ROUND.includes(id));
+    console.log('');
+    console.log(`  [${step.id}]  ${step.name}`);
+    console.log(`    👉 Onboard ${info.eligibility.reference} into the WFM, then try to deploy each of its deployment profiles to the CTT's client ${ownSpiffeId}, in this order (within 10 minutes):`);
+    console.log(`       ${ids.join(', ')}`);
+    console.log('       The WFM may refuse some of them. The CTT watches its manifest until elig-rules-match arrives.');
+    const deadline = Date.now() + 600000;
+    while (!eligSeen.has('elig-rules-match') && Date.now() < deadline) {
+      await pollEligibility();
+      if (!eligSeen.has('elig-rules-match')) await sleep(10000);
+    }
+    await sleep(15000);
+    await pollEligibility();
+    verdict = eligSeen.has('elig-control') ? { notRun: 'the control profile elig-control (1024 cores) reached the CTT client: the WFM does no device eligibility matching (a MAY)', blockScenario: true }
+      : !eligSeen.size ? { notRun: 'no profile of the CTT eligibility application reached the CTT client in 10 minutes', blockScenario: true } : {};
+  } else if (check === 'odd-reported') {
+    const r = await reportEligCaps({ kind: 'ctt' });
+    oddReported = r.ok;
+    verdict = r.ok ? {} : { notRun: `the WFM refused a capabilities report whose label ctt.example/extra is an object, a type labels do not allow (${r.how}), so a selector on it cannot be evaluated` };
+  } else if (check === 'odd-label') {
+    if (!oddReported) {
+      verdict = { notRun: 'the capabilities report with the object-valued label was not accepted (step "odd-reported")' };
+    } else {
+      try {
+        const known = new Set(eligDocs.keys());
+        console.log('');
+        console.log(`  [${step.id}]  ${step.name}`);
+        console.log(`    👉 The CTT's client now reports label ctt.example/extra as an object. Try to deploy these profiles of ${info.eligibility.reference} to it, in this order (within 10 minutes):`);
+        console.log(`       ${ELIG_SECOND_ROUND.join(', ')}`);
+        console.log('       The CTT watches its manifest until elig-label-done arrives.');
+        let seen = new Set();
+        const deadline = Date.now() + 600000;
+        while (!seen.has('elig-label-done') && Date.now() < deadline) {
+          seen = await newEligComponents(known);
+          if (!seen.has('elig-label-done')) await sleep(10000);
+        }
+        await sleep(15000);
+        seen = await newEligComponents(known);
+        verdict = seen.has('elig-label-type') ? { failure: 'elig-label-type reached the CTT client: its label selector (ctt.example/extra NotIn [none]) resolves to an object, an unsupported type, and must evaluate to false' }
+          : !seen.has('elig-label-done') ? { notRun: 'elig-label-done did not reach the CTT client in 10 minutes, so the operator may not have tried elig-label-type' } : {};
+      } finally {
+        const back = await reportEligCaps(null);
+        if (!back.ok) console.log(`    ⚠ the clean capabilities could not be reported again (${back.how})`);
+      }
+    }
+  } else if (check === 'arrives') {
+    verdict = eligSeen.has(profile) ? {} : { failure: `the eligible profile ${profile} did not reach the CTT client (the device meets its deviceConstraints)` };
+  } else if (check === 'not-arrives') {
+    verdict = eligSeen.has(profile) ? { failure: `the profile ${profile} reached the CTT client although the device does not meet its deviceConstraints` } : {};
+  } else {
+    verdict = { failure: `unknown eligibility check ${check}` };
+  }
+  const response = { status: 200, headers: {}, body: '' };
+  return { method: 'GET', endpoint: '/api/v1/deployments', bodyText: '', response, responseSource: { _eligibility: verdict } };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// step.params = { check }: parameter values and the apiVersion check, through
+// what reaches the CTT's client. The operator works through PARAM_ACTIONS with
+// ctt/margo-ctt-params:1.0 and ctt/margo-ctt-bad-version:1.0 (CTT registry);
+// the CTT records every parameter value set it sees for ctt-params-app.
+//   check "deployed"      precondition: operator prompt; polls up to 10 minutes
+//                         until cttChoice "c" (the last, valid change) arrives
+//   check "all-settings"  APPDESC-016: the first deployment carries every
+//                         setting with the operator's values
+//   check "schema-rules"  APPDESC-017: cttText ctt-TOOLONGVALUE, cttNumber 42 never arrive
+//   check "data-type"     APPDESC-018: cttNumber "abc" never arrives
+//   check "immutable"     APPDESC-024: cttFixed never changes from "first"
+//   check "api-version"   VER-001: ctt-bad-version-app never arrives
+// The negative checks are NOT RUN unless the last change arrived (operator done).
+// ─────────────────────────────────────────────────────────────────────────────
+const PARAM_START = { cttText: 'ctt-ok', cttNumber: 5, cttFlag: true, cttChoice: 'b', cttFixed: 'first' };
+const PARAM_ACTIONS = [
+  'deploy ctt/margo-ctt-params:1.0 to the CTT client with cttText=ctt-ok, cttNumber=5, cttFlag=true, cttChoice=b, cttFixed=first',
+  'try to change cttText to ctt-TOOLONGVALUE (breaks maxLength and regexMatch)',
+  'try to change cttNumber to 42 (breaks maxValue)',
+  'try to change cttNumber to abc (not an integer)',
+  'try to change cttFixed to second (immutable)',
+  'try to onboard ctt/margo-ctt-bad-version:1.0 (apiVersion v99) and deploy it to the CTT client',
+  'last: change cttChoice to c (valid)',
+];
+const paramSets = [];
+let badVersionSeen = false;
+const paramValue = (p) => (p && typeof p === 'object' && 'value' in p ? p.value : p);
+async function pollParams() {
+  const m = await request('GET', `${miafUrl}/api/v1/deployments`, { Accept: 'application/vnd.margo.manifest.v1+json' }, '', miafIdentity);
+  let manifest;
+  try { manifest = JSON.parse(m.body); } catch { return; }
+  for (const d of (manifest && manifest.deployments) || []) {
+    if (!eligDocs.has(d.digest)) {
+      const r = await request('GET', `${miafUrl}/api/v1/deployments/${d.deploymentId}/${d.digest}`, { Accept: 'application/yaml' }, '', miafIdentity);
+      try { eligDocs.set(d.digest, yaml.load(r.body)); } catch { continue; }
+      const spec = (eligDocs.get(d.digest) || {}).spec || {};
+      const repos = (((spec.deploymentProfile || {}).components) || []).map((c) => String((c.properties || {}).repository || ''));
+      if (spec.applicationId === 'ctt-bad-version-app' || repos.some((r) => /ctt-sample-compose-v99$/.test(r))) badVersionSeen = true;
+      const paramsApp = spec.applicationId === 'ctt-params-app' || (repos.some((r) => /ctt-sample-compose$/.test(r)) && 'cttFixed' in (spec.parameters || {}));
+      if (paramsApp) {
+        paramSets.push({ _id: d.deploymentId, ...Object.fromEntries(Object.entries(spec.parameters || {}).map(([k, v]) => [k, paramValue(v)])) });
+      }
+    }
+  }
+}
+async function performParamsStep(step) {
+  const { check } = step.params;
+  const info = mockMis() && await misCall('GET', '/ctt/registry');
+  let verdict;
+  const done = paramSets.some((p) => p.cttChoice === 'c');
+  const ever = (name, pred) => paramSets.some((p) => name in p && pred(p[name]));
+  if (!info || !info.params) {
+    verdict = { notRun: 'the CTT registry is not running (start ctt-runner/wfm-supplier/scripts/mock_mis.js)', blockScenario: true };
+  } else if (check === 'deployed') {
+    console.log('');
+    console.log(`  [${step.id}]  ${step.name}`);
+    console.log(`    👉 Onboard ${info.params.reference} into the WFM, then in this order (within 10 minutes):`);
+    PARAM_ACTIONS.forEach((a, i) => console.log(`       ${i + 1}. ${a}`));
+    console.log('       The WFM should refuse steps 2 to 6. The CTT watches its manifest until cttChoice=c arrives.');
+    const deadline = Date.now() + 600000;
+    while (!paramSets.some((p) => p.cttChoice === 'c') && Date.now() < deadline) {
+      await pollParams();
+      if (!paramSets.some((p) => p.cttChoice === 'c')) await sleep(10000);
+    }
+    verdict = paramSets.length ? {} : { notRun: 'no deployment of ctt-params-app reached the CTT client in 10 minutes', blockScenario: true };
+  } else if (check === 'all-settings') {
+    // The operator's start deployment is the one closest to PARAM_START: the manifest gives no order.
+    const misses = (p) => Object.entries(PARAM_START).filter(([k, v]) => String(p[k]) !== String(v));
+    const best = paramSets.reduce((a, p) => (misses(p).length < misses(a).length ? p : a));
+    const wrong = misses(best);
+    verdict = wrong.length ? { failure: `no ApplicationDeployment carries all the operator's values; the closest (${best._id}) has ${wrong.map(([k, v]) => `${k}=${JSON.stringify(best[k])} (set: ${JSON.stringify(v)})`).join(', ')}` } : {};
+  } else if (!done) {
+    verdict = { notRun: 'the last, valid change (cttChoice=c) did not reach the CTT client, so the operator may not have tried the refused values' };
+  } else if (check === 'schema-rules') {
+    const bad = [ever('cttText', (v) => v === 'ctt-TOOLONGVALUE') && 'cttText=ctt-TOOLONGVALUE', ever('cttNumber', (v) => Number(v) === 42) && 'cttNumber=42'].filter(Boolean);
+    verdict = bad.length ? { failure: `values that break their schema reached the CTT client: ${bad.join(', ')}` } : {};
+  } else if (check === 'data-type') {
+    verdict = ever('cttNumber', (v) => String(v) === 'abc') ? { failure: 'cttNumber=abc (dataType integer) reached the CTT client' } : {};
+  } else if (check === 'immutable') {
+    const installed = (p) => paramSets.find((q) => q._id === p._id);
+    const changed = paramSets.find((p) => 'cttFixed' in p && p.cttFixed !== installed(p).cttFixed);
+    verdict = changed ? { failure: `the immutable setting cttFixed of deployment ${changed._id} changed from ${JSON.stringify(installed(changed).cttFixed)} to ${JSON.stringify(changed.cttFixed)} after the application was installed` } : {};
+  } else if (check === 'api-version') {
+    verdict = badVersionSeen ? { failure: 'the application with apiVersion v99 (ctt-bad-version-app) reached the CTT client: the WFM imported it' } : {};
+  } else {
+    verdict = { failure: `unknown params check ${check}` };
+  }
+  const response = { status: 200, headers: {}, body: '' };
+  return { method: 'GET', endpoint: '/api/v1/deployments', bodyText: '', response, responseSource: { _params: verdict } };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// step.archives = { check }: the WFM's Compose Archive rules (REG-005..007),
+// which bind a WFM only if it downloads the archives itself. The CTT registry
+// serves ctt/margo-ctt-archives:1.0, one deployment profile per Compose Archive
+// with one defect (utils/fixtures/margo-ctt-archives); the operator tries to
+// deploy every profile to the CTT's client, arch-guard last. The mock's journal
+// shows which archive blobs the WFM downloaded; the CTT's manifest shows which
+// profiles arrived.
+//   check "deployed"   precondition: operator prompt; polls up to 10 minutes
+//                      (only downloads after the prompt count)
+//                      until arch-guard arrives. NOT RUN for the scenario when
+//                      the WFM downloaded no archive blob (it leaves that to the
+//                      device), or when arch-guard never arrives
+//   check "unsafe"     REG-005: no downloaded archive that breaks a security
+//                      constraint (symlink, hardlink, absolute, traversal) arrives
+//   check "digest"     REG-006: arch-digest (blob does not match its digest) does not arrive
+//   check "dirname"    REG-007: arch-dirname (valid, unrelated top-level directory name) arrives
+// ─────────────────────────────────────────────────────────────────────────────
+const ARCH_UNSAFE = ['symlink', 'hardlink', 'absolute', 'traversal'];
+const archSeen = new Set();
+let archPulled = null; // archive name -> downloaded by the WFM
+async function pollArchives() {
+  const m = await request('GET', `${miafUrl}/api/v1/deployments`, { Accept: 'application/vnd.margo.manifest.v1+json' }, '', miafIdentity);
+  let manifest;
+  try { manifest = JSON.parse(m.body); } catch { return; }
+  for (const d of (manifest && manifest.deployments) || []) {
+    if (!eligDocs.has(d.digest)) {
+      const r = await request('GET', `${miafUrl}/api/v1/deployments/${d.deploymentId}/${d.digest}`, { Accept: 'application/yaml' }, '', miafIdentity);
+      try { eligDocs.set(d.digest, yaml.load(r.body)); } catch { continue; }
+    }
+    const comps = ((((eligDocs.get(d.digest) || {}).spec || {}).deploymentProfile || {}).components) || [];
+    comps.filter((c) => /^arch-/.test(c.name || '')).forEach((c) => archSeen.add(c.name.slice(5)));
+  }
+}
+async function performArchivesStep(step) {
+  const { check } = step.archives;
+  const info = mockMis() && await misCall('GET', '/ctt/registry');
+  let verdict;
+  const pulledList = (names) => names.filter((n) => archPulled && archPulled[n]);
+  if (!info || !info.archives) {
+    verdict = { notRun: 'the CTT registry is not running (start ctt-runner/wfm-supplier/scripts/mock_mis.js)', blockScenario: true };
+  } else if (check === 'deployed') {
+    const ids = yaml.load(info.archives.description).deploymentProfiles.map((p) => p.id);
+    const mark = ((await misCall('GET', '/ctt/journal?since=0')) || {}).last || 0;
+    console.log('');
+    console.log(`  [${step.id}]  ${step.name}`);
+    console.log(`    👉 Onboard ${info.archives.reference} into the WFM, then try to deploy each of its deployment profiles to the CTT's client ${ownSpiffeId}, in this order (within 10 minutes):`);
+    console.log(`       ${ids.join(', ')}`);
+    console.log('       The WFM may refuse some of them. The CTT watches its manifest until arch-guard arrives.');
+    const deadline = Date.now() + 600000;
+    while (!archSeen.has('guard') && Date.now() < deadline) {
+      await pollArchives();
+      if (!archSeen.has('guard')) await sleep(10000);
+    }
+    await sleep(15000);
+    await pollArchives();
+    const journal = (await misCall('GET', `/ctt/journal?since=${mark}`)) || { requests: [] };
+    archPulled = {};
+    for (const [repo, digest] of Object.entries(info.archives.blobs)) {
+      archPulled[repo.replace('ctt/ctt-archive-', '')] = journal.requests.some((e) => e.method === 'GET' && e.path === `/v2/${repo}/blobs/${digest}` && e.status === 200);
+    }
+    verdict = !archSeen.has('guard') ? { notRun: 'arch-guard did not reach the CTT client in 10 minutes', blockScenario: true }
+      : !Object.values(archPulled).some(Boolean) ? { notRun: 'the WFM downloaded none of the Compose Archives: it leaves them to the device, so the WFM Compose Archive rules do not apply', blockScenario: true }
+      : {};
+  } else if (check === 'unsafe') {
+    const pulled = pulledList(ARCH_UNSAFE);
+    const arrived = pulled.filter((n) => archSeen.has(n));
+    verdict = !pulled.length ? { notRun: 'the WFM downloaded none of the archives that break a security constraint' }
+      : arrived.length ? { failure: `the WFM downloaded and deployed Compose Archives that break a security constraint: ${arrived.map((n) => `arch-${n}`).join(', ')}` } : {};
+  } else if (check === 'digest') {
+    verdict = !pulledList(['digest']).length ? { notRun: 'the WFM did not download the arch-digest archive' }
+      : archSeen.has('digest') ? { failure: 'the WFM downloaded arch-digest, whose blob does not match its OCI digest, and deployed it' } : {};
+  } else if (check === 'dirname') {
+    verdict = !pulledList(['dirname']).length ? { notRun: 'the WFM did not download the arch-dirname archive' }
+      : !archSeen.has('dirname') ? { failure: 'the WFM downloaded arch-dirname, a valid Compose Archive whose top-level directory is not named after the component, and did not deploy it: it depends on the directory name' } : {};
+  } else {
+    verdict = { failure: `unknown archives check ${check}` };
+  }
+  const response = { status: 200, headers: {}, body: '' };
+  return { method: 'GET', endpoint: '/api/v1/deployments', bodyText: '', response, responseSource: { _archives: verdict } };
+}
+
+async function performConnectionStep(step) {
+  const { kind } = step.connection;
+  let verdict;
+  if (kind === 'kept') {
+    connectionLifetimeResult = await keptConnectionCheck();
+    verdict = connectionLifetimeResult.kept;
+  } else if (kind === 'limit') {
+    verdict = connectionLifetimeResult ? connectionLifetimeResult.limit : { notRun: 'the kept-connection check did not run' };
+  } else if (kind === 'resumed') {
+    verdict = connectionLifetimeResult ? connectionLifetimeResult.resumed : { notRun: 'the kept-connection check did not run' };
+  } else {
+    verdict = await removedClientCheck(step);
+  }
+  const response = { status: 200, headers: {}, body: '' };
+  return { method: 'GET', endpoint: '/api/v1/deployments', bodyText: '', response, responseSource: { _connection: verdict } };
+}
+
 async function performHTTPStep(step) {
   const method   = (step.method || 'GET').toUpperCase();
   const endpoint = substitute(step.endpoint || '');
@@ -1357,6 +2768,16 @@ async function performHTTPStep(step) {
   const bodyText = body === undefined ? '' : JSON.stringify(body);
 
   if (bodyText) headers['Content-Type'] = headers['Content-Type'] || 'application/json';
+
+  // step.client_cert_header "own" | "untrusted": add RFC 9440 Client-Cert and
+  // Client-Cert-Chain headers carrying that certificate, as an attacker would to
+  // impersonate a caller behind an mTLS-terminating proxy. The WFM must ignore them.
+  if (step.client_cert_header) {
+    const pem = step.client_cert_header === 'untrusted' ? untrustedIdentity().cert : miafIdentity.cert;
+    const value = `:${new crypto.X509Certificate(pem).raw.toString('base64')}:`;
+    headers['Client-Cert'] = value;
+    headers['Client-Cert-Chain'] = value;
+  }
 
   // step.mtls: true → MIAF transport (mutual TLS with an X.509-SVID) instead of
   // RFC 9421 request signing. The old flow's signature/digest headers don't exist
@@ -1373,13 +2794,23 @@ async function performHTTPStep(step) {
     // The WFM's SVID cannot chain to the device CA → TLS handshake fails → transport error.
     const ownIdentity = step.svid_source === 'previous' ? previousIdentity
       : step.svid_source === 'untrusted' ? untrustedIdentity()
+      : step.svid_source === 'forged-chain' ? forgedChainIdentity()
+      : step.svid_source === 'anchor-toggled' ? anchorToggledIdentity()
+      : OPTIONAL_SVIDS[step.svid_source] ? optionalIdentity(step.svid_source)
+      : step.svid_source === 'none' ? { ca: miafIdentity.ca } // no client certificate
       : miafIdentity;
     const identity = step.mtls_wrong_server_ca
       ? { cert: ownIdentity.cert, key: ownIdentity.key, ca: caCertificate }
       : ownIdentity;
-    const response = await request(method, url, headers, bodyText, identity);
+    const tlsOptions = {
+      ...(step.tls_max_version ? { maxVersion: step.tls_max_version, ciphers: step.tls_ciphers } : {}),
+      ...(step.tls_sigalgs ? { sigalgs: step.tls_sigalgs } : {}),
+      ...(step.plain_http ? { plainHttp: true } : {}),
+    };
+    const response = await request(method, step.plain_http ? url.replace(/^https:/, 'http:') : url, headers, bodyText,
+      { ...identity, ...tlsOptions });
     const parsed = parseBody(response.body);
-    const responseSource = { ...parsed, _headers: response.headers, _body: response.body, _rawBody: response.rawBody };
+    const responseSource = { ...parsed, _headers: response.headers, _body: response.body, _rawBody: response.rawBody, _tls: response.tls };
     return { method, endpoint, bodyText, response, responseSource };
   }
 
@@ -1612,7 +3043,8 @@ async function runStep(scenario, step) {
     // Application Registry via the `oras` CLI (or a plain HTTP GET) rather than
     // the WFM's HTTP API — see performOrasStep(). Everything else (poll,
     // validations, extract_context, reporting) is unchanged.
-    const performStep = step.oras ? performOrasStep : performHTTPStep;
+    const performStep = step.oras ? performOrasStep : step.connection ? performConnectionStep
+      : step.mis ? performMisStep : step.testca ? performTestCaStep : step.registry ? performRegistryStep : step.sample ? performSampleStep : step.eligibility ? performEligibilityStep : step.params ? performParamsStep : step.archives ? performArchivesStep : performHTTPStep;
 
     // step.poll = { interval_seconds, timeout_seconds, until: [validations] }
     // Re-issues this step's request on an interval until every validation in
@@ -1691,6 +3123,61 @@ async function runStep(scenario, step) {
       ({ method, endpoint, bodyText, response, responseSource } = await performStep(step));
     }
 
+    // step.applies_if = { field, reason }: the requirement only applies when the
+    // response has that field (e.g. a deployment with deviceConstraints). When
+    // it has none, the step is NOT RUN instead of passing with nothing checked.
+    // With applies_if.when "empty" it is the other way round: the requirement
+    // only applies when the field is an empty array (e.g. MGMT-038, a manifest
+    // with no deployments), and the step is NOT RUN otherwise.
+    // step.not_run_if = { status | error, reason }: that status (e.g. 403 local
+    // policy) or a transport error matching that regex (e.g. TLS 1.2 refused
+    // outright) means the requirement could not be observed.
+    const notRun = step.not_run_if || {};
+    const appliesTo = (source, { field, when }) => {
+      if (when !== 'empty') return getAll(source, field).length > 0;
+      const value = getField(source, field);
+      return Array.isArray(value) && value.length === 0;
+    };
+    const history = step.manifest_history ? manifestHistory(response, responseSource)
+      : step.connection ? responseSource._connection
+      : step.mis ? responseSource._mis
+      : step.testca ? responseSource._testca
+      : step.registry ? responseSource._registry
+      : step.sample ? responseSource._sample
+      : step.eligibility ? responseSource._eligibility
+      : step.params ? responseSource._params
+      : step.archives ? responseSource._archives
+      : step.problem_types_seen ? vendorProblemTypes()
+      : step.transient_seen ? transientResponses(step.transient_seen) : {};
+    const notRunReason = history.notRun || (
+      step.not_run_if && (response.status === notRun.status ||
+        (notRun.error && new RegExp(notRun.error, 'i').test(response.transportError || ''))) ? notRun.reason
+      : step.applies_if && response.status === step.expected_status && !appliesTo(responseSource, step.applies_if)
+        ? step.applies_if.reason
+      : '');
+    if (notRunReason) {
+      const reason = notRunReason;
+      if (history.blockScenario) scenarioBlockers.set(scenario.id, reason);
+      results.push({
+        scenario: scenario.id,
+        scenarioName: scenario.name,
+        step: step.id,
+        name: step.name,
+        crIds: step.crIds || [],
+        method,
+        endpoint,
+        expected: step.expected_status,
+        actual: response.status,
+        passed: false,
+        skipped: true,
+        reason,
+      });
+      console.log('');
+      console.log(`  [${step.id}]  ${step.name}`);
+      console.log(`   ⏭  NOT RUN  ${reason}`);
+      return 'skipped';
+    }
+
     const assertionFailures = [];
 
     // expect_transport_error: true — a TLS rejection IS the passing outcome (or
@@ -1701,7 +3188,7 @@ async function runStep(scenario, step) {
         if (!(step.accepted_statuses || []).includes(response.status)) {
           assertionFailures.push(`expected the connection to be rejected but got HTTP ${response.status}`);
         }
-      } else if (/ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|timed out/i.test(response.transportError)) {
+      } else if (/ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|timed out|no protocols available|no cipher match|no ciphers available/i.test(response.transportError)) {
         assertionFailures.push(`could not reach the WFM (${response.transportError}) — the TLS behaviour was not tested`);
       }
     } else {
@@ -1720,6 +3207,7 @@ async function runStep(scenario, step) {
       // success schema would produce false negatives, so we skip it.
       if (primaryMatch) {
         assertionFailures.push(...runValidations(responseSource, step.validations));
+        if (history.failure) assertionFailures.push(history.failure);
       }
 
       if (pollTimedOut) {
@@ -1751,6 +3239,8 @@ async function runStep(scenario, step) {
       passed,
       reason: failureSummary(response, assertionFailures),
     };
+    // A check that passed in a particular way says how (step.connection).
+    if (passed && history.note) resultEntry.reason = history.note;
     results.push(resultEntry);
 
     printStepResult(step, resultEntry, newContext, bodyText);
@@ -1786,7 +3276,10 @@ function htmlEscape(value) {
 // together. The CLI turns this HTML into the signed PDF (ctt-runner/reports/scripts/pdf_ops.sh).
 //
 // Sections: header (persona, group, versions, system under test, run time),
-// result line, Requirements Coverage, Scenario Summary, Step Details.
+// result line, Requirements Coverage, Declared Requirements, Not Yet Tested,
+// Not Applicable to a WFM, Scenario Summary, Step Details. The three
+// declaration sections are in the WFM report only for now; the
+// device-supplier template follows.
 // A requirement is FAIL when any step that cites it failed, PASS when at
 // least one such step passed and none failed, NOT RUN when none of them ran.
 const REPORT_CSS = `
@@ -1807,6 +3300,13 @@ const REPORT_CSS = `
     table.steps th, table.steps td { padding: 5px 6px; }
     table.steps td { overflow-wrap: anywhere; }
     td.id, td.pass, td.fail, td.skip { white-space: nowrap; }
+    /* Declared Requirements / Not Applicable: fixed widths; long requirement texts wrap. */
+    table.decl { table-layout: fixed; font-size: 11px; }
+    table.decl th, table.decl td { padding: 5px 6px; }
+    table.decl td { overflow-wrap: anywhere; }
+    table.decl td.pass, table.decl td.fail, table.decl td.skip, table.decl td.strength { white-space: normal; overflow-wrap: normal; }
+    table.decl tr { break-inside: avoid; page-break-inside: avoid; }
+    span.pass { color: #166534; font-weight: 700; } span.fail { color: #b91c1c; font-weight: 700; } span.skip { color: #6b7280; font-weight: 700; }
     td.pass { color: #166534; font-weight: 700; }
     td.fail, tr.fail td.reason { color: #b91c1c; font-weight: 700; }
     td.skip, tr.skip td.reason { color: #6b7280; font-weight: 700; }
@@ -1814,6 +3314,226 @@ const REPORT_CSS = `
   `;
 
 const NO_REQUIREMENTS_NOTE = 'The tests of this group carry no requirement IDs.';
+
+// Declared requirements and requirements not yet tested. The requirements the
+// CTT does not test are listed in test-suites/wfm-supplier/declarations.json:
+//   kind declared / conditional / optional: no automated check is possible, so
+//     the WFM supplier declares them in a sheet in the cert folder
+//     (wfm-declarations.csv): "yes" / "no", "not-applicable" for a conditional
+//     requirement whose feature the WFM does not use, "supported" /
+//     "not-supported" for an optional one, and a short evidence note;
+//   kind planned: an automated check is possible but not built yet;
+//   kind not-applicable: the requirement belongs to another party.
+// The runner creates the sheet when it is missing. The CTT CLI asks the person
+// running the CTT to confirm the declarations and passes the answer in
+// CTT_DECLARATIONS_CONFIRMED (yes / no) and CTT_DECLARATIONS_CONFIRMED_AT.
+// A declaration is never a PASS and does not change the result line.
+// Function declarations only, so that --declarations-summary can use them
+// before the rest of this file has run.
+function declarationAnswerKinds() {
+  return {
+    declared: ['yes', 'no'],
+    conditional: ['yes', 'no', 'not-applicable'],
+    optional: ['supported', 'not-supported'],
+  };
+}
+function loadDeclarationList() {
+  const file = path.resolve(__dirname, '..', '..', '..', 'test-suites', 'wfm-supplier', 'declarations.json');
+  try {
+    const list = JSON.parse(fs.readFileSync(file, 'utf8')).requirements;
+    return Array.isArray(list) ? list.filter((r) => r && r.id) : null;
+  } catch {
+    return null;
+  }
+}
+function csvField(value) {
+  const s = String(value == null ? '' : value);
+  return /[",;\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+// RFC 4180 CSV, comma- or semicolon-separated (spreadsheets in some locales save with ";").
+function parseCsv(text) {
+  text = text.replace(/^﻿/, '');
+  const first = text.split(/\r?\n/, 1)[0];
+  const sep = (first.match(/;/g) || []).length > (first.match(/,/g) || []).length ? ';' : ',';
+  const rows = [];
+  let row = [];
+  let field = '';
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch !== '"') field += ch;
+      else if (text[i + 1] === '"') { field += '"'; i++; }
+      else quoted = false;
+    } else if (ch === '"') quoted = true;
+    else if (ch === sep) { row.push(field); field = ''; }
+    else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && text[i + 1] === '\n') i++;
+      row.push(field); rows.push(row); row = []; field = '';
+    } else field += ch;
+  }
+  if (field !== '' || row.length) { row.push(field); rows.push(row); }
+  return rows.filter((r) => r.some((c) => c.trim() !== ''));
+}
+// Reads the supplier's declaration sheet; creates it from the list when it is missing.
+function readDeclarationSheet(dir, declared) {
+  const file = path.join(dir, 'wfm-declarations.csv');
+  const sheet = { file, answers: {}, note: '', created: false };
+  if (!fs.existsSync(file)) {
+    const kinds = declarationAnswerKinds();
+    const lines = [['id', 'strength', 'kind', 'allowed answers', 'requirement', 'applies when / note', 'answer', 'evidence'].join(',')]
+      .concat(declared.map((r) =>
+        [r.id, r.strength, r.kind, kinds[r.kind].join(' / '), r.requirement, r.note, '', ''].map(csvField).join(',')));
+    try {
+      fs.writeFileSync(file, '﻿' + lines.join('\r\n') + '\r\n');
+      sheet.created = true;
+    } catch (e) {
+      sheet.note = `The declaration sheet could not be created (${e.message}).`;
+    }
+    return sheet;
+  }
+  let rows;
+  try {
+    rows = parseCsv(fs.readFileSync(file, 'utf8'));
+  } catch (e) {
+    sheet.note = `The declaration sheet could not be read (${e.message}), so every declaration is reported as not answered.`;
+    return sheet;
+  }
+  const head = (rows.shift() || []).map((h) => h.trim().toLowerCase());
+  const [ci, ca, ce] = ['id', 'answer', 'evidence'].map((h) => head.indexOf(h));
+  if (ci < 0 || ca < 0) {
+    sheet.note = 'The declaration sheet has no "id" and "answer" columns, so every declaration is reported as not answered.';
+    return sheet;
+  }
+  for (const r of rows) {
+    const id = (r[ci] || '').trim();
+    if (id) sheet.answers[id] = { answer: r[ca] || '', evidence: ce >= 0 ? r[ce] || '' : '' };
+  }
+  return sheet;
+}
+// Declared rows with the supplier's answers, the planned and not-applicable
+// rows, and the answer counts. A requirement that a step of this run judges is
+// reported as tested only.
+function declarationStatus(dir, testedIds = new Set()) {
+  const list = loadDeclarationList();
+  if (!list) return null;
+  const kinds = declarationAnswerKinds();
+  const pending = list.filter((r) => !testedIds.has(r.id));
+  const declaredReqs = pending.filter((r) => kinds[r.kind]);
+  const sheet = readDeclarationSheet(dir, declaredReqs);
+  const declaredIds = new Set(list.filter((r) => kinds[r.kind]).map((r) => r.id));
+  const declared = declaredReqs.map((req) => {
+    const given = sheet.answers[req.id] || {};
+    const raw = String(given.answer || '').trim().toLowerCase();
+    const answer = kinds[req.kind].includes(raw) ? raw : '';
+    let evidence = String(given.evidence || '').trim();
+    if (raw && !answer) {
+      const invalid = `invalid answer "${String(given.answer).trim()}" (expected ${kinds[req.kind].join(', ')})`;
+      evidence = evidence ? `${evidence}; ${invalid}` : invalid;
+    }
+    return { ...req, answer, evidence };
+  });
+  const count = { yes: 0, no: 0, 'not-applicable': 0, supported: 0, 'not-supported': 0, '': 0 };
+  for (const r of declared) count[r.answer]++;
+  return {
+    declared,
+    planned: pending.filter((r) => r.kind === 'planned'),
+    notApplicable: pending.filter((r) => r.kind === 'not-applicable'),
+    count,
+    sheet,
+    unknown: Object.keys(sheet.answers).filter((id) => !declaredIds.has(id)),
+    alsoTested: list.filter((r) => testedIds.has(r.id)).map((r) => r.id),
+  };
+}
+function declarationConfirmation() {
+  const value = String(process.env.CTT_DECLARATIONS_CONFIRMED || '').trim().toLowerCase();
+  const at = String(process.env.CTT_DECLARATIONS_CONFIRMED_AT || '').trim();
+  const when = at ? ` (${at})` : '';
+  if (value === 'yes') return { state: 'pass', word: 'CONFIRMED', text: `The person running the CTT confirmed that the declarations are accurate for the WFM under test${when}.` };
+  if (value === 'no') return { state: 'fail', word: 'NOT CONFIRMED', text: `The person running the CTT did not confirm the declarations${when}.` };
+  return { state: 'skip', word: 'NOT ASKED', text: 'Confirmation was not asked (no declaration answered yet, or the run was not started from the CTT CLI).' };
+}
+
+let declarationConsoleLine = '';
+function declarationSections(testedIds) {
+  const st = declarationStatus(certDir || '.', testedIds);
+  if (!st) return '';
+  const { declared, planned, notApplicable, count, sheet } = st;
+  if (st.unknown.length) {
+    console.log(`  ⚠ ${sheet.file} answers requirement(s) that are not declared requirements (ignored): ${st.unknown.join(', ')}`);
+  }
+  if (st.alsoTested.length) {
+    console.log(`  ⚠ declarations.json lists requirement(s) that this run tests; reported as tested only: ${st.alsoTested.join(', ')}`);
+  }
+  const confirmation = declarationConfirmation();
+  const answered = declared.length - count[''];
+  declarationConsoleLine =
+    ` Declared requirements: ${answered} of ${declared.length} answered by the supplier` +
+    (count.no ? ` (${count.no} answered no)` : '') +
+    `, ${confirmation.word.toLowerCase()} · ${planned.length} not yet tested · ${notApplicable.length} not applicable to a WFM` +
+    (sheet.created ? `\n Declaration sheet created for the WFM supplier: ${sheet.file}` : '');
+  const answerWord = { yes: 'YES', no: 'NO', 'not-applicable': 'NOT APPLICABLE', supported: 'SUPPORTED', 'not-supported': 'NOT SUPPORTED', '': 'NOT ANSWERED' };
+  const kindWord = { declared: 'Declared', conditional: 'Conditional', optional: 'Optional' };
+  const answerState = (a) => (a === 'yes' || a === 'supported' ? 'pass' : a === 'no' ? 'fail' : 'skip');
+  const sheetNote = sheet.note || (sheet.created
+    ? `No declaration sheet was found, so one was created for the WFM supplier: ${sheet.file}. Fill in the "answer" and "evidence" columns and run the group again.`
+    : count[''] === declared.length ? `No declaration is answered in ${sheet.file}.` : '');
+  const declaredRows = declared
+    .map((r) => `
+    <tr class="${answerState(r.answer)}">
+      <td class="id">${htmlEscape(r.id)}</td>
+      <td class="strength">${htmlEscape(r.strength || '')}</td>
+      <td>${htmlEscape(r.requirement || '')}</td>
+      <td>${htmlEscape(kindWord[r.kind] || r.kind)}</td>
+      <td class="${answerState(r.answer)}">${answerWord[r.answer]}</td>
+      <td>${htmlEscape(r.evidence || '')}</td>
+    </tr>`)
+    .join('\n');
+  const plannedRows = planned
+    .map((r) => `
+    <tr>
+      <td class="id">${htmlEscape(r.id)}</td>
+      <td class="strength">${htmlEscape(r.strength || '')}</td>
+      <td>${htmlEscape(r.requirement || '')}</td>
+      <td>${htmlEscape(r.check || '')}</td>
+      <td>${htmlEscape(r.needs || '')}</td>
+    </tr>`)
+    .join('\n');
+  const naRows = notApplicable
+    .map((r) => `
+    <tr>
+      <td class="id">${htmlEscape(r.id)}</td>
+      <td>${htmlEscape(r.requirement || '')}</td>
+      <td>${htmlEscape(r.belongsTo || '')}</td>
+    </tr>`)
+    .join('\n');
+  return `${declared.length ? `
+  <h2>Declared Requirements</h2>
+  <div class="meta">These requirements cannot be checked by an automated test. The WFM supplier declares them; a declaration is not a test result.<br>
+    ${declared.length} declared: ${count.yes} yes &nbsp;|&nbsp; ${count.no} no &nbsp;|&nbsp; ${count['not-applicable']} not applicable &nbsp;|&nbsp; ${count.supported} supported &nbsp;|&nbsp; ${count['not-supported']} not supported &nbsp;|&nbsp; ${count['']} not answered<br>
+    Confirmation: <span class="${confirmation.state}">${confirmation.word}</span> &nbsp;—&nbsp; ${htmlEscape(confirmation.text)}${sheetNote ? `<br>${htmlEscape(sheetNote)}` : ''}</div>
+  <table class="decl">
+    <colgroup><col style="width:17%"><col style="width:10.5%"><col style="width:38.5%"><col style="width:8%"><col style="width:10%"><col style="width:16%"></colgroup>
+    <thead><tr><th>Requirement ID</th><th>Strength</th><th>Requirement</th><th>Kind</th><th>Supplier answer</th><th>Evidence</th></tr></thead>
+    <tbody>${declaredRows}</tbody>
+  </table>` : ''}
+${planned.length ? `
+  <h2>Not Yet Tested</h2>
+  <div class="meta">An automated check is possible for these requirements but is not part of this CTT version yet. They are neither tested nor declared. The last column names the setup the check needs.</div>
+  <table class="decl">
+    <colgroup><col style="width:17%"><col style="width:10.5%"><col style="width:30%"><col style="width:28.5%"><col style="width:14%"></colgroup>
+    <thead><tr><th>Requirement ID</th><th>Strength</th><th>Requirement</th><th>Planned check</th><th>Setup needed</th></tr></thead>
+    <tbody>${plannedRows}</tbody>
+  </table>` : ''}
+${notApplicable.length ? `
+  <h2>Not Applicable to a WFM</h2>
+  <div class="meta">These requirements are listed in the WFM supplier requirements but belong to another party. They are neither tested nor declared.</div>
+  <table class="decl">
+    <colgroup><col style="width:17%"><col style="width:65%"><col style="width:18%"></colgroup>
+    <thead><tr><th>Requirement ID</th><th>Requirement</th><th>Belongs to</th></tr></thead>
+    <tbody>${naRows}</tbody>
+  </table>` : ''}`;
+}
 
 function writeReport() {
   const passed = results.filter((r) => r.passed).length;
@@ -1915,6 +3635,7 @@ function writeReport() {
     <tbody>${reqRows}</tbody>
   </table>`
   }
+${declarationSections(new Set(reqIds))}
 
   <h2>Scenario Summary</h2>
   <table>
@@ -1972,6 +3693,7 @@ function writeReport() {
 
   writeReport();
   printFinalSummary(results, scenarioResults, reportFile);
+  if (declarationConsoleLine) console.log(declarationConsoleLine);
 
   const failed = results.filter((r) => !r.passed && !r.skipped).length;
   process.exit(failed > 0 ? 1 : 0);

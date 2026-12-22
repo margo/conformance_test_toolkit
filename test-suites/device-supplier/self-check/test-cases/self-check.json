@@ -754,7 +754,7 @@
   {
     "id": "device-core-capability-roles",
     "name": "Capability Reporting \u2014 Device Role Variants",
-    "description": "Per docs.margo.org/specification/margo-management-interface/device-capabilities and the Device Supplier conformance requirements, a device fills either the Standalone Cluster role (Kubernetes + Helm) or the Standalone Device role (Compose) \u2014 supportedDeploymentTypes is how a device declares which. This scenario covers both role variants as positive cases, plus negative coverage for invalid enum values and a malformed cpus[] entry not exercised by other groups.",
+    "description": "Per docs.margo.org/specification/margo-management-interface/device-capabilities and the Device Supplier conformance requirements, a device fills either the Standalone Cluster role (Kubernetes + Helm) or the Standalone Device role (Compose) \u2014 supportedDeploymentTypes is how a device declares which. This scenario covers both role variants as positive cases, plus an unknown deployment type and an unknown runtime, which the WFM accepts and treats as custom (rc.3: the WFM MUST default to custom), and a malformed cpus[] entry not exercised by other groups.",
     "steps": [
       {
         "id": "step-core-1.1",
@@ -856,7 +856,7 @@
       },
       {
         "id": "step-core-1.3",
-        "name": "Reject Capabilities \u2014 Invalid supportedDeploymentTypes Value",
+        "name": "Accept Capabilities \u2014 Unknown supportedDeploymentTypes Value Is Treated As custom",
         "method": "PUT",
         "endpoint": "/api/v1/capabilities/device-core-roles",
         "request_body": {
@@ -889,24 +889,14 @@
           }
         },
         "headers": {},
-        "expected_status": 422,
-        "validations": [
-          {
-            "field": "errors",
-            "operation": "is_array"
-          },
-          {
-            "field": "_headers.Content-Type",
-            "operation": "contains",
-            "value": "application/problem+json"
-          }
-        ],
+        "expected_status": 200,
+        "validations": [],
         "extract_context": {},
         "mtls": true
       },
       {
         "id": "step-core-1.4",
-        "name": "Reject Capabilities \u2014 Invalid supportedRuntimes Value",
+        "name": "Accept Capabilities \u2014 Unknown supportedRuntimes Value Is Treated As custom",
         "method": "PUT",
         "endpoint": "/api/v1/capabilities/device-core-roles",
         "request_body": {
@@ -939,18 +929,8 @@
           }
         },
         "headers": {},
-        "expected_status": 422,
-        "validations": [
-          {
-            "field": "errors",
-            "operation": "is_array"
-          },
-          {
-            "field": "_headers.Content-Type",
-            "operation": "contains",
-            "value": "application/problem+json"
-          }
-        ],
+        "expected_status": 200,
+        "validations": [],
         "extract_context": {},
         "mtls": true
       },

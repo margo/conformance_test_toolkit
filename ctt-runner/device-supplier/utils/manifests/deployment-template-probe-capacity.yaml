@@ -1,0 +1,22 @@
+id: {{deploymentId}}
+metadata:
+  name: ctt-probe-capacity
+  namespace: margo-ctt
+  deviceId: {{deviceId}}
+spec:
+  applicationId: ctt-probe-capacity
+  deploymentProfile:
+    type: compose
+    components:
+      - name: ctt-probe-capacity
+        properties:
+          repository: {{probeRegistry}}/ctt-probe-capacity
+          revision: 1.0.0
+          wait: true
+    deviceConstraints:
+      capacityRequirements:
+        cpu:
+          cores: 0.5
+        memory: 64Mi
+        storage: 64Mi
+  parameters: {}

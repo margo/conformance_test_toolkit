@@ -1,0 +1,102 @@
+# CTT parameters application (rc.3). Served by the CTT registry in mock_mis.js
+# as ctt/margo-ctt-params:1.0. The operator deploys it to the CTT's client with
+# the values the CTT names, then tries invalid values and a change of the
+# immutable setting (the WFM must refuse them), and last makes one valid change.
+apiVersion: v1
+id: ctt-params-app
+metadata:
+  name: CTT Parameters Application
+  description: Configurable parameters for the parameter checks of the Margo Conformance Test Tool
+  version: "1.0"
+  catalog:
+    application:
+      icon: ./resources/opentelemtry-logo.png
+      tagline: One setting per validation schema.
+      descriptionFile: ./resources/description.md
+      releaseNotes: ./resources/release-notes.md
+      licenseFile: ./resources/license.txt
+    organization:
+      - name: Margo Conformance Test Tool
+deploymentProfiles:
+  - type: compose
+    id: ctt-params-compose
+    components:
+      - name: ctt-params
+        properties:
+          repository: oci://{{CTT_REGISTRY}}/ctt/ctt-sample-compose
+          revision: 1.0.0
+          wait: false
+parameters:
+  cttText:
+    value: ctt-def
+    targets:
+      - pointer: CTT_TEXT
+        components: ["ctt-params"]
+  cttNumber:
+    value: 3
+    targets:
+      - pointer: CTT_NUMBER
+        components: ["ctt-params"]
+  cttFlag:
+    value: false
+    targets:
+      - pointer: CTT_FLAG
+        components: ["ctt-params"]
+  cttChoice:
+    value: a
+    targets:
+      - pointer: CTT_CHOICE
+        components: ["ctt-params"]
+  cttFixed:
+    value: fixed-default
+    targets:
+      - pointer: CTT_FIXED
+        components: ["ctt-params"]
+configuration:
+  sections:
+    - name: CTT Settings
+      settings:
+        - parameter: cttText
+          name: Text
+          description: 3 to 8 characters, ctt- followed by lower-case letters.
+          schema: cttTextRule
+        - parameter: cttNumber
+          name: Number
+          description: Integer from 1 to 10.
+          schema: cttNumberRule
+        - parameter: cttFlag
+          name: Flag
+          description: true or false.
+          schema: cttFlagRule
+        - parameter: cttChoice
+          name: Choice
+          description: One of a, b or c.
+          schema: cttChoiceRule
+        - parameter: cttFixed
+          name: Fixed
+          description: Cannot change after the application is installed.
+          immutable: true
+          schema: cttFixedRule
+  schema:
+    - name: cttTextRule
+      dataType: string
+      allowEmpty: false
+      minLength: 3
+      maxLength: 8
+      regexMatch: ^ctt-[a-z]+$
+    - name: cttNumberRule
+      dataType: integer
+      allowEmpty: false
+      minValue: 1
+      maxValue: 10
+    - name: cttFlagRule
+      dataType: boolean
+      allowEmpty: false
+    - name: cttChoiceRule
+      dataType: string
+      allowEmpty: false
+      multiselect: false
+      options: ["a", "b", "c"]
+    - name: cttFixedRule
+      dataType: string
+      allowEmpty: false

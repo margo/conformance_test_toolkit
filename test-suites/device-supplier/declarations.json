@@ -1,0 +1,426 @@
+{
+  "persona": "device-supplier",
+  "source": "margo/conformance_documentation, branch ajc/update_Docs_PR3_Requirements, commit 4d67ca2f60, device_supplier_conf_requirements.md (v1.0.0-rc.3)",
+  "about": "Requirements the CTT does not test yet. kind declared, conditional and optional: no automated check is possible, so the device supplier declares them; they are shown in the report as declared, never as PASS. kind planned: an automated check is possible and is to be built (\"needs\" names the setup); shown as not yet tested. kind not-applicable: not a requirement on the device of its own; listed for completeness.",
+  "howToAnswer": [
+    "The device supplier does not edit this file. The CTT creates the declaration sheet ctt-runner/device-supplier/utils/certs/device-declarations.csv from it on the first device run.",
+    "Open the sheet in a spreadsheet program or a text editor and fill in the \"answer\" and \"evidence\" columns. The \"allowed answers\" column lists the valid answers of each row.",
+    "kind declared: \"yes\" or \"no\". kind conditional: \"yes\", \"no\", or \"not-applicable\" when the device does not use the feature named in \"applies when / note\". kind optional (MAY / OPTIONAL / RECOMMENDED): \"supported\" or \"not-supported\", information only.",
+    "evidence: a short reference, for example a document section, release note or configuration setting.",
+    "Rows without a valid answer are reported as not answered. Comma- and semicolon-separated sheets are both read."
+  ],
+  "requirements": [
+    {
+      "id": "MARGO-DEV-APPDESC-006",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "The Workload Fleet Management Client MAY support wait set to false.",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-APPDESC-007",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "A device supplier MAY work with an application supplier to deploy workloads in a format other than the Margo-specified deployment types.",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-DEVREQ-001",
+      "strength": "MUST",
+      "kind": "not-applicable",
+      "requirement": "A device MUST meet the baseline set of device requirements to be considered Margo-conformant.",
+      "note": "Aggregate requirement: the device meets the baseline when it meets the individual requirements, so the report as a whole stands for it.",
+      "belongsTo": "The report as a whole (aggregate)"
+    },
+    {
+      "id": "MARGO-DEV-DEVREQ-002",
+      "strength": "MUST",
+      "kind": "declared",
+      "requirement": "A device MUST be managed by only a single workload fleet manager.",
+      "note": "Being managed by one WFM only is a deployment property the CTT cannot see from its single mock WFM.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-DEVREQ-009",
+      "strength": "MUST",
+      "kind": "conditional",
+      "requirement": "If a device vendor chooses a Helm deployment approach that does not interact with the Kubernetes API, the list of Kubernetes APIs available in the cluster MUST be provided out-of-band (probationary support for `.Capabilities.APIVersions.Has`).",
+      "note": "Applies when the device uses a Helm approach that does not interact with the Kubernetes API.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-IDENT-010",
+      "strength": "MUST",
+      "kind": "declared",
+      "requirement": "Keys MUST be generated with a cryptographically secure RNG seeded from an entropy source with sufficient entropy for the key size (RFC 4086).",
+      "note": "Keys the device generates itself (for example for its CSR). Nothing of it is visible on the wire.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-IDENT-021",
+      "strength": "RECOMMENDED",
+      "kind": "optional",
+      "requirement": "RSASSA-PSS (PS256) is RECOMMENDED for RSA signatures.",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-IDENT-022",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "A presenter MAY omit from the presented chain a certificate the Trust Bundle already carries as a trust anchor.",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-IDENT-023",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "P-384 with SHA-384 (ES384) MAY be used where a deployment requires a higher-assurance curve.",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-IDENT-024",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "RSASSA-PKCS1-v1.5 (RS256) MAY be used only for X.509 certificate and CSR signatures.",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-IDENT-025",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "A component MAY additionally implement EdDSA (Ed25519), RSA, or both.",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-IDENT-046",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "TLS 1.2 MAY be supported as a non-default fallback where a deployment requires it.",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-IDENT-047",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "A verifier MAY apply a small, bounded clock-skew tolerance consistent with its time-synchronization assumptions.",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-IDENT-048",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "A verifier MAY re-validate the peer SVID on an open connection and close it when the SVID is no longer valid, instead of capping connection age.",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-IDENT-049",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "A verifier MAY tighten the connection-lifetime limit to the peer SVID notAfter.",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-IDENT-071",
+      "strength": "MUST NOT",
+      "kind": "declared",
+      "requirement": "A WFM Client MUST NOT infer structure or attributes from wfm-id or wfm-client-id content beyond the profile recognition checks.",
+      "note": "Not inferring meaning from wfm-id or wfm-client-id content is internal; nothing of it is visible on the wire.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-IDENT-073",
+      "strength": "MUST",
+      "kind": "declared",
+      "requirement": "A principal MUST protect its private key.",
+      "note": "Key storage and time synchronisation on the device; shared with the operator's deployment. Nothing of it is visible on the wire.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-IDENT-085",
+      "strength": "SHOULD",
+      "kind": "declared",
+      "requirement": "A principal SHOULD synchronize time from a trustworthy source before validating certificates.",
+      "note": "Key storage and time synchronisation on the device; shared with the operator's deployment. Nothing of it is visible on the wire.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-MGMT-004",
+      "strength": "MUST",
+      "kind": "declared",
+      "requirement": "The WFM Client MUST use the stable `type` URI of RFC 9457 problem responses for programmatic error handling.",
+      "note": "How the device uses the problem type internally (programmatic handling, opaque string); no behaviour on the wire tells it apart.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-MGMT-014",
+      "strength": "SHOULD",
+      "kind": "declared",
+      "requirement": "The WFM Client SHOULD use the problem `type` field as the primary identifier for programmatic error handling.",
+      "note": "How the device uses the problem type internally (programmatic handling, opaque string); no behaviour on the wire tells it apart.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-MGMT-015",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "The WFM Client MAY retry a failed request when the problem response `retryable` extension field indicates retry is allowed.",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-MGMT-039",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "A device MAY support custom runtimes and deployments by reporting `custom` for `supportedRuntimes` and `supportedDeploymentTypes`.",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-MGMT-052",
+      "strength": "MUST",
+      "kind": "conditional",
+      "requirement": "A device implementation comparing a component `revision` against a SemVer string MUST convert `_` back to `+` before comparison.",
+      "note": "Applies when the device compares a component revision with a SemVer string; the comparison is internal.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-MGMT-063",
+      "strength": "SHOULD",
+      "kind": "declared",
+      "requirement": "A rejected manifest whose `manifestVersion` is not strictly greater than the stored version SHOULD be logged by the client as a security event.",
+      "note": "Logging a rejected manifest as a security event happens in the device log, not on the Management Interface.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-MGMT-064",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "The client MAY send `If-None-Match` when revalidating cached content-addressable resources.",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-MGMT-065",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "Device suppliers MAY evaluate capacity constraints before deploying a workload or leave that determination to their runtime.",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-MGMT-087",
+      "strength": "MUST",
+      "kind": "declared",
+      "requirement": "The WFM Client MUST treat each problem `type` URI as an opaque stable string.",
+      "note": "How the device uses the problem type internally (programmatic handling, opaque string); no behaviour on the wire tells it apart.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-OBS-002",
+      "strength": "MUST",
+      "kind": "declared",
+      "requirement": "The device owner MUST use one of the defined collector deployment approaches (multi-node deployment or DaemonSet).",
+      "note": "Collector deployment approach and exporter configuration of the device; not visible to the CTT.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-OBS-003",
+      "strength": "MUST",
+      "kind": "conditional",
+      "requirement": "For multi-node capable devices the device owner MUST ensure communication from workloads on one node to a collector on a different node is secure.",
+      "note": "Applies to multi-node capable devices.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-OBS-021",
+      "strength": "MUST",
+      "kind": "conditional",
+      "requirement": "If the Workload Fleet Management Client is not deployed as a containerized workload, the device owner MUST ensure the client's resource usage observability data is available from the OpenTelemetry collector.",
+      "note": "Applies when the WFM Client is not deployed as a containerized workload.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-OBS-022",
+      "strength": "MUST",
+      "kind": "planned",
+      "requirement": "The Workload Fleet Management Client MUST send a minimum set of workload observability data to the OpenTelemetry collector on the workload hosting device (set not yet defined).",
+      "check": "Automatable from the pushed telemetry once the specification defines the minimum set (not defined yet).",
+      "needs": "Specification fix first"
+    },
+    {
+      "id": "MARGO-DEV-OBS-025",
+      "strength": "MUST NOT",
+      "kind": "declared",
+      "requirement": "The device owner MUST NOT require the use of the sidecar collector deployment model.",
+      "note": "Collector deployment approach and exporter configuration of the device; not visible to the CTT.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-OBS-026",
+      "strength": "MUST NOT",
+      "kind": "declared",
+      "requirement": "The device owner MUST NOT pre-configure exporters to send observability data from the device.",
+      "note": "Collector deployment approach and exporter configuration of the device; not visible to the CTT.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-OBS-028",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "The device owner MAY deploy multiple OpenTelemetry collectors, each receiving different parts of the required data, as long as all required data is collected.",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-OBS-029",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "The device owner MAY choose the collector deployment model they wish to follow.",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-OBS-030",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "For multi-node capable devices the device owner MAY use the DaemonSet deployment model to run a collector on each node.",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-OBS-031",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "On Kubernetes devices the device owner MAY provide additional observability data beyond the minimum list.",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-OBS-032",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "On Compose-based devices the device owner MAY provide additional observability data beyond the minimum list.",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-OBS-033",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "The device owner MAY provide Workload Fleet Management Client observability data beyond the minimum set.",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-OBS-034",
+      "strength": "OPTIONAL",
+      "kind": "optional",
+      "requirement": "The device owner MAY inject GRPC_OTEL_EXPORTER_OTLP_ENDPOINT (Optional; gRPC collector URL) into each container.",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-OBS-035",
+      "strength": "OPTIONAL",
+      "kind": "optional",
+      "requirement": "The device owner MAY inject OTEL_EXPORTER_OTLP_CERTIFICATE (Optional; PEM client certificate path for secure collector connections) into each container.",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-OBS-036",
+      "strength": "OPTIONAL",
+      "kind": "optional",
+      "requirement": "The device owner MAY inject OTEL_EXPORTER_OTLP_PROTOCOL (Optional; \"grpc\" or \"http/protobuf\", default \"http/protobuf\") into each container.",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-OBS-037",
+      "strength": "NOT REQUIRED",
+      "kind": "optional",
+      "requirement": "Device owners are NOT required to provide backends for consuming observability data on their devices.",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-OBS-038",
+      "strength": "MAY",
+      "kind": "optional",
+      "requirement": "The end user MAY export observability data from Margo-conformant devices to OpenTelemetry collectors or backends off the device (device must permit this).",
+      "note": "The device supplier states \"Supported: yes / no\". Information only; it can never fail.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-VER-001",
+      "strength": "MUST",
+      "kind": "declared",
+      "requirement": "Clients (Workload Fleet Management Client) MUST reject documents with an unrecognised apiVersion.",
+      "note": "No document with an apiVersion reaches the device in rc.3 (the ApplicationDeployment has none), so there is nothing to observe.",
+      "answer": "",
+      "evidence": ""
+    },
+    {
+      "id": "MARGO-DEV-VER-002",
+      "strength": "SHOULD",
+      "kind": "declared",
+      "requirement": "Both old and new contract API version values SHOULD be supported simultaneously during a transition period of at least one major specification release.",
+      "note": "No contract version transition exists in rc.3 yet; a commitment for later releases.",
+      "answer": "",
+      "evidence": ""
+    }
+  ]
+}

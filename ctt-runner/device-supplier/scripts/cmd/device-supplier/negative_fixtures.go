@@ -1,6 +1,10 @@
 package main
 
-import "strings"
+import (
+	"bytes"
+	"compress/gzip"
+	"strings"
+)
 
 // Negative fixtures — a FIRST-CLASS conformance capability, not test scaffolding.
 //
@@ -66,6 +70,100 @@ var knownFixtures = map[NegativeFixture]bool{
 	FixtureWrongSizeBytes:               true,
 	FixtureBundleContentTampered:        true,
 	FixtureDeploymentContentTampered:    true,
+	FixtureContentNotFound:              true,
+	FixtureGzipContentEncoding:          true,
+}
+
+// The next two fixtures also leave the manifest correct and change only how
+// the content-addressed endpoints answer.
+const (
+	// FixtureContentNotFound: the bundle and deployment endpoints answer 404
+	// for every digest while the manifest still lists the deployments. A 404
+	// MUST NOT be taken as a deletion signal. MARGO-DEV-MGMT-057 / -058.
+	FixtureContentNotFound NegativeFixture = "content_not_found"
+
+	// FixtureGzipContentEncoding: the bundle and deployment endpoints apply
+	// Content-Encoding: gzip when the request accepts it. Digests refer to the
+	// decoded body, so a conformant client still adopts. MARGO-DEV-MGMT-044.
+	FixtureGzipContentEncoding NegativeFixture = "gzip_content_encoding"
+)
+
+// fixtureDeployments: deployments whose ApplicationDeployment is not the
+// default one. Each template is the default template plus the one part a
+// requirement is about, so the device's reaction can only come from that part.
+var fixtureDeployments = map[string]string{
+	// x-ctt-unknown-extensions at spec, deploymentProfile and component level:
+	// the device must ignore them. MARGO-DEV-MGMT-053/054/060/061, EXT-002/005.
+	"5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e08": "manifests/deployment-template-extensions.yaml",
+	// An eligibility rule no device meets (a label nobody reports): the device
+	// must not deploy it. MARGO-DEV-MGMT-051.
+	"5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e09": "manifests/deployment-template-ineligible.yaml",
+	// Probe workloads (sample-apps/probe): pulled from CTT_PROBE_REGISTRY, they
+	// report to POST /ctt/probe/{deploymentId}/{service} what the device gave
+	// them. The deployment ID is baked into each probe archive.
+	"5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e0c": "manifests/deployment-template-probe-basic.yaml",
+	// The probe with deviceConstraints.capacityRequirements (cores, memory,
+	// storage) small enough for any workload-hosting device: what the probe
+	// finds must be at least that. MARGO-DEV-APPDESC-001/002/003.
+	"5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e0d": "manifests/deployment-template-probe-capacity.yaml",
+	// Two probe components, the first with wait: true and containers that run
+	// only ~15 s in. MARGO-DEV-APPDESC-004/005, REG-003, REG-008.
+	"5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e0e": "manifests/deployment-template-probe-wait.yaml",
+	// A component whose container exits with code 3 at once. MARGO-DEV-REG-004.
+	"5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e0f": "manifests/deployment-template-probe-exit.yaml",
+	// A valid guard probe, then a Compose Archive that breaks one security
+	// constraint (traversal, absolute path, symlink, hard link out of the
+	// archive): the device must not deploy it. MARGO-DEV-REG-001.
+	"5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e10": "manifests/deployment-template-probe-reg-traversal.yaml",
+	"5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e11": "manifests/deployment-template-probe-reg-absolute.yaml",
+	"5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e12": "manifests/deployment-template-probe-reg-symlink.yaml",
+	"5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e13": "manifests/deployment-template-probe-reg-hardlink.yaml",
+	// A guard probe, then a valid archive whose top-level directory is not
+	// named after the component. MARGO-DEV-REG-005.
+	"5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e14": "manifests/deployment-template-probe-reg-dirname.yaml",
+	// Files archived with setuid/setgid bits and mode 0777, mounted into the
+	// probe as configs. MARGO-DEV-REG-006/007.
+	"5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e15": "manifests/deployment-template-probe-reg-perms.yaml",
+	// Pulled from the CTT's own registry (registry.go): an honest guard probe,
+	// and a component whose blob does not match the digest in its manifest.
+	// MARGO-DEV-REG-002.
+	regDigestGuardDeploymentID: "manifests/deployment-template-probe-reg-digest-guard.yaml",
+	regDigestDeploymentID:      "manifests/deployment-template-probe-reg-digest.yaml",
+	// A CPU requirement beyond all the device's cpus entries together, and one
+	// only met by summing entries (cpu_entries.go). MARGO-DEV-MGMT-037.
+	cpuBeyondTotalDeploymentID: "manifests/deployment-template-cpu-beyond-total.yaml",
+	cpuSummedDeploymentID:      "manifests/deployment-template-cpu-summed.yaml",
+}
+
+// acceptsGzip reports whether an Accept-Encoding header allows gzip (RFC 9110
+// 12.5.3: listed, or "*", and not with q=0).
+func acceptsGzip(header string) bool {
+	for _, part := range strings.Split(header, ",") {
+		fields := strings.Split(part, ";")
+		coding := strings.ToLower(strings.TrimSpace(fields[0]))
+		if coding != "gzip" && coding != "x-gzip" && coding != "*" {
+			continue
+		}
+		q := "1"
+		for _, p := range fields[1:] {
+			if kv := strings.SplitN(strings.TrimSpace(p), "=", 2); len(kv) == 2 && strings.EqualFold(kv[0], "q") {
+				q = strings.TrimSpace(kv[1])
+			}
+		}
+		if strings.Trim(q, "0.") != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// gzipBytes compresses b for Content-Encoding: gzip.
+func gzipBytes(b []byte) []byte {
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	zw.Write(b)
+	zw.Close()
+	return buf.Bytes()
 }
 
 // The two "content tampered" fixtures leave the manifest correct and change
