@@ -243,7 +243,7 @@ func validateRequest(endpointKey string, body map[string]interface{}) []Validati
 //     (string/array/object/number/boolean) is a self-contained block; the
 //     "array" case additionally calls validateArrayItem() for each element to
 //     check ItemsType/ItemsEnum (e.g. "every entry in supportedRuntimes[]
-//     must be a string, and one of oci/custom"). A per-item nested field
+//     must be a string"). A per-item nested field
 //     requirement like "every cpus[] entry needs its own cores field" is NOT
 //     handled here — that's a separate rule in assertions.json with a
 //     wildcard path (e.g. "properties.cpus.*.cores"), resolved by
@@ -809,8 +809,8 @@ func collectFieldValues(data interface{}, parts []string) ([]interface{}, bool) 
 // validateArrayItem checks ONE element of an array-typed field (called once
 // per element, from applyRule's "array" case) against the rule's ItemsType
 // (every element must be a string/object/number) and ItemsEnum (every
-// element must be one of a fixed set of allowed strings, e.g.
-// supportedRuntimes[] entries must each be "oci" or "custom"). It does not
+// element must be one of a fixed set of allowed strings, e.g. the device
+// expectation that supportedDeploymentTypes[] holds helm, compose or custom). It does not
 // look at nested fields inside object items — a requirement like "every
 // cpus[] entry needs its own cores field" is a separate, independent rule
 // with a wildcard path (see applyRule's comment), not something this

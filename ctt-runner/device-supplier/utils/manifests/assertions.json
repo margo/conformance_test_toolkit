@@ -152,11 +152,7 @@
           "required": false,
           "minItems": 1,
           "itemsType": "string",
-          "itemsEnum": [
-            "oci",
-            "custom"
-          ],
-          "description": "properties.supportedRuntimes is required and must contain at least one supported runtime"
+          "description": "properties.supportedRuntimes is required and must contain at least one runtime; a runtime the WFM does not know is treated as custom (rc.3: the WFM MUST default to custom), not refused"
         },
         {
           "rule_id": "capabilities-019",
@@ -165,12 +161,7 @@
           "required": false,
           "minItems": 1,
           "itemsType": "string",
-          "itemsEnum": [
-            "helm",
-            "compose",
-            "custom"
-          ],
-          "description": "properties.supportedDeploymentTypes is required and must contain at least one supported deployment type"
+          "description": "properties.supportedDeploymentTypes is required and must contain at least one deployment type; a deployment type the WFM does not know is treated as custom (rc.3: the WFM MUST default to custom), not refused"
         },
         {
           "rule_id": "capabilities-020",

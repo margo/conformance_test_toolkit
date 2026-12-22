@@ -189,6 +189,16 @@ func missing(want []telemetryItem, have map[string]bool) string {
 	return fmt.Sprintf("missing %d of %d: %s", len(gone), len(want), strings.Join(gone, ", "))
 }
 
+// knownDeploymentType maps a reported deployment type to helm, compose or
+// custom: rc.3 says a WFM MUST default to custom for a type it does not know.
+func knownDeploymentType(t string) string {
+	switch t = strings.ToLower(t); t {
+	case "helm", "compose":
+		return t
+	}
+	return "custom"
+}
+
 func deploymentTypesOf(client string) map[string]bool {
 	out := map[string]bool{}
 	miafClientsMu.RLock()
@@ -198,10 +208,10 @@ func deploymentTypesOf(client string) map[string]bool {
 		for _, v := range vals {
 			if list, isList := v.([]interface{}); isList {
 				for _, x := range list {
-					out[strings.ToLower(fmt.Sprint(x))] = true
+					out[knownDeploymentType(fmt.Sprint(x))] = true
 				}
 			} else {
-				out[strings.ToLower(fmt.Sprint(v))] = true
+				out[knownDeploymentType(fmt.Sprint(v))] = true
 			}
 		}
 	}
