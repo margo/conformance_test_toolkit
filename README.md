@@ -210,6 +210,31 @@ Every mTLS step opens a new TLS connection with a full handshake, so the WFM
 validates the client SVID on every request. Expect one handshake per step in
 the WFM logs.
 
+### CTT mock MIS and CTT registry
+
+Some WFM scenarios need the CTT mock: the Trust Bundle and test CA checks, the
+first Trust Bundle fetch, the Application Registry client, the CTT sample
+application, eligibility matching, parameters and Compose Archives. The mock
+acts as the MIS for the WFM and serves the CTT applications from its own OCI
+registry. The CTT CLI does not start it. Without the mock, these scenarios are
+NOT RUN.
+
+1. Start the mock on the CTT host. `--host` is the address the WFM uses to
+   reach the CTT host:
+
+   ```bash
+   cd ctt-runner/wfm-supplier/scripts
+   node mock_mis.js --host <ctt-host> --port 9444
+   ```
+
+2. Point the WFM at the mock: MIS endpoint `https://<ctt-host>:9444`, with
+   `ctt-runner/wfm-supplier/utils/certs/mock-mis/tls-ca-cert.pem` as the
+   trusted CA for the MIS and for the CTT registry. Restart the WFM.
+3. Run the group. When a step needs an operator action, such as onboarding a
+   CTT application, deploying a profile or restarting the WFM, the CLI prints
+   the exact action.
+4. After the run, stop the mock and point the WFM back at its MIS.
+
 ### NOT RUN results
 
 A NOT RUN step means the requirement could not be observed on this WFM. It is
@@ -333,6 +358,33 @@ types:
 
 The mock is rebuilt from source each time the runner starts it, so there is
 nothing to do.
+
+### Device Supplier probe workload
+
+The workload scenarios (`rd-20` to `rd-25` and `rd-40`) deploy a small CTT
+probe workload to the device. The probe reports to the mock WFM what the
+device provides to it. The probes must be in an OCI registry that the device
+can pull from, and the mock WFM must be started with that registry. Otherwise
+these scenarios are NOT RUN.
+
+1. Push the probes once. `<ctt-host>` is the address the device uses to reach
+   the CTT host:
+
+   ```bash
+   cd ctt-runner/device-supplier/utils/sample-apps/probe
+   REGISTRY_USER=<user> REGISTRY_PASS=<password> ./push-probes.sh <registry>/<project> <ctt-host>
+   ```
+
+   The script prints the `CTT_PROBE_REGISTRY` value for the next step.
+2. Set that value, then start the mock WFM from the CTT CLI (Device Supplier
+   → 2):
+
+   ```bash
+   export CTT_PROBE_REGISTRY=oci://<registry>/<project>
+   ./ctt-runner/ctt-start.sh
+   ```
+
+   If the mock WFM is already running, stop it first (Device Supplier → 4).
 
 ### Device Supplier declared requirements
 

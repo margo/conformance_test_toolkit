@@ -1243,7 +1243,7 @@
   {
     "id": "rd-03-desired-state",
     "name": "Real device \u2014 desired state, fetch and status",
-    "description": "The device reads its desired-state manifest, fetches the bundle or the deployment it lists by digest, reports the status of the deployment with the manifest version it adopted, and re-reads with the ETag of that manifest.",
+    "description": "The device reads its desired-state manifest, fetches the bundle or the deployment it lists by digest, reports the status of the deployment with the manifest version it adopted, and re-reads with the ETag of that manifest. The mock WFM first publishes a new desired state with one more deployment, so a device that already holds the current manifest still has content to fetch, and withdraws it again at the end.",
     "crIds": [
       "MARGO-DEV-MGMT-001",
       "MARGO-DEV-MGMT-049",
@@ -1290,6 +1290,30 @@
         "extract_context": {
           "deviceClient": "client",
           "deviceCert": "cert.sha256"
+        }
+      },
+      {
+        "id": "rd-03-desired-state-publish",
+        "name": "Mock WFM: publish a new desired state with deployment 5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e01, so the device has content to fetch",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/deployments?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "deploymentIds": [
+            "a3e2f5dc-912e-494f-8395-52cf3769bc06",
+            "5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e01"
+          ]
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "manifestVersion",
+            "operation": "is_number"
+          }
+        ],
+        "extract_context": {
+          "publishedVersion": "manifestVersion"
         }
       },
       {
@@ -1912,6 +1936,48 @@
             304
           ],
           "within_seconds": 240
+        }
+      },
+      {
+        "id": "rd-03-desired-state-restore",
+        "name": "Mock WFM: withdraw deployment 5f0c1c1e-2b7a-4c58-9d3e-1a2b3c4d5e01 again",
+        "method": "PUT",
+        "endpoint": "/api/v1/test/deployments?client={deviceClient}",
+        "mtls": true,
+        "request_body": {
+          "deploymentIds": [
+            "a3e2f5dc-912e-494f-8395-52cf3769bc06"
+          ]
+        },
+        "headers": {},
+        "expected_status": 200,
+        "validations": [
+          {
+            "field": "manifestVersion",
+            "operation": "is_number"
+          }
+        ],
+        "extract_context": {
+          "restoredVersion": "manifestVersion"
+        }
+      },
+      {
+        "id": "rd-03-desired-state-restored",
+        "name": "The device reads the restored manifest",
+        "observe": {
+          "method": "GET",
+          "path_regex": "^/api/v1/deployments$",
+          "status": [
+            200
+          ],
+          "within_seconds": 240,
+          "where": [
+            {
+              "field": "response.manifestVersion",
+              "operation": "equals",
+              "value": "{restoredVersion}"
+            }
+          ]
         }
       }
     ]

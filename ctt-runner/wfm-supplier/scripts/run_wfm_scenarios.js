@@ -2357,12 +2357,21 @@ async function performRegistryStep(step) {
 // ─────────────────────────────────────────────────────────────────────────────
 let sampleDeployment = null;
 const SAMPLE_COMPONENT_REPO = /\/ctt\/ctt-sample-compose$/;
-async function findSampleDeployment(appId) {
+// Deployment ids in the CTT client's current manifest.
+async function manifestDeploymentIds() {
+  const m = await request('GET', `${miafUrl}/api/v1/deployments`, { Accept: 'application/vnd.margo.manifest.v1+json' }, '', miafIdentity);
+  try { return new Set((JSON.parse(m.body).deployments || []).map((d) => d.deploymentId)); } catch { return new Set(); }
+}
+// The first deployment, not in `before`, that is the CTT sample application.
+// Other CTT fixtures reuse the sample's Compose component, so deployments
+// that were already in the manifest when the operator was asked never count.
+async function findSampleDeployment(appId, before) {
   const mtls = miafIdentity;
   const m = await request('GET', `${miafUrl}/api/v1/deployments`, { Accept: 'application/vnd.margo.manifest.v1+json' }, '', mtls);
   let manifest;
   try { manifest = JSON.parse(m.body); } catch { return null; }
   for (const d of (manifest && manifest.deployments) || []) {
+    if (before.has(d.deploymentId)) continue;
     const r = await request('GET', `${miafUrl}/api/v1/deployments/${d.deploymentId}/${d.digest}`, { Accept: 'application/yaml' }, '', mtls);
     let doc;
     try { doc = yaml.load(r.body); } catch { continue; }
@@ -2395,11 +2404,12 @@ async function performSampleStep(step) {
     if (check === 'deployed') {
       console.log('');
       console.log(`  [${step.id}]  ${step.name}`);
+      const before = await manifestDeploymentIds();
       console.log(`    👉 Onboard the application package ${info.sample.reference} into the WFM and deploy it to the CTT's client ${ownSpiffeId} now (within 5 minutes).`);
       console.log(`       The registry uses the CTT mock's TLS certificate: the WFM must trust ${info.ca}`);
       const deadline = Date.now() + 300000;
       while (!sampleDeployment && Date.now() < deadline) {
-        sampleDeployment = await findSampleDeployment(desc.id);
+        sampleDeployment = await findSampleDeployment(desc.id, before);
         if (!sampleDeployment) await sleep(10000);
       }
       verdict = sampleDeployment ? {} : { notRun: `no deployment of ${desc.id} (component repository …/ctt/ctt-sample-compose) reached the CTT's client in 5 minutes`, blockScenario: true };

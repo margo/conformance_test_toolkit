@@ -1,6 +1,6 @@
 {
   "properties": {
-    "id": "ctt-sample-device",
+    "id": "wfm-core-device",
     "vendor": "Conformance Test Suite",
     "modelNumber": "CTS-SAMPLE-1",
     "serialNumber": "SN-SAMPLE-001",
