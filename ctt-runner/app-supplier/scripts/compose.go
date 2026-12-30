@@ -602,7 +602,6 @@ func readComposeArchive(
 		}
 
 		a.entries = append(a.entries, archiveEntry{raw: h.Name, name: name, typeflag: h.Typeflag, linkname: h.Linkname})
-
 		switch h.Typeflag {
 
 		case tar.TypeDir:
@@ -610,18 +609,22 @@ func readComposeArchive(
 
 		case tar.TypeReg:
 
-			if h.Size <= maxComposeFile {
-
-				content, err := io.ReadAll(io.LimitReader(tr, maxComposeFile))
-
-				if err != nil {
-					return nil, err
-				}
-
-				a.files[name] = content
-			} else {
-				a.files[name] = nil
+			if h.Size > maxComposeFile {
+				return nil, fmt.Errorf(
+					"%w: file %q exceeds maximum allowed size of %d MiB",
+					errComposeLimit,
+					name,
+					maxComposeFile>>20,
+				)
 			}
+
+			content, err := io.ReadAll(io.LimitReader(tr, maxComposeFile))
+
+			if err != nil {
+				return nil, err
+			}
+
+			a.files[name] = content
 		}
 
 		for d := path.Dir(name); d != "." && d != "/" && d != ""; d = path.Dir(d) {
@@ -667,6 +670,20 @@ func within(
 	return strings.HasPrefix(p, top+"/")
 }
 
+// normalizeArchivePath converts Windows-style separators to POSIX
+// separators and cleans the archive path.
+func normalizeArchivePath(p string) string {
+	p = strings.ReplaceAll(p, "\\", "/")
+	p = strings.TrimPrefix(p, "./")
+	return path.Clean(p)
+}
+
+// isAbsoluteArchivePath checks both POSIX and Windows absolute paths.
+func isAbsoluteArchivePath(p string) bool {
+	p = normalizeArchivePath(p)
+	return path.IsAbs(p) || windowsAbsolute.MatchString(p)
+}
+
 // validateArchiveLayout checks the tar entries of a Compose Archive:
 // security constraints (REG-033..036) and directory layout (REG-025, 027,
 // 029, 040, 046).
@@ -687,8 +704,7 @@ func validateArchiveLayout(
 	var absolute, traversal, symlinks, hardlinks []string
 
 	for _, e := range a.entries {
-
-		if strings.HasPrefix(e.raw, "/") || windowsAbsolute.MatchString(e.raw) {
+		if isAbsoluteArchivePath(e.raw) {
 			absolute = append(absolute, e.raw)
 		}
 
@@ -699,27 +715,40 @@ func validateArchiveLayout(
 				break
 			}
 		}
-
-		entryTop := strings.SplitN(e.name, "/", 2)[0]
+		normalizedName := normalizeArchivePath(e.name)
+		entryTop := strings.SplitN(normalizedName, "/", 2)[0]
 
 		switch e.typeflag {
 
 		case tar.TypeSymlink:
 
-			target := path.Clean(path.Join(path.Dir(e.name), e.linkname))
+			target := normalizeArchivePath(
+				path.Join(
+					path.Dir(normalizedName),
+					normalizeArchivePath(e.linkname),
+				),
+			)
 
 			inside := target == entryTop || within(target, entryTop)
 
-			if path.IsAbs(e.linkname) || !inside {
-				symlinks = append(symlinks, fmt.Sprintf("%s -> %s", e.raw, e.linkname))
+			if isAbsoluteArchivePath(e.linkname) || !inside {
+				symlinks = append(
+					symlinks,
+					fmt.Sprintf("%s -> %s", e.raw, e.linkname),
+				)
 			}
 
 		case tar.TypeLink:
 
-			target := path.Clean(strings.TrimPrefix(e.linkname, "./"))
+			target := normalizeArchivePath(e.linkname)
 
-			if path.IsAbs(e.linkname) || !within(target, entryTop) {
-				hardlinks = append(hardlinks, fmt.Sprintf("%s => %s", e.raw, e.linkname))
+			inside := target == entryTop || within(target, entryTop)
+
+			if isAbsoluteArchivePath(e.linkname) || !inside {
+				hardlinks = append(
+					hardlinks,
+					fmt.Sprintf("%s => %s", e.raw, e.linkname),
+				)
 			}
 		}
 	}
