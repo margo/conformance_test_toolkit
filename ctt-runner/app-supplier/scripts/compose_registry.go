@@ -22,15 +22,12 @@ import (
 // SemVer 2.0: numeric identifiers have no leading zeroes; no leading v.
 var composeSemver = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-((0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*))?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$`)
 
-var errComposeLimit = errors.New("Compose validation resource limit exceeded")
-
 func isComposeSemver(v string) bool { return composeSemver.MatchString(v) }
 
 const (
 	composeArtifactType = "application/vnd.org.margo.component.compose+json"
 	composeLayerType    = "application/vnd.org.margo.component.compose.tar+gzip"
 	maxComposeBlob      = 32 << 20
-	maxComposeExpanded  = 256 << 20
 )
 
 // ValidateComposeRegistry checks the component itself, not just registry reachability.
@@ -80,7 +77,7 @@ func validateComposeRegistry(ctx context.Context, c Component, report *Validatio
 		report.Fail(ref, "Invalid OCI manifest JSON: "+err.Error())
 		return
 	}
-	layer, ok := validateComposeManifest(&manifest, revision, report)
+	layer, ok := validateComposeManifestLegacy(&manifest, revision, report)
 	if !ok {
 		return
 	}
@@ -148,7 +145,7 @@ func validateComposeRegistry(ctx context.Context, c Component, report *Validatio
 
 }
 
-func validateComposeManifest(m *Manifest, revision string, report *ValidationReport) (Descriptor, bool) {
+func validateComposeManifestLegacy(m *Manifest, revision string, report *ValidationReport) (Descriptor, bool) {
 	if m.SchemaVersion != 2 || m.MediaType != mediaTypeOCIManifest || m.ArtifactType != composeArtifactType {
 		report.Fail(m.ArtifactType, "Expected OCI image manifest v2 with artifactType "+composeArtifactType+"; docker compose publish artifacts are incompatible.")
 	} else {

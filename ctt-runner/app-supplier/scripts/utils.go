@@ -1,13 +1,12 @@
 package main
 
-
 import (
-    "fmt"
-    "os"
-    "path/filepath"
-    "strings"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 
-    "gopkg.in/yaml.v3"
+	"gopkg.in/yaml.v3"
 )
 
 // applicationDescriptionFile is the file name of the Application Description
@@ -21,80 +20,80 @@ const applicationDescriptionFile = "margo.yaml"
 // Description has no kind field, so the file cannot be found by its kind.
 func FindApplicationDescription(root string) (string, error) {
 
-    var found string
-    var named string
+	var found string
+	var named string
 
-    err := filepath.Walk(
-        root,
-        func(path string, info os.FileInfo, err error) error {
+	err := filepath.Walk(
+		root,
+		func(path string, info os.FileInfo, err error) error {
 
-            if err != nil || info == nil {
-                return nil
-            }
+			if err != nil || info == nil {
+				return nil
+			}
 
-            if info.IsDir() {
-                return nil
-            }
+			if info.IsDir() {
+				return nil
+			}
 
-            ext := strings.ToLower(
-                filepath.Ext(path),
-            )
+			ext := strings.ToLower(
+				filepath.Ext(path),
+			)
 
-            if ext != ".yaml" &&
-                ext != ".yml" {
+			if ext != ".yaml" &&
+				ext != ".yml" {
 
-                return nil
-            }
+				return nil
+			}
 
-            data, err := os.ReadFile(path)
+			data, err := os.ReadFile(path)
 
-            if err != nil {
-                return nil
-            }
+			if err != nil {
+				return nil
+			}
 
-            var obj map[string]any
+			var obj map[string]any
 
-            if err := yaml.Unmarshal(
-                data,
-                &obj,
-            ); err != nil {
+			if err := yaml.Unmarshal(
+				data,
+				&obj,
+			); err != nil {
 
-                return nil
-            }
+				return nil
+			}
 
-            _, hasAPIVersion := obj["apiVersion"]
-            _, hasMetadata := obj["metadata"]
-            _, hasProfiles := obj["deploymentProfiles"]
+			_, hasAPIVersion := obj["apiVersion"]
+			_, hasMetadata := obj["metadata"]
+			_, hasProfiles := obj["deploymentProfiles"]
 
-            if !hasAPIVersion || !hasMetadata || !hasProfiles {
-                return nil
-            }
+			if !hasAPIVersion || !hasMetadata || !hasProfiles {
+				return nil
+			}
 
-            if info.Name() == applicationDescriptionFile && named == "" {
-                named = path
-            }
+			if info.Name() == applicationDescriptionFile && named == "" {
+				named = path
+			}
 
-            found = path
+			found = path
 
-            return nil
-        },
-    )
+			return nil
+		},
+	)
 
-    if err != nil {
-        return "", err
-    }
+	if err != nil {
+		return "", err
+	}
 
-    if named != "" {
-        found = named
-    }
+	if named != "" {
+		found = named
+	}
 
-    if found == "" {
+	if found == "" {
 
-        return "",
-            fmt.Errorf(
-                "ApplicationDescription not found",
-            )
-    }
+		return "",
+			fmt.Errorf(
+				"ApplicationDescription not found",
+			)
+	}
 
-    return found, nil
+	return found, nil
 }

@@ -1,5 +1,5 @@
 apiVersion:
-  crId:
+  crId: MARGO-APP-APPDESC-001, CAND-APP-APPDESC-001
   check:
     datatype: string
     expected: v1
@@ -12,7 +12,7 @@ apiVersion:
     invalid: API version MUST be v1.
 
 id:
-  crId: MARGO-APP-APPLICATIONDESCRIPTION-001, MARGO-APP-APPLICATIONDESCRIPTION-006, MARGO-APP-APPLICATIONDESCRIPTION-005
+  crId: MARGO-APP-APPDESC-002, MARGO-APP-APPDESC-048, MARGO-APP-APPDESC-049, CAND-APP-APPDESC-002, MARGO-APP-APPDESC-055
   check:
     datatype: string
     expected: lowercase letters, numbers and dashes only, max length=200
@@ -25,7 +25,7 @@ id:
     invalid: Application identifier does not conform to the required naming convention.
 
 metadata.name:
-  crId:
+  crId: MARGO-APP-APPDESC-005, MARGO-APP-APPDESC-003
   check:
     datatype: string
     expected: Required (non-empty)
@@ -40,7 +40,7 @@ metadata.name:
 metadata.version:
   # MARGO-APP-APPLICATIONREGISTRY-002 (tag == metadata.version) is judged by
   # the Application Registry check (registry.go), not by this presence check.
-  crId:
+  crId: MARGO-APP-APPDESC-006
   check:
     datatype: string
     expected: Required (non-empty)
@@ -51,7 +51,7 @@ metadata.version:
   fail:
     missing: Application version is required but was not provided.
 metadata.catalog.organization:
-  crId:
+  crId: MARGO-APP-APPDESC-008
   check:
     datatype: array
     expected: At least one organization
@@ -63,7 +63,7 @@ metadata.catalog.organization:
     missing: At least one organization definition is required.
 
 metadata.catalog.organization.name:
-  crId:
+  crId: MARGO-APP-APPDESC-009
   check:
     datatype: string
     expected: Required (non-empty)
@@ -87,10 +87,10 @@ deploymentProfiles:
     missing: At least one deployment profile is required.
 
 deploymentProfiles.type:
-  crId:
+  crId: MARGO-APP-APPDESC-010, MARGO-APP-APPDESC-043
   check:
     datatype: string
-    expected: helm | compose
+    expected: helm | compose | custom
 
   pass:
     description: Deployment profile type conforms to the supported deployment specifications.
@@ -100,7 +100,7 @@ deploymentProfiles.type:
     invalid: Deployment profile type does not conform to the supported deployment specifications.
 
 deploymentProfiles.id:
-  crId:
+  crId: MARGO-APP-APPDESC-011
   check:
     datatype: string
     expected: Required (non-empty)
@@ -112,7 +112,7 @@ deploymentProfiles.id:
     missing: Deployment profile identifier is required but was not provided.
 
 deploymentProfiles.components:
-  crId:
+  crId: MARGO-APP-APPDESC-012
   check:
     datatype: array
     expected: At least one component definition
@@ -124,7 +124,7 @@ deploymentProfiles.components:
     missing: Deployment profile does not contain any component definitions.
 
 deploymentProfiles.components.name:
-  crId: MARGO-APP-APPLICATIONDESCRIPTION-002,MARGO-APP-APPLICATIONDESCRIPTION-007
+  crId: MARGO-APP-APPDESC-030,MARGO-APP-APPDESC-053, CAND-APP-APPDESC-010, MARGO-APP-APPDESC-058
   check:
     datatype: string
     expected: Required (non-empty)
@@ -134,9 +134,10 @@ deploymentProfiles.components.name:
 
   fail:
     missing: Component name is required but was not provided.
+    invalid: Component name must contain only lowercase letters, digits and dashes.
 
 deploymentProfiles.components.properties:
-  crId:
+  crId: MARGO-APP-APPDESC-031
   check:
     datatype: map
     expected: Component properties required
@@ -148,7 +149,7 @@ deploymentProfiles.components.properties:
     missing: Component configuration properties are not defined.
 
 deploymentProfiles.components.properties.repository:
-  crId:
+  crId: MARGO-APP-APPDESC-032, MARGO-APP-EXT-002
   check:
     datatype: string
     expected: Repository URL required
@@ -160,19 +161,20 @@ deploymentProfiles.components.properties.repository:
     missing: Repository configuration is required but was not provided.
 
 deploymentProfiles.components.properties.revision:
-  crId:
+  crId: MARGO-APP-APPDESC-033
   check:
     datatype: string
-    expected: Required (non-empty)
+    expected: Valid SemVer 2.0 without leading v
 
   pass:
-    description: Revision information conforms to the deployment requirements.
+    description: Component revision conforms to the required SemVer specification.
 
   fail:
     missing: Revision information is required but was not provided.
+    invalid: Component revision must be a valid SemVer 2.0 string without a leading v.
 
 configuration.schema.name:
-  crId:
+  crId: MARGO-APP-APPDESC-041
   check:
     datatype: string
     expected: Schema name required
@@ -184,19 +186,20 @@ configuration.schema.name:
     missing: Schema name is required but was not provided.
 
 configuration.schema.dataType:
-  crId:
+  crId: MARGO-APP-APPDESC-041
   check:
     datatype: string
-    expected: Schema data type required
+    expected: string | integer | double | boolean | array[string] | array[integer] | array[double] | array[boolean]
 
   pass:
-    description: Schema conforms to the defined specification.
+    description: Schema data type conforms to the specification.
 
   fail:
-    missing: Schema does not define a data type.
+    missing: Schema data type is required but was not provided.
+    invalid: Schema data type is not one of the supported Margo data types.
 
 configuration.sections.settings.parameter:
-  crId:
+  crId: MARGO-APP-APPDESC-040
   check:
     datatype: reference
     expected: Must match a parameter definition
@@ -208,7 +211,7 @@ configuration.sections.settings.parameter:
     invalid: Referenced parameter is not defined.
 
 configuration.sections.settings.schema:
-  crId:
+  crId: MARGO-APP-APPDESC-040
   check:
     datatype: reference
     expected: Must match a schema definition
@@ -220,7 +223,7 @@ configuration.sections.settings.schema:
     invalid: Referenced schema is not defined.
 
 parameters.targets.components:
-  crId: MARGO-APP-APPLICATIONDESCRIPTION-003
+  crId: MARGO-APP-APPDESC-035, MARGO-APP-APPDESC-037
   check:
     datatype: reference
     expected: Must match a deployment component
@@ -232,7 +235,7 @@ parameters.targets.components:
     invalid: Parameter references a component that does not conform to the defined deployment configuration.
 
 parameters.targets.pointer:
-  crId:
+  crId: MARGO-APP-APPDESC-036
   check:
     datatype: string
     expected: Required (non-empty)
@@ -242,3 +245,328 @@ parameters.targets.pointer:
 
   fail:
     missing: Parameter target pointer is required but was not provided.
+
+deploymentProfiles.deviceConstraints.capacityRequirements.cpu.cores:
+  crId: MARGO-APP-APPDESC-013
+  check:
+    datatype: number
+    expected: Required when cpu is present
+
+  pass:
+    description: CPU core requirements conform to the device constraint specification.
+
+  fail:
+    missing: CPU cores are required when capacityRequirements.cpu is defined.
+
+propertySelector.matchExpressions.key:
+  crId: MARGO-APP-APPDESC-014
+  check:
+    datatype: string
+    expected: RFC6901 JSON Pointer
+
+  pass:
+    description: Property selector key conforms to the RFC6901 JSON Pointer format.
+
+  fail:
+    missing: Property selector key is required but was not provided.
+    invalid: Property selector key is not a valid RFC6901 JSON Pointer.
+
+propertySelector.matchExpressions:
+  crId: MARGO-APP-APPDESC-018
+  check:
+    datatype: array
+    expected: At least one match expression
+
+  pass:
+    description: Property selector contains valid match expressions.
+
+  fail:
+    missing: Property selector must define one or more match expressions.
+    invalid: Property selector does not contain the required match expressions.
+
+matchExpressions.key:
+  crId: MARGO-APP-APPDESC-019
+  check:
+    datatype: string
+    expected: Required (non-empty)
+
+  pass:
+    description: Match expression key conforms to the specification.
+
+  fail:
+    missing: Match expression key is required but was not provided.
+
+matchExpressions.operator:
+  crId: MARGO-APP-APPDESC-019, CAND-APP-APPDESC-009
+  check:
+    datatype: string
+    expected: Required (non-empty)
+
+  pass:
+    description: Match expression operator conforms to the specification.
+
+  fail:
+    missing: Match expression operator is required but was not provided.
+
+configuration.sections.name:
+  crId: MARGO-APP-APPDESC-039
+  check:
+    datatype: string
+    expected: Required (non-empty)
+
+  pass:
+    description: Configuration section name conforms to the specification.
+
+  fail:
+    missing: Configuration section name is required.
+
+configuration.sections.settings:
+  crId: MARGO-APP-APPDESC-039
+  check:
+    datatype: array
+    expected: At least one setting
+
+  pass:
+    description: Configuration section contains settings.
+
+  fail:
+    missing: Configuration section must contain one or more settings.
+
+parameters.targets:
+  crId: MARGO-APP-APPDESC-035
+  check:
+    datatype: array
+    expected: At least one target
+
+  pass:
+    description: Parameter targets conform to the specification.
+
+  fail:
+    missing: Parameter targets are required.
+
+matchExpressions.in-notin.values:
+  crId: MARGO-APP-APPDESC-020
+  check:
+    datatype: array
+    expected: Values required for In and NotIn operators
+
+  pass:
+    description: In/NotIn operator contains the required values.
+
+  fail:
+    missing: Values must be specified for In and NotIn operators.
+
+matchExpressions.exists.values:
+  crId: MARGO-APP-APPDESC-023
+  check:
+    datatype: none
+    expected: Values must be omitted
+
+  pass:
+    description: Exists/DoesNotExist operator correctly omits values.
+
+  fail:
+    invalid: Values must not be specified for Exists or DoesNotExist operators.
+
+matchExpressions.gtlt.singleValue:
+  crId: MARGO-APP-APPDESC-026
+  check:
+    datatype: number
+    expected: Exactly one value
+
+  pass:
+    description: Gt/Lt operator contains exactly one value.
+
+  fail:
+    invalid: Gt/Lt operators must contain exactly one value.
+
+matchExpressions.contains.itemSelector:
+  crId: MARGO-APP-APPDESC-027
+  check:
+    datatype: object
+    expected: itemSelector required
+
+  pass:
+    description: ContainsAll/ContainsAny operator defines itemSelector.
+
+  fail:
+    missing: itemSelector is required for ContainsAll and ContainsAny operators.
+
+
+matchExpressions.contains.values:
+  crId: MARGO-APP-APPDESC-029
+  check:
+    datatype: none
+    expected: Values must be omitted
+
+  pass:
+    description: ContainsAll/ContainsAny operator correctly omits values.
+
+  fail:
+    invalid: Values must not be specified for ContainsAll or ContainsAny operators.
+
+matchExpressions.in-notin.validType:
+  crId: MARGO-APP-APPDESC-021
+  check:
+    datatype: array
+    expected: One or more strings/numbers, or exactly one boolean
+
+  pass:
+    description: In/NotIn operator values use a valid data type.
+
+  fail:
+    invalid: In/NotIn values must contain strings, numbers, or exactly one boolean.
+
+matchExpressions.gtlt.numeric:
+  crId: MARGO-APP-APPDESC-025
+  check:
+    datatype: number
+    expected: Value must be numeric
+
+  pass:
+    description: Gt/Lt operator value is numeric.
+
+  fail:
+    invalid: Gt/Lt operator values must be numeric.
+
+deploymentProfiles.components.properties.revisionPlus:
+  crId: MARGO-APP-APPDESC-034
+  check:
+    datatype: string
+    expected: Revision must not contain +
+
+  pass:
+    description: Revision uses OCI-compatible build metadata notation.
+
+  fail:
+    invalid: Revision must use _ instead of + for build metadata.
+
+
+matchExpressions.in-notin.sameType:
+  crId: MARGO-APP-APPDESC-022
+  check:
+    datatype: array
+    expected: All values must use the same data type
+
+  pass:
+    description: All values use the same data type.
+
+  fail:
+    invalid: All values must use the same data type.
+
+matchExpressions.gtlt.values:
+  crId: MARGO-APP-APPDESC-024
+  check:
+    datatype: array
+    expected: Values required for Gt and Lt operators
+
+  pass:
+    description: Gt/Lt operator contains the required value.
+
+  fail:
+    missing: Values must be specified for Gt and Lt operators.
+
+
+matchExpressions.contains.matchExpressions:
+  crId: MARGO-APP-APPDESC-028
+
+  check:
+    datatype: array
+    expected: itemSelector.matchExpressions with one or more expressions
+
+  pass:
+    description: itemSelector contains one or more match expressions.
+
+  fail:
+    missing: itemSelector.matchExpressions must contain one or more expressions.
+
+extensions.name:
+  crId: MARGO-APP-EXT-003, MARGO-APP-EXT-004, MARGO-APP-EXT-005
+  check:
+    datatype: string
+    expected: x-[a-z][a-z0-9-]*
+
+  pass:
+    description: Extension property name conforms to the extensibility specification.
+
+  fail:
+    missing: Extension property name is required.
+    invalid: Extension property name must match x-[a-z][a-z0-9-]* and contain only lowercase letters, digits and dashes.
+
+extensions.value:
+  crId: MARGO-APP-EXT-006
+  check:
+    datatype: object
+    expected: YAML/JSON object
+
+  pass:
+    description: Extension property value is a valid object.
+
+  fail:
+    invalid: Extension property value must be an object (YAML/JSON mapping).
+
+
+configuration.schema.options.datatype:
+  crId: CAND-APP-APPDESC-011
+
+  check:
+    datatype: array
+    expected: All options entries must match schema dataType
+
+  pass:
+    description: All option values match the declared schema data type.
+
+  fail:
+    invalid: One or more option values do not match the declared schema data type.
+
+
+metadata.catalog.application.descriptionFile:
+  crId: CAND-APP-APPDESC-003
+
+  check:
+    datatype: file
+    expected: Markdown file
+
+  pass:
+    description: Description file uses a Markdown format.
+
+  fail:
+    invalid: Description file should use .md or .markdown format.
+
+metadata.catalog.application.licenseFile:
+  crId: CAND-APP-APPDESC-004
+
+  check:
+    datatype: file
+    expected: txt | markdown | pdf
+
+  pass:
+    description: License file uses a supported format.
+
+  fail:
+    invalid: License file should use .txt, .md, .markdown or .pdf.
+metadata.catalog.application.releaseNotes:
+  crId: CAND-APP-APPDESC-005
+
+  check:
+    datatype: file
+    expected: markdown | pdf
+
+  pass:
+    description: Release notes use a supported format.
+
+  fail:
+    invalid: Release notes should use .md, .markdown or .pdf.
+
+configuration.schema.options:
+  crId: MARGO-APP-APPDESC-042
+
+  check:
+    datatype: array
+    expected: SelectValidationSchema must define one or more options
+
+  pass:
+    description: SelectValidationSchema defines options.
+
+  fail:
+    missing: SelectValidationSchema must define options.

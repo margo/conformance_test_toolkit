@@ -74,9 +74,9 @@ func main() {
 			os.Exit(1)
 		}
 
-	//--------------------------------------------------
-	// Folder
-	//--------------------------------------------------
+		//--------------------------------------------------
+		// Folder
+		//--------------------------------------------------
 
 	} else if info.IsDir() {
 
@@ -272,12 +272,12 @@ func main() {
 			filepath.Base(workDir)
 	}
 
-reportDir := filepath.Join(
-    "..",
-    "..",
-    "reports",
-    "application-supplier",
-)
+	reportDir := filepath.Join(
+		"..",
+		"..",
+		"reports",
+		"application-supplier",
+	)
 
 	_ = os.MkdirAll(
 		reportDir,
@@ -352,78 +352,85 @@ reportDir := filepath.Join(
 	// Deployment Profile Validation
 	//--------------------------------------------------
 
-for _, profile := range app.DeploymentProfile {
+	for _, profile := range app.DeploymentProfile {
 
-    fmt.Println(
-        "\nDeployment Type:",
-        profile.Type,
-    )
+		fmt.Println(
+			"\nDeployment Type:",
+			profile.Type,
+		)
 
-    switch profile.Type {
+		switch profile.Type {
 		case "helm", "compose":
 
-    for _, component :=
-        range profile.Components {
+			for _, component := range profile.Components {
 
-        report.Check(
-            "",
-            fmt.Sprintf(
-                "Validating %s component '%s'",
-                profile.Type,
-                component.Name,
-            ),
-            "network",
-            "OCI repository reachable",
-        )
+				report.Check(
+					"",
+					fmt.Sprintf(
+						"Validating %s component '%s'",
+						profile.Type,
+						component.Name,
+					),
+					"network",
+					"OCI repository reachable",
+				)
 
-        err :=
-            ValidateOCIComponent(
-                component,
-            )
+				err :=
+					ValidateOCIComponent(
+						component,
+					)
 
-        if err != nil {
+				if err != nil {
 
-            report.Fail(
-                "unreachable",
-                fmt.Sprintf(
-                    "OCI validation failed for component '%s' : %v",
-                    component.Name,
-                    err,
-                ),
-            )
+					report.Fail(
+						"unreachable",
+						fmt.Sprintf(
+							"OCI validation failed for component '%s' : %v",
+							component.Name,
+							err,
+						),
+					)
 
-            fmt.Println(
-                "FAIL:",
-                err,
-            )
+					fmt.Println(
+						"FAIL:",
+						err,
+					)
 
-            continue
-        }
+					continue
+				}
 
-        report.Pass(
-            "reachable",
-            fmt.Sprintf(
-                "OCI repository reachable for component '%s'",
-                component.Name,
-            ),
-        )
+				report.Pass(
+					"reachable",
+					fmt.Sprintf(
+						"OCI repository reachable for component '%s'",
+						component.Name,
+					),
+				)
 
-        fmt.Println(
-            "PASS: OCI Repository Reachable",
-        )
-        if profile.Type == "compose" {
-            ValidateComposeRegistry(component, report)
-        }
-    }
+				fmt.Println(
+					"PASS: OCI Repository Reachable",
+				)
+				if profile.Type == "compose" {
+					ValidateComposeRegistry(component, report)
+				}
+			}
 
-    default:
+		case deploymentTypeCustom:
 
-        fmt.Printf(
-            "Unsupported deployment type %s\n",
-            profile.Type,
-        )
-    }
-}
+			// Checked by ValidateCustomProfiles and
+			// ValidateCustomProfileEligibilityRules.
+			fmt.Println(
+				"Custom deployment profile: format agreed between application and device suppliers",
+			)
+
+		default:
+
+			fmt.Printf(
+				"Unsupported deployment type %s\n",
+				profile.Type,
+			)
+		}
+	}
 
 	//--------------------------------------------------
 	// Package Signing
@@ -449,19 +456,25 @@ for _, profile := range app.DeploymentProfile {
 
 	} else {
 
-		report.Check(
-			"MARGO-APP-APPLICATIONREGISTRY-001, MARGO-APP-APPLICATIONREGISTRY-002, MARGO-APP-APPLICATIONREGISTRY-003, MARGO-APP-APPLICATIONREGISTRY-004",
+		report.MarkEach(
+			append([]string{"MARGO-APP-REG-003"}, registryPackageIDs...),
 			"Application Registry checks",
 			"registry",
 			"Application Package in the Application Registry",
-		)
-
-		report.Mark(
 			"NOT RUN",
 			"local package",
 			"The input is a local folder or archive. Give the OCI reference of the Application Package (oci://<host>/<repository>:<metadata.version>) to run the Application Registry checks.",
 		)
 	}
+
+	//--------------------------------------------------
+	// Compose components (Component Registry)
+	//--------------------------------------------------
+
+	ValidateComposeComponents(
+		&app,
+		report,
+	)
 
 	//--------------------------------------------------
 	// Observability
